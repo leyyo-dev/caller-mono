@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   asl,
+  callLanguage,
   config,
   HandlerContext,
   registry,
@@ -127,5 +128,20 @@ describe('[1.3] @CallerLanguage', () => {
 
   it('[1.3.3] re-exports the matcher of the library', () => {
     expect(match(['tr-TR'], ['en', 'tr'], 'en')).toBe('tr');
+  });
+
+  it('[1.3.4] writes the language of the call of leyyo/core', async () => {
+    const given = await asl.run('http', async () => {
+      const ctx = new HandlerContext({
+        context: 'http',
+        host: Probe,
+        member: 'probe',
+        raw: undefined,
+      });
+      ctx.set(HTTP_REQUEST, request({ headers: { 'accept-language': 'tr-tr' } }));
+      await registry.get(CallerLanguage).invoke(ctx, undefined);
+      return callLanguage.given;
+    });
+    expect(given).toBe('tr-TR');
   });
 });

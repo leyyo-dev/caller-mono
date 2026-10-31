@@ -38,6 +38,8 @@
 
 The language of the caller from `Accept-Language`, matched against the languages the application
 speaks with `@formatjs/intl-localematcher` (re-exported as `match`).
+The matched locale also becomes the language of the call of leyyo/core (`callLanguage`), so
+error answers come in the caller's language and outgoing calls carry it.
 
 ## Setup
 

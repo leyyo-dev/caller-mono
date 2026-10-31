@@ -2,9 +2,6 @@
 
 ## Later
 
-- The caller's language does not reach the error texts yet: leyyo/server-mono answers errors
-  without `localizeError`. It needs a "language of the call" in leyyo/core that
-  `@leyyo/caller-language` writes and the server's error answer reads.
 - The middleware join only `http` calls; `ws` comes with the WebSocket server.
 - `@leyyo/caller-ip` reads `X-Forwarded-For` only, not `Forwarded` (RFC 7239).
 - Refusing a call (a `forbidden` origin, an outdated app) is up to the services; a check
