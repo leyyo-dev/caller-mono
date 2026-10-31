@@ -1,0 +1,95 @@
+import { defineAslRules, type AslRuleSet } from '@leyyo/core';
+import type { OriginKind } from './origin-kind.ts';
+
+/**
+ * What the caller middleware know about the caller of the running call. Each field is written by
+ * one middleware package and stays `undefined` when that package is not used or the caller did
+ * not send its header.
+ */
+export interface CallerFields {
+  /** Language subtag of the matched locale, `tr` (`@leyyo/caller-language`). */
+  language: string;
+  /** The matched locale, `tr-TR` (`@leyyo/caller-language`). */
+  locale: string;
+  /** Browser name, `Chrome` (`@leyyo/caller-agent`). */
+  browser: string;
+  /** Browser version, `130.0.0.0` (`@leyyo/caller-agent`). */
+  browserVersion: string;
+  /** Operating system, `Mac OS` (`@leyyo/caller-agent`). */
+  os: string;
+  /** Operating system version (`@leyyo/caller-agent`). */
+  osVersion: string;
+  /** `mobile`, `tablet`, `smarttv`, ...; `undefined` for a desktop (`@leyyo/caller-agent`). */
+  deviceType: string;
+  /** Device vendor, `Apple` (`@leyyo/caller-agent`). */
+  deviceVendor: string;
+  /** Device model, `iPhone` (`@leyyo/caller-agent`). */
+  deviceModel: string;
+  /** Rendering engine, `Blink` (`@leyyo/caller-agent`). */
+  engine: string;
+  /** CPU architecture, `amd64` (`@leyyo/caller-agent`). */
+  cpu: string;
+  /** The client's IP address; personal data (`@leyyo/caller-ip`). */
+  ip: string;
+  /** ISO 3166-1 alpha-2 country of the IP, `TR` (`@leyyo/caller-ip`). */
+  country: string;
+  /** IANA time zone of the IP, `Europe/Istanbul` (`@leyyo/caller-ip`). */
+  timeZone: string;
+  /** The IP is in the known address list (`@leyyo/caller-ip`). */
+  isKnownIp: boolean;
+  /** The IP is in the VPN address list (`@leyyo/caller-ip`). */
+  isVpn: boolean;
+  /** Name of the calling app (`@leyyo/caller-app`). */
+  appName: string;
+  /** Version of the calling app, semver (`@leyyo/caller-app`). */
+  appVersion: string;
+  /** The app is in the known app list (`@leyyo/caller-app`). */
+  isKnownApp: boolean;
+  /** The app is older than its minimum version (`@leyyo/caller-app`). */
+  isOutdatedApp: boolean;
+  /** Host name the call comes from, from `Origin` or `Referer` (`@leyyo/caller-origin`). */
+  originHost: string;
+  /** What that host is (`@leyyo/caller-origin`). */
+  originKind: OriginKind;
+  /** The user, the `sub` claim of the verified token; personal data (`@leyyo/caller-auth`). */
+  userId: string;
+  /** The client the token was issued to, `azp` or `client_id` (`@leyyo/caller-auth`). */
+  clientId: string;
+  /** The session of the token, `sid` (`@leyyo/caller-auth`). */
+  sessionId: string;
+}
+
+/**
+ * The caller of the running call, read anywhere below the handler: `caller.language`,
+ * `caller.deviceType`. The middleware packages write it; services never read the headers.
+ */
+export const caller: AslRuleSet<CallerFields> = defineAslRules<CallerFields>(
+  'leyyo.caller.Caller',
+  {
+    language: 'text',
+    locale: 'text',
+    browser: 'text',
+    browserVersion: 'text',
+    os: 'text',
+    osVersion: 'text',
+    deviceType: 'text',
+    deviceVendor: 'text',
+    deviceModel: 'text',
+    engine: 'text',
+    cpu: 'text',
+    ip: { type: 'text', pii: true },
+    country: 'text',
+    timeZone: 'text',
+    isKnownIp: 'boolean',
+    isVpn: 'boolean',
+    appName: 'text',
+    appVersion: 'text',
+    isKnownApp: 'boolean',
+    isOutdatedApp: 'boolean',
+    originHost: 'text',
+    originKind: 'text',
+    userId: { type: 'text', pii: true },
+    clientId: 'text',
+    sessionId: 'text',
+  },
+);

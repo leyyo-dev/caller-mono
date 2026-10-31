@@ -1,0 +1,54 @@
+# Contributing
+
+Leyyo monorepo of the caller middleware (the leyyo `mon` and `prv` rules, `mon.11.9`): middleware
+that find out who is calling from the headers of a call and write it into the call's context, and
+the geo reference data. The base package `@leyyo/caller` (the `caller` context fields, the header
+reader, the shared parts) lives in `workspaces/base`; every other package lives in
+`workspaces/{role}` and is published as `@leyyo/caller-{role}` (`workspaces/ip` is
+`@leyyo/caller-ip`). The root `workspaces` field lists them in build order. `commands/` holds
+shared scripts copied verbatim; never edit them.
+
+## Dependencies
+
+- `@leyyo/core` and `@leyyo/server` (for `HTTP_REQUEST` / `HTTP_RESPONSE`) come from the registry.
+  They and `@leyyo/caller` are peer dependencies of every middleware package, and dev dependencies
+  for its own tests; `@leyyo/caller` is linked from `workspaces/base` (`"*"`).
+  `@leyyo/caller-geo` needs only `@leyyo/core`.
+- Each package is the only one that installs its library, and re-exports it, in the spirit of
+  `prv.3.2`. The exception is geoip-lite in `@leyyo/caller-ip`: importing it loads about 100 MB of
+  data, so it is loaded on the first lookup and not re-exported.
+- `@leyyo/caller-auth` is not a middleware of its own: it gives `@Authenticate` of leyyo/core its
+  callback (`jwtAuth.install()`), with `jose`.
+- ua-parser-js stays on 1.x, the last MIT-licensed line; 2.x is AGPL.
+- Inside this repository packages resolve to their source through the `@leyyo/caller-mono`
+  condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
+
+## Code
+
+The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: English, JSDoc on
+every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
+standard TC39 decorators, `@leyyo/core` imported first.
+
+- A middleware is defined with `defineCallerEnricher`: it runs only in HTTP calls, writes into
+  `caller` and never ends a call (an error is logged as a warning).
+- Values go into `caller` as small scalars (ctx.6.1); personal data is marked `pii`.
+- Every middleware has a `switchable` config section `CALLER_<ROLE>` and a tool object
+  (`languageMatcher`, `agentParser`, `ipResolver`, `appParser`, `originClassifier`) with its
+  `settings`; code wins over the environment.
+- Headers are read with `callerHeaders.read`, which also takes their query stand-in
+  (`?--<header>=`); the IP address never is.
+
+## Tests
+
+- Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids
+  (`[1.1.2] ...`).
+- A middleware is tested by invoking it on a `HandlerContext` with `HTTP_REQUEST` set, inside
+  `asl.run('http', ...)`; no test starts a server or reaches the network.
+- Test runs are quiet: console output shows only for failing tests, and test workers write
+  nothing to stdout (`vitest.setup.ts`).
+
+## Before committing
+
+`npm run check` must pass. Every commit raises the version, the same in every workspace: run
+`npm run version:bump`. The pre-commit hook refuses a commit whose version is not greater than the
+one in `HEAD`.

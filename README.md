@@ -1,0 +1,55 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                    ░██░██
+                    ░██░██
+ ░███████  ░██████  ░██░██ ░███████ ░██░████
+░██    ░██      ░██ ░██░██░██    ░██░███
+░██        ░███████ ░██░██░█████████░██
+░██    ░██░██   ░██ ░██░██░██       ░██
+ ░███████  ░█████░██░██░██ ░███████ ░██
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/caller-mono
+
+Who is calling, for the Leyyo platform on Node.js. Middleware that read the caller's headers
+(language, user agent, IP address, app, origin) and write what they find into the context of the
+call, plus the reference data of countries, currencies and time zones.
+
+| Workspace             | Package                  | What                                                                                       |
+| --------------------- | ------------------------ | ------------------------------------------------------------------------------------------ |
+| `workspaces/base`     | `@leyyo/caller`          | the `caller` context fields, the header reader (with the query stand-in), the shared parts |
+| `workspaces/geo`      | `@leyyo/caller-geo`      | countries, currencies, time zones and their validators                                     |
+| `workspaces/language` | `@leyyo/caller-language` | `@CallerLanguage`: `Accept-Language`                                                       |
+| `workspaces/agent`    | `@leyyo/caller-agent`    | `@CallerAgent`: `User-Agent`                                                               |
+| `workspaces/ip`       | `@leyyo/caller-ip`       | `@CallerIp`: the client address behind trusted proxies, its country and time zone          |
+| `workspaces/app`      | `@leyyo/caller-app`      | `@CallerApp`: the calling mobile app and its minimum version                               |
+| `workspaces/origin`   | `@leyyo/caller-origin`   | `@CallerOrigin`: `Origin` / `Referer` and the kind of the host                             |
+
+## Commands
+
+| Command                     | What                                                   |
+| --------------------------- | ------------------------------------------------------ |
+| `npm run check`             | types, lint, format, knip and tests of every workspace |
+| `npm run fix`               | formats and fixes lint findings                        |
+| `npm run build`             | builds every workspace into its `dist/`                |
+| `npm run test:dist`         | tests the built `dist/` output                         |
+| `npm run version:bump`      | raises the version of every workspace together         |
+| `npm run publish:verdaccio` | publishes every package to Verdaccio                   |
+
+See `CONTRIBUTING.md` for the rules of the repository and `docs/todo.md` for what comes next.

@@ -1,0 +1,181 @@
+import {
+  AUTH_CLAIMS,
+  Authenticate,
+  DeveloperError,
+  GROUPS,
+  registry,
+  ServiceUnavailableError,
+  type HandlerContext,
+} from '@leyyo/core';
+import { HTTP_REQUEST } from '@leyyo/server';
+import { caller, callerHeaders, CallerSettings } from '@leyyo/caller';
+import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { CallerAuthConfig } from './auth.config.ts';
+import { TokenExpiredError, TokenInvalidError } from './errors.ts';
+
+/** Verifies the JWT of the caller as the callback of `@Authenticate` of leyyo/core. */
+export interface JwtAuth {
+  /** Settings in code, over `CALLER_AUTH_*`. */
+  readonly settings: CallerSettings<CallerAuthConfig>;
+  /**
+   * Sets the callback of `@Authenticate`, once at startup, before handlers are compiled. Calls
+   * without the header get 401; a verified token writes `AUTH_CLAIMS`, `GROUPS` and
+   * `caller.userId`, `caller.clientId`, `caller.sessionId`.
+   * @throws {DeveloperError} `leyyo.core.middleware.callback-set` when `@Authenticate` already
+   * has a callback.
+   */
+  install(): void;
+  /**
+   * The claims of a verified token.
+   * @throws {TokenExpiredError} for an expired token.
+   * @throws {TokenInvalidError} for any other token that cannot be accepted.
+   * @throws {ServiceUnavailableError} when the key set cannot be fetched.
+   * @throws {DeveloperError} `leyyo.caller.auth.no-key` without a key,
+   * `leyyo.caller.auth.invalid-jwks-url` for a malformed key set URL.
+   */
+  verify(token: string): Promise<JWTPayload>;
+  /** The token of an authorization header value (`Bearer <token>`), or `undefined`. */
+  tokenOf(header: string | undefined): string | undefined;
+}
+
+class JwtAuthImpl implements JwtAuth {
+  readonly settings = new CallerSettings(CallerAuthConfig);
+  private readonly _keySets = new Map<string, JWTVerifyGetKey>();
+
+  install(): void {
+    registry.get(Authenticate).setCallback((ctx) => this._authenticate(ctx));
+  }
+
+  async verify(token: string): Promise<JWTPayload> {
+    const settings = this._required();
+    let payload: JWTPayload;
+    try {
+      const options = {
+        clockTolerance: settings.clockToleranceSeconds,
+        ...(settings.issuers.length === 0 ? {} : { issuer: settings.issuers }),
+        ...(settings.audiences.length === 0 ? {} : { audience: settings.audiences }),
+        ...(settings.algorithms.length === 0 ? {} : { algorithms: settings.algorithms }),
+      };
+      const keySet = this._keySet(settings);
+      payload =
+        keySet === undefined
+          ? (await jwtVerify(token, new TextEncoder().encode(settings.secret), options)).payload
+          : (await jwtVerify(token, keySet, options)).payload;
+    } catch (e) {
+      throw this._failure(e);
+    }
+    const client = this._text(payload['azp']) ?? this._text(payload['client_id']);
+    if (
+      settings.allowedClients.length > 0 &&
+      (client === undefined || !settings.allowedClients.includes(client))
+    ) {
+      throw new TokenInvalidError('Client not allowed', { clientId: client });
+    }
+    return payload;
+  }
+
+  tokenOf(header: string | undefined): string | undefined {
+    const scheme = this.settings.current?.scheme.toLowerCase() ?? 'bearer';
+    const [given, token, ...rest] = (header ?? '').trim().split(/\s+/);
+    return given?.toLowerCase() === scheme && token !== undefined && rest.length === 0
+      ? token
+      : undefined;
+  }
+
+  private async _authenticate(ctx: HandlerContext): Promise<boolean> {
+    const settings = this.settings.current;
+    const request = ctx.find(HTTP_REQUEST);
+    if (settings === undefined || request === undefined) {
+      return false;
+    }
+    const header = settings.query
+      ? callerHeaders.read(ctx, settings.header)
+      : request.headers[settings.header.toLowerCase()];
+    const token = this.tokenOf(header);
+    if (token === undefined) {
+      return false;
+    }
+    const claims = await this.verify(token);
+    ctx.set(AUTH_CLAIMS, claims);
+    ctx.set(GROUPS, this._list(claims[settings.groupsClaim]));
+    const user = this._text(claims.sub);
+    const client = this._text(claims['azp']) ?? this._text(claims['client_id']);
+    const session = this._text(claims['sid']);
+    if (user !== undefined) {
+      caller.set('userId', user);
+    }
+    if (client !== undefined) {
+      caller.set('clientId', client);
+    }
+    if (session !== undefined) {
+      caller.set('sessionId', session);
+    }
+    return true;
+  }
+
+  private _required(): Readonly<CallerAuthConfig> {
+    const settings = this.settings.current;
+    if (settings === undefined) {
+      throw new TokenInvalidError('Authentication is off');
+    }
+    if (settings.jwksUrl === '' && settings.secret === '') {
+      throw new DeveloperError(
+        'leyyo.caller.auth.no-key',
+        'CALLER_AUTH_JWKS_URL or CALLER_AUTH_SECRET is needed to verify tokens',
+      );
+    }
+    return settings;
+  }
+
+  private _keySet(settings: Readonly<CallerAuthConfig>): JWTVerifyGetKey | undefined {
+    if (settings.jwksUrl === '') {
+      return undefined;
+    }
+    const key = `${settings.jwksUrl} ${String(settings.jwksTimeoutMs)}`;
+    let keySet = this._keySets.get(key);
+    if (keySet === undefined) {
+      if (!URL.canParse(settings.jwksUrl)) {
+        throw new DeveloperError('leyyo.caller.auth.invalid-jwks-url', {
+          jwksUrl: settings.jwksUrl,
+        });
+      }
+      keySet = createRemoteJWKSet(new URL(settings.jwksUrl), {
+        timeoutDuration: settings.jwksTimeoutMs,
+      });
+      this._keySets.set(key, keySet);
+    }
+    return keySet;
+  }
+
+  private _failure(e: unknown): unknown {
+    if (e instanceof DeveloperError) {
+      return e;
+    }
+    if (e instanceof errors.JWTExpired) {
+      return TokenExpiredError.from(e);
+    }
+    if (
+      e instanceof errors.JWKSTimeout ||
+      e instanceof errors.JWKSInvalid ||
+      !(e instanceof errors.JOSEError)
+    ) {
+      // The key set could not be fetched or read: the identity provider is not reachable.
+      return ServiceUnavailableError.from(e);
+    }
+    return TokenInvalidError.from(e);
+  }
+
+  private _text(value: unknown): string | undefined {
+    return typeof value === 'string' && value !== '' ? value : undefined;
+  }
+
+  private _list(value: unknown): readonly string[] {
+    if (typeof value === 'string') {
+      return value === '' ? [] : [value];
+    }
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+  }
+}
+
+/** The JWT authentication of the service: `jwtAuth.install()` once at startup. */
+export const jwtAuth: JwtAuth = new JwtAuthImpl();
