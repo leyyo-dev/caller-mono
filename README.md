@@ -40,16 +40,17 @@ call, plus the reference data of countries, currencies and time zones.
 | `workspaces/ip`       | `@leyyo/caller-ip`       | `@CallerIp`: the client address behind trusted proxies, its country and time zone          |
 | `workspaces/app`      | `@leyyo/caller-app`      | `@CallerApp`: the calling mobile app and its minimum version                               |
 | `workspaces/origin`   | `@leyyo/caller-origin`   | `@CallerOrigin`: `Origin` / `Referer` and the kind of the host                             |
+| `workspaces/auth`     | `@leyyo/caller-auth`     | the JWT check behind `@Authenticate` of leyyo/core                                         |
 
 ## Commands
 
-| Command                     | What                                                   |
-| --------------------------- | ------------------------------------------------------ |
-| `npm run check`             | types, lint, format, knip and tests of every workspace |
-| `npm run fix`               | formats and fixes lint findings                        |
-| `npm run build`             | builds every workspace into its `dist/`                |
-| `npm run test:dist`         | tests the built `dist/` output                         |
-| `npm run version:bump`      | raises the version of every workspace together         |
-| `npm run publish:verdaccio` | publishes every package to Verdaccio                   |
+| Command                    | What                                                           |
+| -------------------------- | -------------------------------------------------------------- |
+| `npm run check`            | types, lint, format, knip and tests of every workspace         |
+| `npm run fix`              | formats and fixes lint findings                                |
+| `npm run build`            | builds every workspace into its `dist/`                        |
+| `npm run test:dist`        | tests the built `dist/` output                                 |
+| `leyyo commit "<message>"` | commits, raising the version of every workspace when needed    |
+| `leyyo publish`            | pushes, tests, builds and publishes to Verdaccio what it lacks |
 
 See `CONTRIBUTING.md` for the rules of the repository and `docs/todo.md` for what comes next.

@@ -5,8 +5,9 @@ that find out who is calling from the headers of a call and write it into the ca
 the geo reference data. The base package `@leyyo/caller` (the `caller` context fields, the header
 reader, the shared parts) lives in `workspaces/base`; every other package lives in
 `workspaces/{role}` and is published as `@leyyo/caller-{role}` (`workspaces/ip` is
-`@leyyo/caller-ip`). The root `workspaces` field lists them in build order. `commands/` holds
-shared scripts copied verbatim; never edit them.
+`@leyyo/caller-ip`). The root `workspaces` field lists them in build order. Versions, commits,
+banners and publishing come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI
+runs needs it.
 
 ## Dependencies
 
@@ -49,6 +50,8 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 ## Before committing
 
-`npm run check` must pass. Every commit raises the version, the same in every workspace: run
-`npm run version:bump`. The pre-commit hook refuses a commit whose version is not greater than the
-one in `HEAD`.
+`npm run check` must pass. Every commit raises the version, the same in every workspace:
+`leyyo commit "<message>"` raises the build number when needed (`leyyo bump minor` and the like for
+a bigger step). The pre-commit hook (`leyyo guard`) refuses a commit whose version is not greater
+than the one in `HEAD`. `leyyo publish` pushes, tests, builds and publishes to Verdaccio what it
+lacks.
