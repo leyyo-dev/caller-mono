@@ -1,0 +1,8 @@
+{
+  "leyyo.caller.OriginKind": {
+    "known": "Known",
+    "forbidden": "Forbidden",
+    "dev": "Developer machine",
+    "other": "Other"
+  }
+}
