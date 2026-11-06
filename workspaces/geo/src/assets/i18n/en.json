@@ -1,0 +1,8 @@
+{
+  "leyyo.caller.ExchangeCurrency": {
+    "try": "Turkish lira",
+    "usd": "US dollar",
+    "eur": "Euro",
+    "inr": "Indian rupee"
+  }
+}

@@ -53,3 +53,10 @@ class AddressDto {
 
 Codes are looked up in any case (`tr`, `TUR`, `792`); the validators take only the canonical
 form (alpha-2 / alpha codes in upper case, IANA names).
+
+## Exchange currencies
+
+`ExchangeCurrency` (`'try' | 'usd' | 'eur' | 'inr'`, FQN `leyyo.caller.ExchangeCurrency`) lists
+the currencies every amount of an exchange portion is stored in (`@Exchange` of `@leyyo/entity`).
+`ExchangeCurrencyItems` is its runtime list; the names are in `assets/i18n/en.json`. The list may
+grow, never shrink: a test fails when a published value is gone.
