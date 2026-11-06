@@ -1,17 +1,7 @@
-import { Config, Field, type HandlerContext } from '@leyyo/core';
+import type { HandlerContext } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
+import { CallerQueryConfig } from './config/query.config.ts';
 import { CallerSettings } from './settings.ts';
-
-/**
- * Header values sent in the query, for clients that cannot send headers (WebSocket upgrades,
- * links): `?--accept-language=tr` stands for `Accept-Language: tr`. `CALLER_QUERY=off` turns it
- * off; a header always wins over the query.
- */
-@Config('leyyo.caller.CallerQueryConfig', { prefix: 'CALLER_QUERY', switchable: true })
-export class CallerQueryConfig {
-  /** What a query key starts with to stand for a header. */
-  @Field('text') prefix = '--';
-}
 
 /** Reads the headers of the running call for the caller middleware. */
 export interface CallerHeaders {

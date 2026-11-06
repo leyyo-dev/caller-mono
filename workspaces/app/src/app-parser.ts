@@ -1,6 +1,6 @@
 import { CallerSettings } from '@leyyo/caller';
 import semver from 'semver';
-import { CallerAppConfig } from './app.config.ts';
+import { CallerAppConfig } from './config/app.config.ts';
 
 /** The calling app and how it stands against the settings. */
 export interface AppInfo {

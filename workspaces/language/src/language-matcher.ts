@@ -1,6 +1,6 @@
 import { CallerSettings } from '@leyyo/caller';
 import { match } from '@formatjs/intl-localematcher';
-import { CallerLanguageConfig } from './language.config.ts';
+import { CallerLanguageConfig } from './config/language.config.ts';
 
 /** The language and locale chosen for a caller. */
 export interface LanguageMatch {

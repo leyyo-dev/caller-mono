@@ -10,7 +10,7 @@ import {
 import { HTTP_REQUEST } from '@leyyo/server';
 import { caller, callerHeaders, CallerSettings } from '@leyyo/caller';
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
-import { CallerAuthConfig } from './auth.config.ts';
+import { CallerAuthConfig } from './config/auth.config.ts';
 import { TokenExpiredError, TokenInvalidError } from './errors.ts';
 
 /** Verifies the JWT of the caller as the callback of `@Authenticate` of leyyo/core. */

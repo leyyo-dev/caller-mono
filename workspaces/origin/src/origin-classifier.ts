@@ -1,5 +1,5 @@
 import { CallerSettings, type OriginKind } from '@leyyo/caller';
-import { CallerOriginConfig } from './origin.config.ts';
+import { CallerOriginConfig } from './config/origin.config.ts';
 
 /** The host a call comes from and its kind. */
 export interface OriginInfo {

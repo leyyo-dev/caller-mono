@@ -1,6 +1,6 @@
 import { CallerSettings, LruCache } from '@leyyo/caller';
 import { UAParser } from 'ua-parser-js';
-import { CallerAgentConfig } from './agent.config.ts';
+import { CallerAgentConfig } from './config/agent.config.ts';
 
 /** What a user agent says about the caller; a part it does not say is `undefined`. */
 export interface AgentInfo {

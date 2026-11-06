@@ -4,7 +4,7 @@ import { DeveloperError } from '@leyyo/core';
 import { CallerSettings, LruCache } from '@leyyo/caller';
 import type * as geoipLite from 'geoip-lite';
 import proxyAddr from 'proxy-addr';
-import { CallerIpConfig } from './ip.config.ts';
+import { CallerIpConfig } from './config/ip.config.ts';
 
 /** Where an IP address is, by geoip-lite. */
 export interface IpLocation {
