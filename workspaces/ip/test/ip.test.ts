@@ -55,6 +55,7 @@ async function enrich(
         answer[name] = value;
       },
       setContentType: () => undefined,
+      setCookie: () => undefined,
     });
     await registry.get(middleware).invoke(ctx, undefined);
     const values = caller as unknown as Record<string, unknown>;
