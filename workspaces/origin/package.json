@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-origin",
-  "version": "4.1.8",
+  "version": "4.1.9",
   "description": "Caller middleware of the Leyyo platform: the host the call comes from (Origin, Referer) and its kind",
   "keywords": [
     "leyyo",
@@ -57,13 +57,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.50",
-    "@leyyo/server": "^4.1.25",
+    "@leyyo/core": "^4.1.51",
+    "@leyyo/server": "^4.1.26",
     "@leyyo/caller": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.50",
-    "@leyyo/server": "^4.1.25",
+    "@leyyo/core": "^4.1.51",
+    "@leyyo/server": "^4.1.26",
     "@leyyo/caller": "*"
   }
 }
