@@ -1,4 +1,5 @@
 import './guard.ts';
+import './literals.ts';
 
 export { caller, type CallerFields } from './caller.ctx.ts';
 export type { OriginKind } from './origin-kind.ts';

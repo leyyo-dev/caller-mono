@@ -1,4 +1,5 @@
 import './guard.ts';
+import './literals.ts';
 
 export type { Country, Currency, Geo, TimeZone } from './types.ts';
 export type { ExchangeCurrency } from './exchange-currency.ts';
