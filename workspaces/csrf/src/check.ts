@@ -1,0 +1,19 @@
+import { defineCheck } from '@leyyo/core';
+import { csrfGuard } from './csrf-guard.ts';
+import { CsrfTokenError } from './errors.ts';
+
+const def = defineCheck({
+  fqn: 'leyyo.caller.CallerCsrf',
+  contexts: ['http'],
+  failure: CsrfTokenError,
+});
+
+def.setCallback((ctx) => csrfGuard.verify(ctx));
+
+/**
+ * Middleware that refuses a call that changes something (not GET, HEAD, OPTIONS) unless its
+ * `Csrf-Token` header carries the token of its signed `csrf` cookie: `@CallerCsrf()` on a route or a
+ * controller, or `pipeline.use(registry.get(CallerCsrf))` for every call. Calls of other services
+ * (no browser, no cookie) need no CSRF protection: keep it on the routes browsers call.
+ */
+export const CallerCsrf = def.factory(() => def.decorate());

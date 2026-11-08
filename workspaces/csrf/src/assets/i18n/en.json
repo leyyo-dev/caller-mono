@@ -1,0 +1,5 @@
+{
+  "leyyo.caller.error": {
+    "CsrfTokenError": "The request could not be verified; reload the page and try again"
+  }
+}

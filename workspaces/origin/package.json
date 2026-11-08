@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-origin",
-  "version": "4.1.15",
+  "version": "4.1.16",
   "description": "Caller middleware of the Leyyo platform: the host the call comes from (Origin, Referer) and its kind",
   "keywords": [
     "leyyo",

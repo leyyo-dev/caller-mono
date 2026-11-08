@@ -31,7 +31,9 @@
     "workspaces/origin",
     "workspaces/auth",
     "workspaces/cookie",
-    "workspaces/limit"
+    "workspaces/limit",
+    "workspaces/session",
+    "workspaces/csrf"
   ],
   "engines": {
     "node": ">=26"
