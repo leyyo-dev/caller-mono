@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-auth",
-  "version": "4.1.12",
+  "version": "4.1.13",
   "description": "Caller authentication of the Leyyo platform: verifies the JWT of the caller for @Authenticate of leyyo/core; wraps jose",
   "keywords": [
     "leyyo",
@@ -58,12 +58,12 @@
   },
   "peerDependencies": {
     "@leyyo/caller": "^4.1.0",
-    "@leyyo/core": "^4.1.51",
+    "@leyyo/core": "^4.1.109",
     "@leyyo/server": "^4.1.26"
   },
   "devDependencies": {
     "@leyyo/caller": "*",
-    "@leyyo/core": "^4.1.51",
+    "@leyyo/core": "^4.1.109",
     "@leyyo/server": "^4.1.26"
   },
   "dependencies": {
