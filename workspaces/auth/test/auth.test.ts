@@ -64,6 +64,7 @@ async function authenticate(given: Partial<HttpRequest>): Promise<{
   userId: string | undefined;
   clientId: string | undefined;
   sessionId: string | undefined;
+  actorId: string | undefined;
 }> {
   return asl.run('http', async () => {
     const ctx = new HandlerContext({
@@ -81,6 +82,7 @@ async function authenticate(given: Partial<HttpRequest>): Promise<{
       userId: caller.userId,
       clientId: caller.clientId,
       sessionId: caller.sessionId,
+      actorId: caller.actorId,
     };
   });
 }
@@ -233,5 +235,20 @@ describe('[1.4] @Authenticate', () => {
 
   it('[1.4.5] the user id is personal data', () => {
     expect(caller.fields.find((f) => f.name === 'userId')?.rule.pii).toBe(true);
+  });
+
+  it('[1.4.6] the act claim names the actor; without one or malformed there is none', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    const acting = await hs256({ sub: 'u1', azp: 'web', act: { sub: 'support-7' } });
+    expect((await authenticate({ headers: { authorization: `Bearer ${acting}` } })).actorId).toBe(
+      'support-7',
+    );
+    for (const act of [undefined, 'support-7', ['x'], { client_id: 'x' }]) {
+      const token = await hs256({ sub: 'u1', ...(act === undefined ? {} : { act }) });
+      expect(
+        (await authenticate({ headers: { authorization: `Bearer ${token}` } })).actorId,
+      ).toBeUndefined();
+    }
+    expect(caller.fields.find((f) => f.name === 'actorId')?.rule.pii).toBe(true);
   });
 });

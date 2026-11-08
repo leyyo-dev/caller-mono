@@ -74,6 +74,7 @@ A call with a verified `Authorization: Bearer <token>` gets:
 | `caller.userId`    | `sub`                                                       |
 | `caller.clientId`  | `azp`, else `client_id`                                     |
 | `caller.sessionId` | `sid`                                                       |
+| `caller.actorId`   | `act.sub` (RFC 8693): who acts for the user, personal data  |
 
 A call without the header gets 401. A token that cannot be accepted fails the call with its own
 error, all 401: `TokenExpiredError` (the front end refreshes and calls again) or

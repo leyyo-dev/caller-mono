@@ -110,7 +110,19 @@ class JwtAuthImpl implements JwtAuth {
     if (session !== undefined) {
       caller.set('sessionId', session);
     }
+    const actor = this._actorOf(claims['act']);
+    if (actor !== undefined) {
+      caller.set('actorId', actor);
+    }
     return true;
+  }
+
+  /** The `sub` of an `act` claim (RFC 8693): the party acting for the user; the outermost one. */
+  private _actorOf(act: unknown): string | undefined {
+    if (typeof act !== 'object' || act === null || Array.isArray(act)) {
+      return undefined;
+    }
+    return this._text((act as Record<string, unknown>)['sub']);
   }
 
   private _required(): Readonly<CallerAuthConfig> {

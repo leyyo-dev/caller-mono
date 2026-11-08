@@ -57,6 +57,11 @@ export interface CallerFields {
   clientId: string;
   /** The session of the token, `sid` (`@leyyo/caller-auth`). */
   sessionId: string;
+  /**
+   * Who acts for the user, the `sub` of the token's `act` claim (RFC 8693, delegation or
+   * impersonation), e.g. a support person; personal data (`@leyyo/caller-auth`).
+   */
+  actorId: string;
 }
 
 /**
@@ -91,5 +96,6 @@ export const caller: AslRuleSet<CallerFields> = defineAslRules<CallerFields>(
     userId: { type: 'text', pii: true },
     clientId: 'text',
     sessionId: 'text',
+    actorId: { type: 'text', pii: true },
   },
 );
