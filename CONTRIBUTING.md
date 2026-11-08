@@ -48,6 +48,13 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Test runs are quiet: console output shows only for failing tests, and test workers write
   nothing to stdout (`vitest.setup.ts`).
 
+## Notes from the todo (2026-11-09)
+
+- `@leyyo/caller-auth` sets only `@Authenticate`. The callbacks of `@ApiKey` (API keys) and
+  `@LoadPermissions` (IAM) belong to the packages of those services.
+- Getting a token of our own for outgoing calls (the `CLIENT_ID` / `CLIENT_SECRET` of the old
+  `hdr-auth`) is the `tokenProvider` of `HttpClient` in leyyo/http-mono, not a middleware here.
+
 ## Before committing
 
 `npm run check` must pass. Every commit raises the version, the same in every workspace:
