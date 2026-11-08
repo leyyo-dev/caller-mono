@@ -1,4 +1,4 @@
-import { config, type ConfigClass } from '@leyyo/core';
+import { config, testResets, type ConfigClass } from '@leyyo/core';
 
 /** Settings given in code for a section `T`; `isEnabled: false` turns the middleware off. */
 export type CallerOptions<T> = Partial<T> & { readonly isEnabled?: boolean };
@@ -15,6 +15,10 @@ export class CallerSettings<T extends object> {
   /** Creates the settings of a config section. */
   constructor(section: ConfigClass<T>) {
     this._section = section;
+    // Back to the start in a test: testResets.$testRun() of @leyyo/core.
+    testResets.register(`leyyo.caller.settings.${section.name}`, () => {
+      this.$testReset();
+    });
   }
 
   /** Settings in code, over the environment; later calls add to earlier ones. */
