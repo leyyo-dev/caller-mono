@@ -41,6 +41,8 @@ call, plus the reference data of countries, currencies and time zones.
 | `workspaces/app`      | `@leyyo/caller-app`      | `@CallerApp`: the calling mobile app and its minimum version                               |
 | `workspaces/origin`   | `@leyyo/caller-origin`   | `@CallerOrigin`: `Origin` / `Referer` and the kind of the host                             |
 | `workspaces/auth`     | `@leyyo/caller-auth`     | the JWT check behind `@Authenticate` of leyyo/core                                         |
+| `workspaces/cookie`   | `@leyyo/caller-cookie`   | `@CallerCookie`: cookies read and signed, the secure defaults of the answer's cookies      |
+| `workspaces/limit`    | `@leyyo/caller-limit`    | `@RateLimit`: rate limiting and slowing down, in memory or in Redis                        |
 
 ## Commands
 

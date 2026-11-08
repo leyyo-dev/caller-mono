@@ -29,7 +29,9 @@
     "workspaces/ip",
     "workspaces/app",
     "workspaces/origin",
-    "workspaces/auth"
+    "workspaces/auth",
+    "workspaces/cookie",
+    "workspaces/limit"
   ],
   "engines": {
     "node": ">=26"
