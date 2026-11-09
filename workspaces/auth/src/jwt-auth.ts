@@ -134,6 +134,10 @@ class JwtAuthImpl implements JwtAuth {
       throw new DeveloperError(
         'leyyo.caller.auth.no-key',
         'CALLER_AUTH_JWKS_URL or CALLER_AUTH_SECRET is needed to verify tokens',
+        {
+          hint: 'A token is trusted only when its signature is checked, against the key set of the identity provider (RS256, ES256, ...) or a shared secret (HS256).',
+          fix: 'Set CALLER_AUTH_JWKS_URL to the JWKS endpoint of the identity provider (its /.well-known/jwks.json), or CALLER_AUTH_SECRET for HS256 tokens.',
+        },
       );
     }
     return settings;
@@ -149,6 +153,8 @@ class JwtAuthImpl implements JwtAuth {
       if (!URL.canParse(settings.jwksUrl)) {
         throw new DeveloperError('leyyo.caller.auth.invalid-jwks-url', {
           jwksUrl: settings.jwksUrl,
+          hint: 'The key set is fetched from CALLER_AUTH_JWKS_URL, so it must be an absolute URL.',
+          fix: 'Set CALLER_AUTH_JWKS_URL to the full address of the key set, with its scheme and host: https://<identity provider>/.well-known/jwks.json.',
         });
       }
       keySet = createRemoteJWKSet(new URL(settings.jwksUrl), {

@@ -107,7 +107,11 @@ class CookieJarImpl implements CookieJar {
       throw new DeveloperError(
         'leyyo.caller.cookie.no-secret',
         'A signed cookie needs a secret: CALLER_COOKIE_SECRETS',
-        { name },
+        {
+          name,
+          hint: 'A signed cookie carries an HMAC of its value made with the newest secret; without one it cannot be signed or checked later.',
+          fix: `Set CALLER_COOKIE_SECRETS (newest first, separated by ;), or set the cookie unsigned: cookieJar.set(ctx, '${name}', value).`,
+        },
       );
     }
     this.set(ctx, name, SIGNED + sign(value, secret), options);
@@ -123,7 +127,11 @@ class CookieJarImpl implements CookieJar {
       throw new DeveloperError(
         'leyyo.caller.cookie.no-answer',
         'A cookie is set only in an HTTP call',
-        { name },
+        {
+          name,
+          hint: 'A cookie is a Set-Cookie header of the HTTP answer of ctx; a call that came another way (a job, a consumer) has no answer to write it to.',
+          fix: 'Set cookies only in a handler of an HTTP route (@Get, @Post, ...), with the ctx of that call.',
+        },
       );
     }
     return control;

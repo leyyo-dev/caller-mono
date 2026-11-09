@@ -106,6 +106,8 @@ class IpResolverImpl implements IpResolver {
         throw DeveloperError.from(e, 'An address list of CALLER_IP is invalid', {
           $code: 'leyyo.caller.ip.invalid-address',
           list: key,
+          hint: 'CALLER_IP_TRUSTED_PROXIES, CALLER_IP_KNOWN and CALLER_IP_VPN are lists of IP addresses or CIDR ranges; proxy-addr refused an item (the cause says which).',
+          fix: 'Write each item as an address or a range, separated by ;, e.g. CALLER_IP_TRUSTED_PROXIES=10.0.0.0/8;192.168.1.10, or one of the names loopback, linklocal, uniquelocal.',
         });
       }
       this._matchers.set(key, matcher);

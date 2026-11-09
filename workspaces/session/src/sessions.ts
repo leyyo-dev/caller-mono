@@ -133,6 +133,10 @@ class SessionsImpl implements Sessions {
       throw new DeveloperError(
         'leyyo.caller.session.off',
         'This call has no session; put @CallerSession() on the route or use it for every call',
+        {
+          hint: 'The session middleware loads the session of a call and keeps it in the call; sessions.of(ctx) reads it there, so the middleware must run before the handler.',
+          fix: 'Put @CallerSession() on the route (or its controller), or run it for every call: pipeline.use(registry.get(CallerSession)).',
+        },
       );
     }
     return session;
