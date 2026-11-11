@@ -29,7 +29,6 @@
     "workspaces/ip",
     "workspaces/app",
     "workspaces/origin",
-    "workspaces/auth",
     "workspaces/cookie",
     "workspaces/limit",
     "workspaces/session",

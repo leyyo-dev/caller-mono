@@ -51,15 +51,15 @@ export interface CallerFields {
   originHost: string;
   /** What that host is (`@leyyo/caller-origin`). */
   originKind: OriginKind;
-  /** The user, the `sub` claim of the verified token; personal data (`@leyyo/caller-auth`). */
+  /** The user, the `sub` claim of the verified token; personal data (`@leyyo/security-jwt`). */
   userId: string;
-  /** The client the token was issued to, `azp` or `client_id` (`@leyyo/caller-auth`). */
+  /** The client the token was issued to, `azp` or `client_id` (`@leyyo/security-jwt`). */
   clientId: string;
-  /** The session of the token, `sid` (`@leyyo/caller-auth`). */
+  /** The session of the token, `sid` (`@leyyo/security-jwt`). */
   sessionId: string;
   /**
    * Who acts for the user, the `sub` of the token's `act` claim (RFC 8693, delegation or
-   * impersonation), e.g. a support person; personal data (`@leyyo/caller-auth`).
+   * impersonation), e.g. a support person; personal data (`@leyyo/security-jwt`).
    */
   actorId: string;
 }

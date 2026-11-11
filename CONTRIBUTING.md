@@ -18,8 +18,6 @@ runs needs it.
 - Each package is the only one that installs its library, and re-exports it, in the spirit of
   `prv.3.2`. The exception is geoip-lite in `@leyyo/caller-ip`: importing it loads about 100 MB of
   data, so it is loaded on the first lookup and not re-exported.
-- `@leyyo/caller-auth` is not a middleware of its own: it gives `@Authenticate` of leyyo/core its
-  callback (`jwtAuth.install()`), with `jose`.
 - ua-parser-js stays on 1.x, the last MIT-licensed line; 2.x is AGPL.
 - Inside this repository packages resolve to their source through the `@leyyo/caller-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -50,8 +48,8 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 ## Notes from the todo (2026-11-09)
 
-- `@leyyo/caller-auth` sets only `@Authenticate`. The callbacks of `@ApiKey` (API keys) and
-  `@LoadPermissions` (IAM) belong to the packages of those services.
+- The JWT check (`@leyyo/caller-auth`) moved to leyyo/security-mono as `@leyyo/security-jwt`
+  (2026-11-11); it still fills `caller.userId`, `clientId`, `sessionId` and `actorId`.
 - Getting a token of our own for outgoing calls (the `CLIENT_ID` / `CLIENT_SECRET` of the old
   `hdr-auth`) is the `tokenProvider` of `HttpClient` in leyyo/http-mono, not a middleware here.
 
