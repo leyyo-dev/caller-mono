@@ -36,10 +36,12 @@
 
 # @leyyo/caller-language
 
-The language of the caller from `Accept-Language`, matched against the languages the application
-speaks with `@formatjs/intl-localematcher` (re-exported as `match`).
-The matched locale also becomes the language of the call of leyyo/core (`callLanguage`), so
-error answers come in the caller's language and outgoing calls carry it.
+The language of the caller from `Accept-Language`. Which tags a call may carry and how one is
+picked is the language policy of leyyo/core (`languagePolicy`): ISO 639-1 languages by default
+(`tr-TR` gives `tr`), regions, scripts, custom locales and their aliases once
+`@leyyo/i18n-locale` is attached (`pt-BR`, `zh-Hant`, `en-x-foo-bar`). The negotiated tag becomes
+the language of the call of leyyo/core (`callLanguage.set`), so error answers come in the caller's
+language, `Content-Language` carries it and outgoing calls pass it on.
 
 ## Setup
 
@@ -56,24 +58,26 @@ import { CallerLanguage } from '@leyyo/caller-language';
 pipeline.use(registry.get(CallerLanguage));
 ```
 
-Services read `caller`, never the headers:
+Services read `caller` (or `callLanguage`), never the headers:
 
 ```ts
 import { caller } from '@leyyo/caller';
 
-caller.language; // 'tr'
-caller.locale; // 'tr-TR'
+caller.language; // 'pt'
+caller.locale; // 'pt-BR' with @leyyo/i18n-locale, 'pt' without it
 ```
+
+A caller asking for nothing the policy accepts gets the default language
+(`callLanguage.setDefault('tr')` of leyyo/core, `en` unless set).
 
 ## Settings
 
-| Key                         | Default           | What                                                                                      |
-| --------------------------- | ----------------- | ----------------------------------------------------------------------------------------- |
-| `CALLER_LANGUAGE`           | on                | `off` turns it off                                                                        |
-| `CALLER_LANGUAGE_HEADER`    | `Accept-Language` | the header read                                                                           |
-| `CALLER_LANGUAGE_DEFAULT`   | `en`              | the language when nothing matches                                                         |
-| `CALLER_LANGUAGE_AVAILABLE` | empty             | the languages the application speaks (`en;tr`); empty: the caller's first choice as it is |
-| `CALLER_LANGUAGE_REPLACE`   | empty             | tags replaced before matching (`iw=he`)                                                   |
+| Key                      | Default           | What               |
+| ------------------------ | ----------------- | ------------------ |
+| `CALLER_LANGUAGE`        | on                | `off` turns it off |
+| `CALLER_LANGUAGE_HEADER` | `Accept-Language` | the header read    |
 
-In code: `languageMatcher.settings.configure({ available: ['en', 'tr'] })`; code wins over the
-environment. `languageMatcher.resolve('tr-TR,en;q=0.8')` gives the same answer outside a call.
+In code: `languageReader.settings.configure({ header: 'Language' })`; code wins over the
+environment. The languages the application speaks (`allowed`) and aliases are set on
+`@leyyo/i18n-locale` (`locales.configure`, `locales.register`), the one place that decides them.
+`languageReader.resolve('tr-TR,en;q=0.8')` gives the tag outside a call.

@@ -7,9 +7,12 @@ import type { OriginKind } from './origin-kind.ts';
  * not send its header.
  */
 export interface CallerFields {
-  /** Language subtag of the matched locale, `tr` (`@leyyo/caller-language`). */
+  /** The language of the call, `pt` (`callLanguage.value`, `@leyyo/caller-language`). */
   language: string;
-  /** The matched locale, `tr-TR` (`@leyyo/caller-language`). */
+  /**
+   * The locale of the call as the language policy accepted it, `pt-BR` with `@leyyo/i18n-locale`,
+   * else the language (`callLanguage.locale`, `@leyyo/caller-language`).
+   */
   locale: string;
   /** Browser name, `Chrome` (`@leyyo/caller-agent`). */
   browser: string;

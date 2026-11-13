@@ -4,15 +4,19 @@ import {
   asl,
   callLanguage,
   config,
+  DeveloperError,
   HandlerContext,
+  languagePolicy,
   registry,
+  testResets,
   type ConfigSource,
   type DecoratorFactory,
   type MiddlewareDef,
 } from '@leyyo/core';
 import { HTTP_REQUEST, HTTP_RESPONSE, type HttpRequest } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
-import { CallerLanguage, languageMatcher, match } from '@leyyo/caller-language';
+import { CallerLanguage, languageReader } from '@leyyo/caller-language';
+import { locales } from '@leyyo/i18n-locale';
 
 class Probe {
   probe(): void {
@@ -71,66 +75,70 @@ async function enrich(
   return { fields, answer };
 }
 
-afterEach(() => {
+afterEach(async () => {
   config.$testReset();
-  languageMatcher.settings.$testReset();
+  languageReader.settings.$testReset();
+  await testResets.$testRun();
 });
 
-describe('[1.1] languageMatcher.parse', () => {
-  it('[1.1.1] orders tags by q, then by order, canonical, without malformed ones', () => {
-    expect(languageMatcher.parse('en;q=0.5, tr-tr, de;q=0.8, *, x_y, fr;q=0')).toEqual([
-      'tr-TR',
-      'de',
-      'en',
-    ]);
+describe('[1.1] languageReader.resolve', () => {
+  it('[1.1.1] negotiates through the language policy: by q, then by order, ISO 639-1 by default', () => {
+    expect(languageReader.resolve('en;q=0.5, tr-tr, de;q=0.8, *, x_y, fr;q=0')).toBe('tr');
+    expect(languageReader.resolve('fil, de;q=0.8')).toBe('de');
   });
 });
 
-describe('[1.2] languageMatcher.resolve', () => {
-  it('[1.2.1] without available languages takes the first choice, else the default', () => {
-    expect(languageMatcher.resolve('tr-TR,en;q=0.8')).toEqual({ language: 'tr', locale: 'tr-TR' });
-    expect(languageMatcher.resolve(undefined)).toEqual({ language: 'en', locale: 'en' });
+describe('[1.2] the tag of a caller', () => {
+  it('[1.2.1] nothing sent or nothing accepted gives no tag', () => {
+    expect(languageReader.resolve(undefined)).toBeUndefined();
+    expect(languageReader.resolve(' ')).toBeUndefined();
+    expect(languageReader.resolve('fil, *')).toBeUndefined();
   });
 
-  it('[1.2.2] matches the available languages and keeps the requested region', () => {
-    languageMatcher.settings.configure({ available: ['en', 'tr'], default: 'en' });
-    expect(languageMatcher.resolve('tr-TR,en;q=0.8')).toEqual({ language: 'tr', locale: 'tr-TR' });
-    expect(languageMatcher.resolve('de-DE')).toEqual({ language: 'en', locale: 'en' });
+  it('[1.2.2] the allowed locales of @leyyo/i18n-locale are matched, the closest one first', () => {
+    locales.configure({ allowed: ['en', 'tr', 'pt-BR'] });
+    locales.attach();
+    expect(languageReader.resolve('tr-TR,en;q=0.8')).toBe('tr');
+    expect(languageReader.resolve('pt-PT')).toBe('pt-BR');
+    expect(languageReader.resolve('de-DE')).toBe('en');
   });
 
-  it('[1.2.3] replaces tags before matching', () => {
-    languageMatcher.settings.configure({ available: ['he', 'en'], replace: { iw: 'he' } });
-    expect(languageMatcher.resolve('iw')?.language).toBe('he');
+  it('[1.2.3] an alias of @leyyo/i18n-locale leads to its registered locale', () => {
+    locales.register('en-x-foo-bar', { parent: 'en', aliases: ['en-Foo-Bar'] });
+    locales.attach();
+    expect(languageReader.resolve('en-Foo-Bar')).toBe('en-x-foo-bar');
   });
 
-  it('[1.2.4] takes its settings from CALLER_LANGUAGE_*; off gives nothing', () => {
-    config.load({
-      sources: [source({ CALLER_LANGUAGE_AVAILABLE: 'en;de', CALLER_LANGUAGE_DEFAULT: 'de' })],
-    });
-    expect(languageMatcher.resolve('fr')?.language).toBe('de');
+  it('[1.2.4] takes its settings from CALLER_LANGUAGE_*; off gives nothing', async () => {
+    config.load({ sources: [source({ CALLER_LANGUAGE_HEADER: 'Language' })] });
+    expect(languageReader.settings.current?.header).toBe('Language');
+    const byOwnHeader = await enrich(CallerLanguage, { headers: { language: 'de' } });
+    expect(byOwnHeader.fields).toEqual({ language: 'de', locale: 'de' });
     config.$testReset();
     config.load({ sources: [source({ CALLER_LANGUAGE: 'off' })] });
-    expect(languageMatcher.resolve('tr')).toBeUndefined();
+    expect(languageReader.resolve('tr')).toBeUndefined();
   });
 });
 
 describe('[1.3] @CallerLanguage', () => {
   it('[1.3.1] writes caller.language and caller.locale from Accept-Language or its query stand-in', async () => {
     const byHeader = await enrich(CallerLanguage, { headers: { 'accept-language': 'tr-TR' } });
-    expect(byHeader.fields).toEqual({ language: 'tr', locale: 'tr-TR' });
+    expect(byHeader.fields).toEqual({ language: 'tr', locale: 'tr' });
     const byQuery = await enrich(CallerLanguage, { query: { '--accept-language': 'de' } });
     expect(byQuery.fields).toEqual({ language: 'de', locale: 'de' });
   });
 
   it('[1.3.2] writes nothing when it is off', async () => {
-    languageMatcher.settings.configure({ isEnabled: false });
+    languageReader.settings.configure({ isEnabled: false });
     expect((await enrich(CallerLanguage, { headers: { 'accept-language': 'tr' } })).fields).toEqual(
       {},
     );
   });
 
-  it('[1.3.3] re-exports the matcher of the library', () => {
-    expect(match(['tr-TR'], ['en', 'tr'], 'en')).toBe('tr');
+  it('[1.3.3] a caller asking for nothing accepted gets the default language', async () => {
+    callLanguage.setDefault('de');
+    const { fields } = await enrich(CallerLanguage, { headers: { 'accept-language': 'fil' } });
+    expect(fields).toEqual({ language: 'de', locale: 'de' });
   });
 
   it('[1.3.4] writes the language of the call of leyyo/core', async () => {
@@ -146,6 +154,35 @@ describe('[1.3] @CallerLanguage', () => {
       await registry.get(CallerLanguage).invoke(ctx, undefined);
       return callLanguage.given;
     });
-    expect(given).toBe('tr-TR');
+    expect(given).toBe('tr');
+  });
+});
+
+describe('[1.4] locales end to end', () => {
+  /** The caller fields and the call's language for an Accept-Language value. */
+  async function call(header: string): Promise<Record<string, unknown>> {
+    return (await enrich(CallerLanguage, { headers: { 'accept-language': header } })).fields;
+  }
+
+  it('[1.4.1] without @leyyo/i18n-locale a call carries two-letter languages only', async () => {
+    expect(languagePolicy.isUsed).toBe(false);
+    expect(await call('pt-BR')).toEqual({ language: 'pt', locale: 'pt' });
+    expect(await call('zh-Hant-TW')).toEqual({ language: 'zh', locale: 'zh' });
+    expect(await call('en-x-foo-bar')).toEqual({ language: 'en', locale: 'en' });
+    expect(await call('en-Foo-Bar')).toEqual({ language: 'en', locale: 'en' });
+    asl.$test({}, () => {
+      expect(() => {
+        callLanguage.set('fil');
+      }).toThrow(DeveloperError);
+    });
+  });
+
+  it('[1.4.2] with it regions, scripts, custom locales and aliases reach the call', async () => {
+    locales.register('en-x-foo-bar', { parent: 'en', aliases: ['en-Foo-Bar'] });
+    locales.attach();
+    expect(await call('pt-br')).toEqual({ language: 'pt', locale: 'pt-BR' });
+    expect(await call('zh-hant')).toEqual({ language: 'zh', locale: 'zh-Hant' });
+    expect(await call('en-x-foo-bar')).toEqual({ language: 'en', locale: 'en-x-foo-bar' });
+    expect(await call('en-Foo-Bar, tr;q=0.5')).toEqual({ language: 'en', locale: 'en-x-foo-bar' });
   });
 });

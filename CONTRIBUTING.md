@@ -36,7 +36,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   (`docs/design.md`).
 - Values go into `caller` as small scalars (ctx.6.1); personal data is marked `pii`.
 - Every middleware has a `switchable` config section `CALLER_<ROLE>` and a tool object
-  (`languageMatcher`, `agentParser`, `ipResolver`, `appParser`, `originClassifier`) with its
+  (`languageReader`, `agentParser`, `ipResolver`, `appParser`, `originClassifier`) with its
   `settings`; code wins over the environment.
 - Headers are read with `callerHeaders.read`, which also takes their query stand-in
   (`?--<header>=`); the IP address never is.
