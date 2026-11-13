@@ -1,15 +1,15 @@
-import { defineCheck, TooManyRequestsError } from '@leyyo/core';
-import { HTTP_REQUEST } from '@leyyo/server';
+import { CALL_REQUEST, defineCheck, TooManyRequestsError } from '@leyyo/core';
+import { CALLER_CONTEXTS } from '@leyyo/caller';
 import { rateLimiter, type RateLimitOptions } from './rate-limiter.ts';
 
 const def = defineCheck<RateLimitOptions | undefined>({
   fqn: 'leyyo.caller.RateLimit',
-  contexts: ['http'],
+  contexts: CALLER_CONTEXTS,
   failure: TooManyRequestsError,
 });
 
 def.setCallback(async (ctx, options) => {
-  if (ctx.find(HTTP_REQUEST) === undefined) {
+  if (ctx.find(CALL_REQUEST) === undefined) {
     return true;
   }
   await rateLimiter.consume(ctx, options);
@@ -18,7 +18,8 @@ def.setCallback(async (ctx, options) => {
 
 /**
  * Middleware that counts the calls of each caller and refuses the ones over the limit with 429
- * (`Retry-After`), or slows them down: `@RateLimit({ points: 5, windowMs: 60_000, by: 'user' })` on
+ * (`Retry-After` on HTTP; `retryAfterSeconds` in the error everywhere), or slows them down, in
+ * HTTP, GraphQL, WebSocket and gRPC calls: `@RateLimit({ points: 5, windowMs: 60_000, by: 'user' })` on
  * a route or a controller, or `pipeline.use(registry.get(RateLimit))` for every call with the
  * limits of `CALLER_LIMIT_*`. Put `@CallerIp()` before it to count by IP.
  */

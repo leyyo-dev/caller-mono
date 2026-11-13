@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-ip",
-  "version": "4.1.19",
+  "version": "4.1.20",
   "description": "Caller middleware of the Leyyo platform: the real client IP behind trusted proxies, its country and time zone",
   "keywords": [
     "leyyo",
@@ -58,11 +58,11 @@
   },
   "peerDependencies": {
     "@leyyo/caller": "^4.1.0",
-    "@leyyo/core": "^4.1.205"
+    "@leyyo/core": "^4.1.206"
   },
   "devDependencies": {
     "@leyyo/caller": "*",
-    "@leyyo/core": "^4.1.205",
+    "@leyyo/core": "^4.1.206",
     "@leyyo/server": "^4.1.55"
   },
   "dependencies": {

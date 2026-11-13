@@ -14,9 +14,10 @@
 
 # @leyyo/caller-limit
 
-Rate limiting of HTTP calls: each caller (by IP, user, client, session or a function of the call)
-may make so many calls in a window; the one over is refused with 429 and `Retry-After`, and calls
-over `delayAfter` are slowed down. It wraps `rate-limiter-flexible`; the counters are in memory, or
+Rate limiting of HTTP, GraphQL, WebSocket and gRPC calls: each caller (by IP, user, client,
+session or a function of the call) may make so many calls in a window; the one over is refused
+with 429 and `Retry-After` (outside HTTP the error carries `retryAfterSeconds`), and calls over
+`delayAfter` are slowed down. Each WebSocket message is a call. It wraps `rate-limiter-flexible`; the counters are in memory, or
 in Redis so every instance of the service counts together.
 
 ```ts

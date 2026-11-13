@@ -32,30 +32,31 @@ const REQUEST: HttpRequest = {
   files: {},
 };
 
-/** One call through the middleware from `ip` (and `userId`); answers its headers or its error. */
+/**
+ * One call through the middleware from `ip` (and `userId`), in a call of the kind (`http`, or `ws`
+ * without an HTTP answer); answers its headers or its error.
+ */
 async function call(
   options: RateLimitOptions | undefined,
   fields: { ip?: string; userId?: string } = { ip: '10.0.0.1' },
+  kind = 'http',
 ): Promise<{ headers: Record<string, string>; error?: unknown; ms: number }> {
   const headers: Record<string, string> = {};
   const started = Date.now();
-  return asl.run('http', async () => {
-    const ctx = new HandlerContext({
-      context: 'http',
-      host: Probe,
-      member: 'probe',
-      raw: undefined,
-    });
-    ctx.setLocal(HTTP_REQUEST, REQUEST);
+  return asl.run(kind, async () => {
+    const ctx = new HandlerContext({ context: kind, host: Probe, member: 'probe', raw: undefined });
     ctx.setLocal(CALL_REQUEST, REQUEST);
-    ctx.setLocal(HTTP_RESPONSE, {
-      setStatus: () => undefined,
-      setHeader: (name, value) => {
-        headers[name] = value;
-      },
-      setContentType: () => undefined,
-      setCookie: () => undefined,
-    });
+    if (kind === 'http') {
+      ctx.setLocal(HTTP_REQUEST, REQUEST);
+      ctx.setLocal(HTTP_RESPONSE, {
+        setStatus: () => undefined,
+        setHeader: (name, value) => {
+          headers[name] = value;
+        },
+        setContentType: () => undefined,
+        setCookie: () => undefined,
+      });
+    }
     caller.setAll(fields);
     try {
       await registry.get(RateLimit).invoke(ctx, options);
@@ -110,5 +111,13 @@ describe('[1.1] limits', () => {
     const off = { points: 1, windowMs: 60_000 };
     await call(off);
     expect((await call(off)).error).toBeUndefined();
+  });
+  it('[1.1.5] counts WebSocket messages too; the error carries the wait without a header', async () => {
+    const options = { points: 1, windowMs: 60_000 };
+    expect((await call(options, { ip: '10.0.0.9' }, 'ws')).error).toBeUndefined();
+    const over = await call(options, { ip: '10.0.0.9' }, 'ws');
+    expect(over.error).toBeInstanceOf(TooManyRequestsError);
+    expect((over.error as TooManyRequestsError).params['retryAfterSeconds']).toBeGreaterThan(0);
+    expect(over.headers).toEqual({});
   });
 });
