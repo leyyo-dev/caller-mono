@@ -1,7 +1,7 @@
 {
   "name": "@leyyo/caller-app",
-  "version": "4.1.20",
-  "description": "Caller middleware of the Leyyo platform: the name and version of the calling mobile app, with minimum versions",
+  "version": "4.1.21",
+  "description": "Caller middleware of the Leyyo platform: the name and version of the calling mobile app, with minimum versions and a check that refuses outdated apps",
   "keywords": [
     "leyyo",
     "caller",

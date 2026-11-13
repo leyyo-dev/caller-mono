@@ -158,3 +158,98 @@ describe('[1.4] settings', () => {
     );
   });
 });
+
+describe('[1.5] Forwarded (RFC 7239)', () => {
+  it('[1.5.1] is read only when CALLER_IP_FORWARDED_HEADERS names it', () => {
+    ipResolver.settings.configure({ trustedProxies: ['10.0.0.0/8'] });
+    const headers = { forwarded: 'for=198.51.100.1' };
+    expect(ipResolver.resolve('10.0.0.1', headers)).toBe('10.0.0.1');
+    ipResolver.settings.configure({ forwardedHeaders: ['Forwarded'] });
+    expect(ipResolver.resolve('10.0.0.1', headers)).toBe('198.51.100.1');
+    expect(ipResolver.resolve('10.0.0.1', { 'x-forwarded-for': '198.51.100.1' })).toBe('10.0.0.1');
+  });
+
+  it('[1.5.2] takes the last untrusted hop of several elements and several headers', () => {
+    ipResolver.settings.configure({
+      trustedProxies: ['10.0.0.0/8'],
+      forwardedHeaders: ['Forwarded'],
+    });
+    const headers = {
+      forwarded: 'for=1.1.1.1;proto=https, For="198.51.100.1:4711";by=10.0.0.3, for=10.0.0.2',
+    };
+    expect(ipResolver.resolve('10.0.0.1', headers)).toBe('198.51.100.1');
+    expect(ipResolver.resolve('203.0.113.7', headers)).toBe('203.0.113.7');
+  });
+
+  it('[1.5.3] reads quoted IPv6 nodes with ports, and IPv4 mapped to IPv6 as IPv4', () => {
+    ipResolver.settings.configure({
+      trustedProxies: ['loopback'],
+      forwardedHeaders: ['forwarded'],
+    });
+    expect(ipResolver.resolve('127.0.0.1', { forwarded: 'for="[2001:db8:cafe::17]:4711"' })).toBe(
+      '2001:db8:cafe::17',
+    );
+    expect(ipResolver.resolve('::1', { forwarded: 'for="[::ffff:198.51.100.4]"' })).toBe(
+      '198.51.100.4',
+    );
+    expect(ipResolver.resolve('127.0.0.1', { forwarded: 'for="198.51.100.5:_port"' })).toBe(
+      '198.51.100.5',
+    );
+  });
+
+  it('[1.5.4] an unknown, obfuscated, missing or malformed node gives no address', () => {
+    ipResolver.settings.configure({
+      trustedProxies: ['loopback'],
+      forwardedHeaders: ['Forwarded'],
+    });
+    for (const forwarded of [
+      'for=unknown',
+      'for=_hidden',
+      'proto=https',
+      'for=1.1.1.1;for=2.2.2.2',
+      'for="198.51.100.1',
+      'for=2001:db8::1',
+      'for="[2001:db8::zz]"',
+    ]) {
+      expect(ipResolver.resolve('127.0.0.1', { forwarded }), forwarded).toBeUndefined();
+    }
+  });
+
+  it('[1.5.5] a quote the client leaves open never swallows the element of its proxy', () => {
+    ipResolver.settings.configure({
+      trustedProxies: ['loopback'],
+      forwardedHeaders: ['Forwarded'],
+    });
+    const headers = { forwarded: 'for="1.1.1.1, for="198.51.100.1"' };
+    expect(ipResolver.resolve('127.0.0.1', headers)).toBe('198.51.100.1');
+  });
+
+  it('[1.5.6] with both headers read, they must agree, else the connection address is taken', () => {
+    ipResolver.settings.configure({
+      trustedProxies: ['loopback'],
+      forwardedHeaders: ['X-Forwarded-For', 'Forwarded'],
+    });
+    const same = { 'x-forwarded-for': '198.51.100.1', forwarded: 'for=198.51.100.1' };
+    expect(ipResolver.resolve('127.0.0.1', same)).toBe('198.51.100.1');
+    const spoofed = { 'x-forwarded-for': '198.51.100.1', forwarded: 'for=1.1.1.1' };
+    expect(ipResolver.resolve('127.0.0.1', spoofed)).toBe('127.0.0.1');
+    expect(ipResolver.resolve('127.0.0.1', { forwarded: 'for=198.51.100.2' })).toBe('198.51.100.2');
+  });
+
+  it('[1.5.7] a header it cannot read is a developer error; the list comes from the environment', () => {
+    ipResolver.settings.configure({
+      trustedProxies: ['loopback'],
+      forwardedHeaders: ['X-Real-IP'],
+    });
+    expect(() => ipResolver.resolve('127.0.0.1', {})).toThrow(
+      expect.objectContaining({ code: 'leyyo.caller.ip.unknown-forwarded-header' }),
+    );
+    ipResolver.settings.$testReset();
+    config.load({
+      sources: [
+        source({ CALLER_IP_TRUSTED_PROXIES: 'loopback', CALLER_IP_FORWARDED_HEADERS: 'Forwarded' }),
+      ],
+    });
+    expect(ipResolver.resolve('127.0.0.1', { forwarded: 'for=198.51.100.3' })).toBe('198.51.100.3');
+  });
+});

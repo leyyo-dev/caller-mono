@@ -7,7 +7,7 @@ reader, the shared parts) lives in `workspaces/base`; every other package lives 
 `workspaces/{role}` and is published as `@leyyo/caller-{role}` (`workspaces/ip` is
 `@leyyo/caller-ip`). The root `workspaces` field lists them in build order. Versions, commits,
 banners and publishing come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI
-runs needs it.
+runs needs it. The decisions are in `docs/design.md`, open work in `docs/todo.md`.
 
 ## Dependencies
 
@@ -28,8 +28,12 @@ The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: 
 every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
 standard TC39 decorators, `@leyyo/core` imported first.
 
-- A middleware is defined with `defineCallerEnricher`: it runs only in HTTP calls, writes into
-  `caller` and never ends a call (an error is logged as a warning).
+- A middleware is defined with `defineCallerEnricher`: it runs in the calls of `CALLER_CONTEXTS`,
+  writes into `caller` and never ends a call (an error is logged as a warning).
+- A middleware that refuses calls is a check of its own (`defineCheck`), next to the enricher whose
+  tool it uses (`CallerOriginCheck`, `CallerAppCheck`): it throws one error class per kind of
+  refusal, works without the enricher, and refuses only when its `shouldRefuse` setting is on
+  (`docs/design.md`).
 - Values go into `caller` as small scalars (ctx.6.1); personal data is marked `pii`.
 - Every middleware has a `switchable` config section `CALLER_<ROLE>` and a tool object
   (`languageMatcher`, `agentParser`, `ipResolver`, `appParser`, `originClassifier`) with its

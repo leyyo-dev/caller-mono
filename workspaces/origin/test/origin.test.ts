@@ -3,6 +3,7 @@ import {
   CALL_REQUEST,
   asl,
   config,
+  ForbiddenError,
   HandlerContext,
   registry,
   type ConfigSource,
@@ -11,7 +12,12 @@ import {
 } from '@leyyo/core';
 import { HTTP_REQUEST, HTTP_RESPONSE, type HttpRequest } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
-import { CallerOrigin, originClassifier } from '@leyyo/caller-origin';
+import {
+  CallerOrigin,
+  CallerOriginCheck,
+  ForbiddenOriginError,
+  originClassifier,
+} from '@leyyo/caller-origin';
 
 class Probe {
   probe(): void {
@@ -114,5 +120,81 @@ describe('[1.2] @CallerOrigin', () => {
     expect(
       (await enrich(CallerOrigin, { headers: { origin: 'http://localhost' } })).fields,
     ).toEqual({});
+  });
+});
+
+/** Runs a caller check in an HTTP call; returns its answer or the error it threw, and the answer headers. */
+async function runCheck(
+  middleware: DecoratorFactory<MiddlewareDef<undefined, 'check'>>,
+  given: Partial<HttpRequest> | undefined,
+): Promise<{ result: unknown; answer: Record<string, string> }> {
+  const answer: Record<string, string> = {};
+  const result = await asl.run('http', async () => {
+    const ctx = new HandlerContext({
+      context: 'http',
+      host: Probe,
+      member: 'probe',
+      raw: undefined,
+    });
+    if (given !== undefined) {
+      ctx.set(HTTP_REQUEST, request(given));
+      ctx.setLocal(CALL_REQUEST, request(given));
+    }
+    ctx.set(HTTP_RESPONSE, {
+      setStatus: () => undefined,
+      setHeader: (name, value) => {
+        answer[name] = value;
+      },
+      setContentType: () => undefined,
+      setCookie: () => undefined,
+    });
+    return registry
+      .get(middleware)
+      .invoke(ctx, undefined)
+      .catch((e: unknown) => e);
+  });
+  return { result, answer };
+}
+
+describe('[1.3] @CallerOriginCheck', () => {
+  it('[1.3.1] lets every call pass while CALLER_ORIGIN_SHOULD_REFUSE is off', async () => {
+    originClassifier.settings.configure({ forbidden: ['evil.example'] });
+    const { result } = await runCheck(CallerOriginCheck, {
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(result).toBe(true);
+  });
+
+  it('[1.3.2] refuses a forbidden host with ForbiddenOriginError (403) and its host', async () => {
+    originClassifier.settings.configure({ forbidden: ['*.evil.example'], shouldRefuse: true });
+    const { result } = await runCheck(CallerOriginCheck, {
+      headers: { referer: 'https://app.evil.example/page' },
+    });
+    expect(result).toBeInstanceOf(ForbiddenOriginError);
+    expect(result).toBeInstanceOf(ForbiddenError);
+    expect((result as ForbiddenOriginError).params).toMatchObject({ host: 'app.evil.example' });
+  });
+
+  it('[1.3.3] lets other hosts, calls without the headers and calls without a request pass', async () => {
+    originClassifier.settings.configure({ forbidden: ['evil.example'], shouldRefuse: true });
+    const pass = async (given: Partial<HttpRequest> | undefined): Promise<unknown> =>
+      (await runCheck(CallerOriginCheck, given)).result;
+    expect(await pass({ headers: { origin: 'https://good.example' } })).toBe(true);
+    expect(await pass({})).toBe(true);
+    expect(await pass(undefined)).toBe(true);
+    originClassifier.settings.configure({ isEnabled: false });
+    expect(await pass({ headers: { origin: 'https://evil.example' } })).toBe(true);
+  });
+
+  it('[1.3.4] takes CALLER_ORIGIN_SHOULD_REFUSE from the environment', async () => {
+    config.load({
+      sources: [
+        source({ CALLER_ORIGIN_FORBIDDEN: 'evil.example', CALLER_ORIGIN_SHOULD_REFUSE: 'true' }),
+      ],
+    });
+    const { result } = await runCheck(CallerOriginCheck, {
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(result).toBeInstanceOf(ForbiddenOriginError);
   });
 });

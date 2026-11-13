@@ -65,14 +65,32 @@ caller.isVpn; // false
 Lists are separated by `;`; entries are addresses, ranges (`10.0.0.0/8`) or `loopback`,
 `linklocal`, `uniquelocal`.
 
-| Key                         | Default | What                                                                                      |
-| --------------------------- | ------- | ----------------------------------------------------------------------------------------- |
-| `CALLER_IP`                 | on      | `off` turns it off                                                                        |
-| `CALLER_IP_TRUSTED_PROXIES` | empty   | proxies whose `X-Forwarded-For` is believed                                               |
-| `CALLER_IP_CLIENT_HEADER`   | empty   | a header with the client address (`CF-Connecting-IP`), believed only from a trusted proxy |
-| `CALLER_IP_KNOWN`           | empty   | addresses of our own: `caller.isKnownIp`                                                  |
-| `CALLER_IP_VPN`             | empty   | addresses of VPNs: `caller.isVpn`                                                         |
-| `CALLER_IP_GEO`             | `true`  | looks up the country and time zone                                                        |
+| Key                           | Default           | What                                                                                      |
+| ----------------------------- | ----------------- | ----------------------------------------------------------------------------------------- |
+| `CALLER_IP`                   | on                | `off` turns it off                                                                        |
+| `CALLER_IP_TRUSTED_PROXIES`   | empty             | proxies whose forwarded headers are believed                                              |
+| `CALLER_IP_FORWARDED_HEADERS` | `X-Forwarded-For` | the headers the proxies write: `X-Forwarded-For`, `Forwarded` or both                     |
+| `CALLER_IP_CLIENT_HEADER`     | empty             | a header with the client address (`CF-Connecting-IP`), believed only from a trusted proxy |
+| `CALLER_IP_KNOWN`             | empty             | addresses of our own: `caller.isKnownIp`                                                  |
+| `CALLER_IP_VPN`               | empty             | addresses of VPNs: `caller.isVpn`                                                         |
+| `CALLER_IP_GEO`               | `true`            | looks up the country and time zone                                                        |
 
 In code: `ipResolver.settings.configure({ trustedProxies: ['10.0.0.0/8'] })`; code wins over the
-environment. Only `X-Forwarded-For` is read, not `Forwarded` (RFC 7239).
+environment.
+
+## Forwarded headers
+
+Behind trusted proxies the address is the last hop, read from the right, that is not a trusted
+proxy, in `X-Forwarded-For` or `Forwarded` (RFC 7239): `for=192.0.2.60;proto=https`,
+`for="[2001:db8:cafe::17]:4711"`, several elements and several headers (joined by `,`).
+
+- Only the headers of `CALLER_IP_FORWARDED_HEADERS` are read; set the one your proxies write
+  (`Forwarded` for a proxy that writes only it). A header the proxies leave alone passes through
+  from the client as it is, so reading it would let the client choose its address.
+- With both listed (every proxy writes both) and both sent, they must name the same address;
+  otherwise neither is believed and the connection's address is taken.
+- An `unknown` or obfuscated (`for=_hidden`) node, an element without `for` and a malformed
+  element are hops that are not trusted: when the walk reaches one, the address is unknown and
+  `caller.ip` stays unset.
+- `Forwarded` is split at every `,` and `;`, also inside quotes (a node never holds them): a quote
+  the client leaves open cannot swallow the element its proxy appends.

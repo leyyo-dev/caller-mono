@@ -12,4 +12,6 @@ export class CallerOriginConfig {
   @Field('List<text>') forbidden: string[] = [];
   /** Hosts of developer machines: `dev`. */
   @Field('List<text>') dev: string[] = ['localhost', '127.0.0.1', '[::1]'];
+  /** `@CallerOriginCheck()` refuses a call from a `forbidden` host; off: it lets every call pass. */
+  @Field('boolean') shouldRefuse = false;
 }

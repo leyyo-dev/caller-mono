@@ -30,7 +30,7 @@
 
 The calling mobile app from its `App` header (`App: sales-mobile/2.4.1`), with minimum versions
 compared by `semver` (re-exported). An app older than its minimum gets the version it needs in the
-`App-Expected-Version` answer header; refusing the call is up to the service.
+`App-Expected-Version` answer header; `@CallerAppCheck()` refuses its call when it is turned on.
 
 ## Setup
 
@@ -66,6 +66,21 @@ caller.isOutdatedApp; // false
 | `CALLER_APP_KNOWN`         | empty                  | names of our own apps (`sales-mobile;sales-tablet`)   |
 | `CALLER_APP_MINIMUM`       | empty                  | the lowest version of each app (`sales-mobile=2.0.0`) |
 | `CALLER_APP_ANSWER_HEADER` | `App-Expected-Version` | the answer header for an outdated app; empty: none    |
+| `CALLER_APP_SHOULD_REFUSE` | `false`                | `@CallerAppCheck()` refuses outdated apps             |
 
 In code: `appParser.settings.configure({ minimum: { 'sales-mobile': '2.0.0' } })`; code wins over
 the environment.
+
+## Refusing outdated apps
+
+```ts
+import { CallerAppCheck } from '@leyyo/caller-app';
+
+pipeline.use(registry.get(CallerAppCheck)); // or @CallerAppCheck() on a route or controller
+```
+
+With `CALLER_APP_SHOULD_REFUSE=true`, a call of an app older than its minimum (or without a
+version while it has one) ends with `OutdatedAppError` (403, params `app`, `version`, `minimum`)
+and `App-Expected-Version` tells it what to install, in HTTP, GraphQL, WebSocket and gRPC calls.
+Off, every call passes. A call without the `App` header (a browser, another service) and an app
+without a minimum pass; the check reads the header itself and needs no `@CallerApp()`.

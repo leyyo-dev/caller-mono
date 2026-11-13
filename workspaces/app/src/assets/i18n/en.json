@@ -1,0 +1,5 @@
+{
+  "leyyo.caller.error": {
+    "OutdatedAppError": "This version of {{app}} is no longer supported; update it to {{minimum}} or later"
+  }
+}

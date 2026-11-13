@@ -14,4 +14,6 @@ export class CallerAppConfig {
   @Field('Record<text, text>') minimum: Record<string, string> = {};
   /** The answer header that tells an outdated app the version it needs; empty: none. */
   @Field('string') answerHeader = 'App-Expected-Version';
+  /** `@CallerAppCheck()` refuses a call of an outdated app; off: it lets every call pass. */
+  @Field('boolean') shouldRefuse = false;
 }

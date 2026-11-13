@@ -8,10 +8,17 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.caller.CallerIpConfig', { prefix: 'CALLER_IP', switchable: true })
 export class CallerIpConfig {
   /**
-   * Proxies whose `X-Forwarded-For` is believed (the load balancer, the gateway). Empty: the
+   * Proxies whose forwarded headers are believed (the load balancer, the gateway). Empty: the
    * address of the connection is the caller's, and forwarded headers are ignored.
    */
   @Field('List<text>') trustedProxies: string[] = [];
+  /**
+   * The headers the trusted proxies write the client address into: `X-Forwarded-For`,
+   * `Forwarded` (RFC 7239), or both when every proxy writes both. A header not listed is never
+   * read, so a client cannot slip in the one the proxies leave alone. When both are read and both
+   * are sent, they must name the same address, or the connection's address is taken.
+   */
+  @Field('List<text>') forwardedHeaders: string[] = ['X-Forwarded-For'];
   /**
    * A header that holds the client address, believed only from a trusted proxy
    * (`CF-Connecting-IP`); empty: none.

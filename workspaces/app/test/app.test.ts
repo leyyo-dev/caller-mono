@@ -3,6 +3,7 @@ import {
   CALL_REQUEST,
   asl,
   config,
+  ForbiddenError,
   HandlerContext,
   registry,
   type ConfigSource,
@@ -11,7 +12,7 @@ import {
 } from '@leyyo/core';
 import { HTTP_REQUEST, HTTP_RESPONSE, type HttpRequest } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
-import { appParser, CallerApp, semver } from '@leyyo/caller-app';
+import { appParser, CallerApp, semver, CallerAppCheck, OutdatedAppError } from '@leyyo/caller-app';
 
 class Probe {
   probe(): void {
@@ -128,5 +129,84 @@ describe('[1.2] @CallerApp', () => {
 
   it('[1.2.3] re-exports semver', () => {
     expect(semver.lt('1.0.0', '2.0.0')).toBe(true);
+  });
+});
+
+/** Runs a caller check in an HTTP call; returns its answer or the error it threw, and the answer headers. */
+async function runCheck(
+  middleware: DecoratorFactory<MiddlewareDef<undefined, 'check'>>,
+  given: Partial<HttpRequest> | undefined,
+): Promise<{ result: unknown; answer: Record<string, string> }> {
+  const answer: Record<string, string> = {};
+  const result = await asl.run('http', async () => {
+    const ctx = new HandlerContext({
+      context: 'http',
+      host: Probe,
+      member: 'probe',
+      raw: undefined,
+    });
+    if (given !== undefined) {
+      ctx.set(HTTP_REQUEST, request(given));
+      ctx.setLocal(CALL_REQUEST, request(given));
+    }
+    ctx.set(HTTP_RESPONSE, {
+      setStatus: () => undefined,
+      setHeader: (name, value) => {
+        answer[name] = value;
+      },
+      setContentType: () => undefined,
+      setCookie: () => undefined,
+    });
+    return registry
+      .get(middleware)
+      .invoke(ctx, undefined)
+      .catch((e: unknown) => e);
+  });
+  return { result, answer };
+}
+
+describe('[1.3] @CallerAppCheck', () => {
+  it('[1.3.1] lets every call pass while CALLER_APP_SHOULD_REFUSE is off', async () => {
+    appParser.settings.configure({ minimum: { 'sales-mobile': '2.0.0' } });
+    const { result } = await runCheck(CallerAppCheck, { headers: { app: 'sales-mobile/1.0.0' } });
+    expect(result).toBe(true);
+  });
+
+  it('[1.3.2] refuses an outdated app with OutdatedAppError (403) and the version it needs', async () => {
+    appParser.settings.configure({ minimum: { 'sales-mobile': '2.0.0' }, shouldRefuse: true });
+    const { result, answer } = await runCheck(CallerAppCheck, {
+      headers: { app: 'sales-mobile/1.4' },
+    });
+    expect(result).toBeInstanceOf(OutdatedAppError);
+    expect(result).toBeInstanceOf(ForbiddenError);
+    expect((result as OutdatedAppError).params).toMatchObject({
+      app: 'sales-mobile',
+      version: '1.4.0',
+      minimum: '2.0.0',
+    });
+    expect(answer).toEqual({ 'App-Expected-Version': '2.0.0' });
+    const unversioned = await runCheck(CallerAppCheck, { headers: { app: 'sales-mobile' } });
+    expect(unversioned.result).toBeInstanceOf(OutdatedAppError);
+    expect((unversioned.result as OutdatedAppError).params['version']).toBeUndefined();
+  });
+
+  it('[1.3.3] lets up-to-date apps, apps without a minimum and calls without the header pass', async () => {
+    appParser.settings.configure({ minimum: { 'sales-mobile': '2.0.0' }, shouldRefuse: true });
+    const pass = async (given: Partial<HttpRequest> | undefined): Promise<unknown> =>
+      (await runCheck(CallerAppCheck, given)).result;
+    expect(await pass({ headers: { app: 'sales-mobile/2.0.0' } })).toBe(true);
+    expect(await pass({ headers: { app: 'web/0.0.1' } })).toBe(true);
+    expect(await pass({})).toBe(true);
+    expect(await pass(undefined)).toBe(true);
+    appParser.settings.configure({ isEnabled: false });
+    expect(await pass({ headers: { app: 'sales-mobile/1.0.0' } })).toBe(true);
+  });
+
+  it('[1.3.4] takes CALLER_APP_SHOULD_REFUSE from the environment', async () => {
+    config.load({
+      sources: [source({ CALLER_APP_MINIMUM: 'web=2.0.0', CALLER_APP_SHOULD_REFUSE: 'true' })],
+    });
+    const { result } = await runCheck(CallerAppCheck, { headers: { app: 'web/1.0.0' } });
+    expect(result).toBeInstanceOf(OutdatedAppError);
   });
 });

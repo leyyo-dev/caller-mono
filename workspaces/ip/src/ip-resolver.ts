@@ -22,15 +22,24 @@ export interface IpKind {
 
 type Matcher = (address: string, index: number) => boolean;
 
+// A `for` node of RFC 7239 without its quotes: `[2001:db8::1]` or `192.0.2.43`, each with an
+// optional port (`:4711`) or obfuscated port (`:_abc`).
+const NODE_V6 = /^\[([^\]]+)\](?::(?:\d{1,5}|_[\w.-]+))?$/;
+const NODE_V4 = /^([\d.]+)(?::(?:\d{1,5}|_[\w.-]+))?$/;
+
 /** Finds the real address of the caller and what is known about it. */
 export interface IpResolver {
   /** Settings in code, over `CALLER_IP_*`. */
   readonly settings: CallerSettings<CallerIpConfig>;
   /**
    * The caller's address: the connection's own address (`peer`), or, when it is a trusted
-   * proxy, the address it forwards (`clientHeader`, else the last untrusted hop of
-   * `X-Forwarded-For`). IPv4 addresses mapped to IPv6 come back as IPv4.
-   * @throws {DeveloperError} `leyyo.caller.ip.invalid-address` for a malformed trusted proxy.
+   * proxy, the address it forwards (`clientHeader`, else the last untrusted hop of the
+   * `forwardedHeaders`: `X-Forwarded-For` and/or `Forwarded` of RFC 7239). When both headers are
+   * read and both are sent, they must name the same address; otherwise neither is believed and
+   * the connection's address is taken. An `unknown` or obfuscated (`_hidden`) hop gives
+   * `undefined`. IPv4 addresses mapped to IPv6 come back as IPv4.
+   * @throws {DeveloperError} `leyyo.caller.ip.invalid-address` for a malformed trusted proxy;
+   * `leyyo.caller.ip.unknown-forwarded-header` for a header `forwardedHeaders` cannot read.
    */
   resolve(peer: string, headers: Readonly<Record<string, string>>): string | undefined;
   /**
@@ -62,11 +71,19 @@ class IpResolverImpl implements IpResolver {
     if (given !== undefined && isIP(given) !== 0 && trust(this._plain(peer) ?? peer, 0)) {
       return this._plain(given);
     }
-    const request = {
-      headers: { 'x-forwarded-for': headers['x-forwarded-for'] ?? '' },
-      socket: { remoteAddress: peer },
-    } as unknown as IncomingMessage;
-    return this._plain(proxyAddr(request, trust));
+    const read = this._forwardedHeaders(settings.forwardedHeaders);
+    const xff = read.has('x-forwarded-for') ? headers['x-forwarded-for'] : undefined;
+    const forwarded = read.has('forwarded') ? headers['forwarded'] : undefined;
+    const byXff = xff === undefined ? undefined : this._plain(this._walk(peer, xff, trust));
+    const byForwarded =
+      forwarded === undefined
+        ? undefined
+        : this._plain(this._walk(peer, this._forwardedHops(forwarded).join(', '), trust));
+    if (xff !== undefined && forwarded !== undefined && byXff !== byForwarded) {
+      // One of them was written by the client and passed through: nothing tells which.
+      return this._plain(peer);
+    }
+    return xff !== undefined ? byXff : forwarded !== undefined ? byForwarded : this._plain(peer);
   }
 
   classify(ip: string): IpKind {
@@ -90,6 +107,66 @@ class IpResolverImpl implements IpResolver {
         timeZone: found.timezone === '' ? undefined : found.timezone,
       };
     });
+  }
+
+  /** The address of the last untrusted hop of `hops` (`X-Forwarded-For` syntax), by proxy-addr. */
+  private _walk(peer: string, hops: string, trust: Matcher): string {
+    const request = {
+      headers: { 'x-forwarded-for': hops },
+      socket: { remoteAddress: peer },
+    } as unknown as IncomingMessage;
+    return proxyAddr(request, trust);
+  }
+
+  /**
+   * The `for` hops of a `Forwarded` value (RFC 7239), left to right: an address, or `unknown`
+   * for an `unknown` or obfuscated node, an element without `for` and a malformed element. The
+   * value is split at every `,` and `;`, also inside quotes: a node never holds them, and a
+   * quote the client leaves open can never swallow the element its proxy appends.
+   */
+  private _forwardedHops(value: string): string[] {
+    return value.split(',').map((element) => {
+      const nodes = element
+        .split(';')
+        .map((pair) => /^\s*for\s*=\s*(.*?)\s*$/i.exec(pair)?.[1])
+        .filter((node) => node !== undefined);
+      return nodes.length === 1 ? (this._node(nodes[0] ?? '') ?? 'unknown') : 'unknown';
+    });
+  }
+
+  /** The address of a `for` node (`192.0.2.43`, `"192.0.2.43:4711"`, `"[2001:db8::1]:4711"`). */
+  private _node(raw: string): string | undefined {
+    let node = raw;
+    if (node.startsWith('"')) {
+      if (node.length < 2 || !node.endsWith('"')) {
+        return undefined;
+      }
+      node = node.slice(1, -1).replace(/\\(.)/g, '$1');
+    }
+    const v6 = NODE_V6.exec(node);
+    if (v6 !== null) {
+      return isIP(v6[1] ?? '') === 6 ? v6[1] : undefined;
+    }
+    const v4 = NODE_V4.exec(node);
+    return v4 !== null && isIP(v4[1] ?? '') === 4 ? v4[1] : undefined;
+  }
+
+  private _forwardedHeaders(list: readonly string[]): Set<string> {
+    const read = new Set(list.map((header) => header.trim().toLowerCase()));
+    for (const header of read) {
+      if (header !== 'x-forwarded-for' && header !== 'forwarded') {
+        throw new DeveloperError(
+          'leyyo.caller.ip.unknown-forwarded-header',
+          'CALLER_IP_FORWARDED_HEADERS names a header that is not read',
+          {
+            header,
+            hint: 'CALLER_IP_FORWARDED_HEADERS names the headers the trusted proxies write the client address into; only X-Forwarded-For and Forwarded (RFC 7239) are read.',
+            fix: 'Set CALLER_IP_FORWARDED_HEADERS to X-Forwarded-For, Forwarded, or both separated by ; (only when every proxy writes both).',
+          },
+        );
+      }
+    }
+    return read;
   }
 
   private _in(list: readonly string[], ip: string): boolean {
