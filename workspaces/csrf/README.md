@@ -40,7 +40,24 @@ csrf(_input: unknown, ctx: HandlerContext): { token: string } {
 create(input: NewOrderDto): Promise<OrderDto> { ... }
 ```
 
-- The cookie is signed with `CALLER_COOKIE_SECRETS` of `@leyyo/caller-cookie`, which must be set.
+A page with a plain HTML form cannot send a header: the form sends the token back in its field
+`_csrf` (`CALLER_CSRF_FIELD_NAME`), read from url-encoded and multipart bodies only; the header
+wins when both are there. Every call `@CallerCsrf()` lets through has its token in the context,
+`csrfContext.token` (a safe call gets one, with its cookie, when it has none), a field marked
+`render`, so the page's template writes it with the `context` helper of `@leyyo/template`:
+
+```html
+<form method="post" action="/orders">
+  <input type="hidden" name="_csrf" value="{{#context}}leyyo.caller.Csrf.token{{/context}}" />
+  ...
+</form>
+```
+
+A DTO that refuses unknown fields (`@Dto({ extra: 'reject' })`) declares `_csrf` when a form posts
+to it; the default (`strip`) drops it.
+
+- The cookie is signed with `CALLER_COOKIE_SECRETS` of `@leyyo/caller-cookie`, which must be set
+  (a safe call through `@CallerCsrf()` needs it too, to give its page a token).
 - `GET`, `HEAD` and `OPTIONS` are never checked (`CALLER_CSRF_SAFE_METHODS`).
 - Calls of other services (no browser, no cookie) need no CSRF protection; keep it on the routes
   browsers call.
@@ -50,4 +67,5 @@ create(input: NewOrderDto): Promise<OrderDto> { ... }
 | `CALLER_CSRF`              | on                 | `off`: every call passes           |
 | `CALLER_CSRF_COOKIE_NAME`  | `csrf`             | the cookie of the signed token     |
 | `CALLER_CSRF_HEADER_NAME`  | `Csrf-Token`       | the header the token comes back in |
+| `CALLER_CSRF_FIELD_NAME`   | `_csrf`            | the form field it comes back in    |
 | `CALLER_CSRF_SAFE_METHODS` | `GET;HEAD;OPTIONS` | methods that are never checked     |

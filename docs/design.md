@@ -59,3 +59,22 @@ Decided 2026-11-13 (todo [3]).
 - What passes: a call without `Origin` and `Referer` (other services, many tools); a call without
   the `App` header (browsers, other services); an app without a minimum. An app that sends a name
   without a version while it has a minimum is outdated, as in `caller.isOutdatedApp`.
+
+## 3. The CSRF token of a form (`@leyyo/caller-csrf`)
+
+Decided 2026-11-13 (leyyo/server-mono todo [18]).
+
+- A plain HTML form cannot send the `Csrf-Token` header, so `@CallerCsrf()` also reads the token
+  from the form field `_csrf` (`CALLER_CSRF_FIELD_NAME`), the name Express's and Rails' CSRF
+  tools use. Only url-encoded and multipart bodies are read; a JSON body comes from code, which
+  can send the header.
+- The header wins when both are there: a script that sets the header means it, and a form field
+  never overrides it.
+- The page gets the token from the call's context, not from `@leyyo/server-render` and not from a
+  helper of `@leyyo/template`: `csrfContext` is a context field marked `render`
+  (`leyyo.caller.Csrf.token`), which the existing `context` helper writes
+  (`{{#context}}leyyo.caller.Csrf.token{{/context}}`). No package depends on another for it.
+- A safe call through `@CallerCsrf()` gets a token (and its signed cookie, when it has none), so
+  every page it answers can hold a form; a call that changes something and passes keeps the
+  cookie's token in the context, so a page answered again (a form with errors) has it too.
+  `csrfGuard.token(ctx)` answers the same token as the context within one call.

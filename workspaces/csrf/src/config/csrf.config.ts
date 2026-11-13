@@ -8,8 +8,10 @@ import { Config, Field } from '@leyyo/core';
 export class CallerCsrfConfig {
   /** The cookie that holds the signed token. */
   @Field('text') cookieName = 'csrf';
-  /** The header the page sends the token back in. */
+  /** The header the page sends the token back in; it wins over the form field. */
   @Field('text') headerName = 'Csrf-Token';
+  /** The field of a form (url-encoded or multipart) a plain HTML form sends the token back in. */
+  @Field('text') fieldName = '_csrf';
   /** Methods that change nothing and are never checked. */
   @Field('List<text>') safeMethods: string[] = ['GET', 'HEAD', 'OPTIONS'];
 }
