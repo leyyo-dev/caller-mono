@@ -1,11 +1,6 @@
-import { DeveloperError, token, type HandlerContext } from '@leyyo/core';
+import { CALL_REQUEST, DeveloperError, token, type HandlerContext } from '@leyyo/core';
 import { CallerSettings } from '@leyyo/caller';
-import {
-  HTTP_REQUEST,
-  HTTP_RESPONSE,
-  type CookieOptions,
-  type HttpResponseControl,
-} from '@leyyo/server';
+import { HTTP_RESPONSE, type CookieOptions, type HttpResponseControl } from '@leyyo/server';
 import { parseCookie } from 'cookie';
 import { sign, unsign } from 'cookie-signature';
 import { CallerCookieConfig } from './config/cookie.config.ts';
@@ -31,7 +26,10 @@ const SAME_SITES = ['lax', 'strict', 'none'] as const;
 export interface CookieJar {
   /** Settings in code, over `CALLER_COOKIE_*`. */
   readonly settings: CallerSettings<CallerCookieConfig>;
-  /** The cookies of the request of `ctx`: plain and verified signed ones; empty outside HTTP. */
+  /**
+   * The cookies of the request of `ctx` (`CALL_REQUEST`; of the upgrade request for a WebSocket
+   * message): plain and verified signed ones; empty without a request.
+   */
   read(ctx: HandlerContext): RequestCookies;
   /**
    * The answer's cookie setter with the defaults: `Secure`, `HttpOnly`, `SameSite`, `Path` and
@@ -61,7 +59,7 @@ class CookieJarImpl implements CookieJar {
   readonly settings = new CallerSettings(CallerCookieConfig);
 
   read(ctx: HandlerContext): RequestCookies {
-    const text = ctx.find(HTTP_REQUEST)?.headers['cookie'];
+    const text = ctx.find(CALL_REQUEST)?.headers['cookie'];
     if (text === undefined || text === '') {
       return { plain: {}, signed: {} };
     }

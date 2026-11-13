@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  CALL_REQUEST,
   asl,
   callLanguage,
   config,
@@ -50,6 +51,7 @@ async function enrich(
       raw: undefined,
     });
     ctx.set(HTTP_REQUEST, request(given));
+    ctx.setLocal(CALL_REQUEST, request(given));
     ctx.set(HTTP_RESPONSE, {
       setStatus: () => undefined,
       setHeader: (name, value) => {
@@ -140,6 +142,7 @@ describe('[1.3] @CallerLanguage', () => {
         raw: undefined,
       });
       ctx.set(HTTP_REQUEST, request({ headers: { 'accept-language': 'tr-tr' } }));
+      ctx.setLocal(CALL_REQUEST, request({ headers: { 'accept-language': 'tr-tr' } }));
       await registry.get(CallerLanguage).invoke(ctx, undefined);
       return callLanguage.given;
     });

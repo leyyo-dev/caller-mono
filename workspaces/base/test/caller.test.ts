@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { asl, config, HandlerContext, logger, type ConfigSource } from '@leyyo/core';
-import { HTTP_REQUEST, type HttpRequest } from '@leyyo/server';
+import {
+  asl,
+  CALL_REQUEST,
+  config,
+  HandlerContext,
+  logger,
+  type CallRequest,
+  type ConfigSource,
+} from '@leyyo/core';
 import {
   caller,
   CallerQueryConfig,
@@ -21,23 +28,10 @@ function source(values: Record<string, string>): ConfigSource {
   return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
 }
 
-function request(given: Partial<HttpRequest> = {}): HttpRequest {
-  return {
-    method: 'GET',
-    path: '/',
-    params: {},
-    query: {},
-    headers: {},
-    body: undefined,
-    files: {},
-    ...given,
-  };
-}
-
-function context(given?: Partial<HttpRequest>): HandlerContext {
-  const ctx = new HandlerContext({ context: 'http', host: Probe, member: 'probe', raw: undefined });
+function context(given?: Partial<CallRequest>, kind = 'http'): HandlerContext {
+  const ctx = new HandlerContext({ context: kind, host: Probe, member: 'probe', raw: undefined });
   if (given !== undefined) {
-    ctx.set(HTTP_REQUEST, request(given));
+    ctx.setLocal(CALL_REQUEST, { query: {}, headers: {}, ...given });
   }
   return ctx;
 }
@@ -71,7 +65,7 @@ describe('[1.1] callerHeaders', () => {
     expect(callerHeaders.read(context({ query: { '--app': 'x/1' } }), 'App')).toBeUndefined();
   });
 
-  it('[1.1.4] nothing outside an HTTP call, nothing for an empty value', () => {
+  it('[1.1.4] nothing without a request, nothing for an empty value', () => {
     expect(callerHeaders.read(context(), 'App')).toBeUndefined();
     expect(callerHeaders.read(context({ headers: { app: '  ' } }), 'App')).toBeUndefined();
   });
@@ -120,7 +114,7 @@ describe('[1.3] defineCallerEnricher', () => {
     expect(calls).toEqual(['probe']);
   });
 
-  it('[1.3.2] does nothing outside an HTTP call', async () => {
+  it('[1.3.2] does nothing without a request', async () => {
     calls.length = 0;
     await asl.run('http', () => quiet.invoke(context(), undefined));
     expect(calls).toEqual([]);
@@ -131,6 +125,17 @@ describe('[1.3] defineCallerEnricher', () => {
     await asl.run('http', () => failing.invoke(context({}), undefined));
     expect(lines[0]?.level).toBe('warn');
     expect(lines[0]?.message).toBe('caller middleware failed');
+  });
+
+  it('[1.3.4] writes into caller in a WebSocket call, from the upgrade request', async () => {
+    const ctx = context({ headers: { app: 'web/2.0.0' } }, 'ws');
+    const found = await asl.run('ws', async () => {
+      await defineCallerEnricher('caller-test.Ws', (c) => {
+        caller.set('appName', callerHeaders.read(c, 'App') ?? '');
+      }).invoke(ctx, undefined);
+      return caller.appName;
+    });
+    expect(found).toBe('web/2.0.0');
   });
 });
 

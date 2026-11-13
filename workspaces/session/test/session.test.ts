@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { asl, config, HandlerContext, registry, type ConfigSource } from '@leyyo/core';
+import {
+  CALL_REQUEST,
+  asl,
+  config,
+  HandlerContext,
+  registry,
+  type ConfigSource,
+} from '@leyyo/core';
 import { HTTP_REQUEST, HTTP_RESPONSE, type CookieOptions, type HttpRequest } from '@leyyo/server';
 import { cookieJar } from '@leyyo/caller-cookie';
 import {
@@ -48,6 +55,7 @@ async function call(
       files: {},
     };
     ctx.setLocal(HTTP_REQUEST, request);
+    ctx.setLocal(CALL_REQUEST, request);
     ctx.setLocal(HTTP_RESPONSE, {
       setStatus: () => undefined,
       setHeader: () => undefined,

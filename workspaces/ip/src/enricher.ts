@@ -1,9 +1,9 @@
+import { CALL_REQUEST } from '@leyyo/core';
 import { caller, defineCallerEnricher } from '@leyyo/caller';
-import { HTTP_REQUEST } from '@leyyo/server';
 import { ipResolver } from './ip-resolver.ts';
 
 const def = defineCallerEnricher('leyyo.caller.CallerIp', async (ctx) => {
-  const request = ctx.find(HTTP_REQUEST);
+  const request = ctx.find(CALL_REQUEST);
   const settings = ipResolver.settings.current;
   // The address is never taken from the query: it would let a caller choose its own.
   if (request?.ip === undefined || settings === undefined) {

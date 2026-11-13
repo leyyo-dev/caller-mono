@@ -1,15 +1,17 @@
-import type { HandlerContext } from '@leyyo/core';
-import { HTTP_REQUEST } from '@leyyo/server';
+import { CALL_REQUEST, type HandlerContext } from '@leyyo/core';
 import { CallerQueryConfig } from './config/query.config.ts';
 import { CallerSettings } from './settings.ts';
 
-/** Reads the headers of the running call for the caller middleware. */
+/**
+ * Reads the headers of the running call for the caller middleware, from `CALL_REQUEST` of
+ * `@leyyo/core`: the request of an HTTP call, the upgrade request of a WebSocket connection.
+ */
 export interface CallerHeaders {
   /** Settings of the query fallback; `configure({ prefix })`, `configure({ isEnabled: false })`. */
   readonly query: CallerSettings<CallerQueryConfig>;
   /**
-   * The value of header `name` (any case) of the running HTTP call, or of its query stand-in
-   * (`--<name>`), trimmed; `undefined` when neither is there or the call is not HTTP.
+   * The value of header `name` (any case) of the running call's request, or of its query
+   * stand-in (`--<name>`), trimmed; `undefined` when neither is there or the call has no request.
    */
   read(ctx: HandlerContext, name: string): string | undefined;
 }
@@ -18,7 +20,7 @@ class CallerHeadersImpl implements CallerHeaders {
   readonly query = new CallerSettings(CallerQueryConfig);
 
   read(ctx: HandlerContext, name: string): string | undefined {
-    const request = ctx.find(HTTP_REQUEST);
+    const request = ctx.find(CALL_REQUEST);
     if (request === undefined) {
       return undefined;
     }

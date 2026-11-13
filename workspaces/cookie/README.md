@@ -23,7 +23,8 @@
 # @leyyo/caller-cookie
 
 Cookies of an HTTP call: the cookies of the request, read and the signed ones verified, and the
-secure defaults of every cookie the answer sets. It wraps `cookie` and `cookie-signature`.
+secure defaults of every cookie the answer sets. A WebSocket message reads the cookies of the
+upgrade request of its connection; it sets none. It wraps `cookie` and `cookie-signature`.
 
 ```ts
 import { pipeline, registry } from '@leyyo/core';

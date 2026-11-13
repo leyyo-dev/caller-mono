@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  CALL_REQUEST,
   asl,
   config,
   HandlerContext,
@@ -49,6 +50,7 @@ async function enrich(
       raw: undefined,
     });
     ctx.set(HTTP_REQUEST, request(given));
+    ctx.setLocal(CALL_REQUEST, request(given));
     ctx.set(HTTP_RESPONSE, {
       setStatus: () => undefined,
       setHeader: (name, value) => {
