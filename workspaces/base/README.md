@@ -40,6 +40,8 @@ caller.ip; // personal data: masked in logs
 
 Clients that cannot send headers (WebSocket upgrades, links) put them in the query with a prefix:
 `?--accept-language=tr` stands for `Accept-Language: tr`. A header always wins over the query.
+`Origin` and `Referer` never come from the query: a link could choose where the call seems to come
+from and pass `@CallerOriginCheck()`.
 
 | Key                   | Default | What                               |
 | --------------------- | ------- | ---------------------------------- |

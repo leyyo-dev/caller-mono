@@ -58,14 +58,21 @@ to it; the default (`strip`) drops it.
 
 - The cookie is signed with `CALLER_COOKIE_SECRETS` of `@leyyo/caller-cookie`, which must be set
   (a safe call through `@CallerCsrf()` needs it too, to give its page a token).
+- The cookie is `__Host-csrf` (`Path=/`, no `Domain`) while the cookie defaults are `Secure`
+  without a `Domain`, so a sibling subdomain cannot plant one; else `csrf`.
+- When the call has a session (`caller.sessionId`: the `sid` of a token, or the session of
+  `@leyyo/caller-session` with `@CallerSessionId()` on the call), the token is bound to it:
+  `<random>.<HMAC-SHA256 of the session id and the random part>`, made with the first cookie
+  secret. A call of the session refuses a token of another session or of none, and a page of the
+  session replaces such a token. A call without a session takes any token of its cookie.
 - `GET`, `HEAD` and `OPTIONS` are never checked (`CALLER_CSRF_SAFE_METHODS`).
 - Calls of other services (no browser, no cookie) need no CSRF protection; keep it on the routes
   browsers call.
 
-| Key                        | Default            | What                               |
-| -------------------------- | ------------------ | ---------------------------------- |
-| `CALLER_CSRF`              | on                 | `off`: every call passes           |
-| `CALLER_CSRF_COOKIE_NAME`  | `csrf`             | the cookie of the signed token     |
-| `CALLER_CSRF_HEADER_NAME`  | `Csrf-Token`       | the header the token comes back in |
-| `CALLER_CSRF_FIELD_NAME`   | `_csrf`            | the form field it comes back in    |
-| `CALLER_CSRF_SAFE_METHODS` | `GET;HEAD;OPTIONS` | methods that are never checked     |
+| Key                        | Default            | What                                |
+| -------------------------- | ------------------ | ----------------------------------- |
+| `CALLER_CSRF`              | on                 | `off`: every call passes            |
+| `CALLER_CSRF_COOKIE_NAME`  | `csrf`             | the cookie of the token (`__Host-`) |
+| `CALLER_CSRF_HEADER_NAME`  | `Csrf-Token`       | the header the token comes back in  |
+| `CALLER_CSRF_FIELD_NAME`   | `_csrf`            | the form field it comes back in     |
+| `CALLER_CSRF_SAFE_METHODS` | `GET;HEAD;OPTIONS` | methods that are never checked      |

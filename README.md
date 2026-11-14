@@ -29,7 +29,8 @@
 
 Who is calling, for the Leyyo platform on Node.js. Middleware that read the caller's headers
 (language, user agent, IP address, app, origin) and write what they find into the context of the
-call, plus the reference data of countries, currencies and time zones.
+call; cookies, sessions, CSRF tokens and rate limits; plus the reference data of countries,
+currencies and time zones.
 
 | Workspace             | Package                  | What                                                                                                               |
 | --------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |

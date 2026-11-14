@@ -1,38 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  CALL_REQUEST,
-  asl,
-  config,
-  Field,
-  HandlerContext,
-  Input,
-  provider,
-  registry,
-  type ConfigSource,
-} from '@leyyo/core';
+import type { HandlerContext } from '@leyyo/core';
+import { config, Field, Input, provider, registry } from '@leyyo/core';
 import { contract, Get, HttpApi, Post, Status } from '@leyyo/common-http';
 import {
   Controller,
-  HTTP_REQUEST,
   HTTP_RESPONSE,
   httpServer,
   MemoryHttpProvider,
   type HttpRequest,
 } from '@leyyo/server';
+import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerCsrf, csrfContext, csrfGuard, CsrfTokenError } from '@leyyo/caller-csrf';
+import { inCall, source } from '../../../test/support.ts';
 
 type HttpMethod = HttpRequest['method'];
-
-class Probe {
-  probe(): void {
-    // The handler a test call stands for.
-  }
-}
-
-function source(values: Record<string, string>): ConfigSource {
-  return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
-}
 
 /** One call with `method` and `headers`; `inside` runs in its context; answers the cookies set. */
 async function call(
@@ -40,42 +22,18 @@ async function call(
   headers: Record<string, string>,
   inside?: (ctx: HandlerContext) => void,
 ): Promise<{ set: string[]; error?: unknown }> {
-  const set: string[] = [];
-  return asl.run('http', async () => {
-    const ctx = new HandlerContext({
-      context: 'http',
-      host: Probe,
-      member: 'probe',
-      raw: undefined,
-    });
-    const request: HttpRequest = {
-      method,
-      path: '/',
-      params: {},
-      query: {},
-      headers,
-      body: undefined,
-      files: {},
-    };
-    ctx.setLocal(HTTP_REQUEST, request);
-    ctx.setLocal(CALL_REQUEST, request);
-    ctx.setLocal(HTTP_RESPONSE, {
-      setStatus: () => undefined,
-      setHeader: () => undefined,
-      setContentType: () => undefined,
-      setCookie: (name, value) => {
-        set.push(`${name}=${encodeURIComponent(value)}`);
-      },
-    });
+  const { result: error, answer } = await inCall({ method, headers }, async (ctx) => {
     try {
       inside?.(ctx);
       // A check answers false; the pipeline then ends the call with its failure class.
       const passes = await registry.get(CallerCsrf).invoke(ctx, undefined);
-      return passes ? { set } : { set, error: new CsrfTokenError() };
+      return passes ? undefined : new CsrfTokenError();
     } catch (e) {
-      return { set, error: e };
+      return e;
     }
   });
+  const set = answer.cookies.map((c) => `${c.name}=${encodeURIComponent(c.value)}`);
+  return error === undefined ? { set } : { set, error };
 }
 
 afterEach(() => {
@@ -114,6 +72,77 @@ describe('[1.1] the double-submit token', () => {
     config.$testReset();
     config.load({ sources: [source({ CALLER_CSRF: 'off' })] });
     expect((await call('POST', {})).error).toBeUndefined();
+  });
+
+  it('[1.1.3] the cookie is __Host-csrf with Path=/ while Secure applies without a Domain', async () => {
+    const options: unknown[] = [];
+    const named = async (): Promise<string> => {
+      const page = await call('GET', {}, (ctx) => {
+        const control = ctx.find(HTTP_RESPONSE);
+        if (control !== undefined) {
+          ctx.setLocal(HTTP_RESPONSE, {
+            ...control,
+            setCookie: (name, value, given) => {
+              options.push(given);
+              control.setCookie(name, value, given);
+            },
+          });
+        }
+        csrfGuard.token(ctx);
+      });
+      return (page.set[0] ?? '').split('=')[0] ?? '';
+    };
+    config.load({ sources: [source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    expect(await named()).toBe('__Host-csrf');
+    expect(options[0]).toMatchObject({ path: '/', secure: true });
+    expect(options[0]).not.toHaveProperty('domain');
+    config.$testReset();
+    config.load({
+      sources: [source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_DOMAIN: 'leyyo.net' })],
+    });
+    expect(await named()).toBe('csrf');
+    config.$testReset();
+    config.load({
+      sources: [source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_IS_SECURE: 'false' })],
+    });
+    expect(await named()).toBe('csrf');
+  });
+
+  it('[1.1.4] with a session the token is bound to it: the pair of another session is refused', async () => {
+    config.load({ sources: [source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    const pageOf = async (
+      sessionId: string | undefined,
+    ): Promise<{ cookie: string; token: string }> => {
+      let token = '';
+      const page = await call('GET', {}, (ctx) => {
+        if (sessionId !== undefined) {
+          caller.set('sessionId', sessionId);
+        }
+        token = csrfGuard.token(ctx);
+      });
+      return { cookie: page.set[0] ?? '', token };
+    };
+    const post = async (sessionId: string, cookie: string, token: string): Promise<unknown> =>
+      (
+        await call('POST', { cookie, 'csrf-token': token }, () => {
+          caller.set('sessionId', sessionId);
+        })
+      ).error;
+    const mine = await pageOf('s1');
+    expect(mine.token).toContain('.');
+    expect(await post('s1', mine.cookie, mine.token)).toBeUndefined();
+    // An attacker's own valid pair, planted in the victim's browser, does not fit her session.
+    const attacker = await pageOf('s2');
+    expect(await post('s1', attacker.cookie, attacker.token)).toBeInstanceOf(CsrfTokenError);
+    const unbound = await pageOf(undefined);
+    expect(await post('s1', unbound.cookie, unbound.token)).toBeInstanceOf(CsrfTokenError);
+    // A page of the session replaces a token that does not fit it.
+    let replaced = '';
+    await call('GET', { cookie: unbound.cookie }, (ctx) => {
+      caller.set('sessionId', 's1');
+      replaced = csrfGuard.token(ctx);
+    });
+    expect(replaced).not.toBe(unbound.token);
   });
 });
 
@@ -174,7 +203,7 @@ describe('[1.2] forms', () => {
     const set = page.headers['Set-Cookie'];
     const cookie = (typeof set === 'string' ? set : (set?.[0] ?? '')).split(';')[0] ?? '';
     expect(token).not.toBe('');
-    expect(cookie).toMatch(/^csrf=/);
+    expect(cookie).toMatch(/^__Host-csrf=/);
     return { server, cookie, token };
   }
 

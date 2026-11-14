@@ -1,0 +1,8 @@
+{
+  "leyyo.caller.RateLimitField": {
+    "ip": "IP address",
+    "user": "User",
+    "client": "Client",
+    "session": "Session"
+  }
+}

@@ -1,3 +1,5 @@
+import { NotFoundError } from '@leyyo/core';
+
 /** A session as a store keeps it: its values and when it ends (milliseconds since the epoch). */
 export interface SessionRecord {
   readonly data: Readonly<Record<string, unknown>>;
@@ -10,6 +12,11 @@ export interface SessionStore {
   get(id: string): Promise<SessionRecord | undefined>;
   /** Writes the session of `id`, replacing what was there. */
   set(id: string, record: SessionRecord): Promise<void>;
+  /**
+   * Writes the session of `id` only when the store still has it; answers whether it did. A
+   * session another call destroyed is never made again.
+   */
+  update(id: string, record: SessionRecord): Promise<boolean>;
   /** Forgets the session of `id`. */
   destroy(id: string): Promise<void>;
 }
@@ -21,6 +28,8 @@ export interface SessionStore {
 export interface SessionCollection {
   get(key: string): Promise<{ readonly value: unknown } | undefined>;
   upsert(key: string, value: Record<string, unknown>): Promise<unknown>;
+  /** Replaces a document; throws `NotFoundError` of `@leyyo/core` when there is none. */
+  replace(key: string, value: Record<string, unknown>): Promise<unknown>;
   remove(key: string): Promise<void>;
 }
 
@@ -47,6 +56,14 @@ class MemorySessionStore implements SessionStore {
     return Promise.resolve();
   }
 
+  update(id: string, record: SessionRecord): Promise<boolean> {
+    if (!this._records.has(id)) {
+      return Promise.resolve(false);
+    }
+    this._records.set(id, record);
+    return Promise.resolve(true);
+  }
+
   destroy(id: string): Promise<void> {
     this._records.delete(id);
     return Promise.resolve();
@@ -68,6 +85,19 @@ class DocumentSessionStore implements SessionStore {
 
   async set(id: string, record: SessionRecord): Promise<void> {
     await this._collection.upsert(id, { data: record.data, expiresAt: record.expiresAt });
+  }
+
+  async update(id: string, record: SessionRecord): Promise<boolean> {
+    try {
+      await this._collection.replace(id, { data: record.data, expiresAt: record.expiresAt });
+      return true;
+    } catch (e) {
+      // DocumentMissingError of @leyyo/document is a NotFoundError: the session is gone.
+      if (e instanceof NotFoundError) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   async destroy(id: string): Promise<void> {

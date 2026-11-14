@@ -1,5 +1,6 @@
 {
   "leyyo.caller.error": {
-    "ForbiddenOriginError": "Calls from {{host}} are not allowed"
+    "ForbiddenOriginError": "Calls from {{host}} are not allowed",
+    "MissingOriginError": "A {{method}} call must say where it comes from"
   }
 }

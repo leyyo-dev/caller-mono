@@ -1,0 +1,7 @@
+{
+  "leyyo.caller.CookieSameSite": {
+    "lax": "Lax",
+    "strict": "Strict",
+    "none": "None"
+  }
+}

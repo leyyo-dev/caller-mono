@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { DeveloperError, testResets, token, type HandlerContext } from '@leyyo/core';
-import { CallerSettings } from '@leyyo/caller';
+import { asl, DeveloperError, testResets, token, type HandlerContext } from '@leyyo/core';
+import { caller, CallerSettings } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerSessionConfig } from './config/session.config.ts';
 import { sessionStores, type SessionStore } from './store.ts';
@@ -28,6 +28,9 @@ export interface Session {
 /** The session of a call, kept in its handler context by the middleware. */
 export const HTTP_SESSION = token<Session>('leyyo.caller.HttpSession');
 
+/** The id this package wrote into `caller.sessionId` in the call; another value is a token's. */
+const OWN_CALLER_ID = token<string | undefined>('leyyo.caller.SessionCallerId');
+
 /**
  * A session read in a call, for the middleware that writes it at the end.
  * @internal
@@ -45,6 +48,8 @@ class SessionImpl implements Session {
     private _id: string,
     readonly isNew: boolean,
     private readonly _values: Record<string, unknown>,
+    /** Told the id the call has from now on: a new one, or `undefined` after `destroy()`. */
+    private readonly _onId: (id: string | undefined) => void,
   ) {}
 
   get id(): string {
@@ -82,10 +87,12 @@ class SessionImpl implements Session {
   regenerate(): void {
     this._id = newId();
     this._isChanged = true;
+    this._onId(this._id);
   }
 
   destroy(): void {
     this._isDestroyed = true;
+    this._onId(undefined);
   }
 }
 
@@ -106,12 +113,25 @@ export interface Sessions {
    */
   of(ctx: HandlerContext): Session;
   /**
-   * Reads the session of the call from its cookie and the store (a new one when there is none).
+   * Writes the id of the request's session cookie (signed when there are cookie secrets) into
+   * `caller.sessionId`, before the checks run (`@CallerSessionId()`), so `@CallerCsrf()` binds its
+   * token to it. A session id a token set (`@leyyo/security-jwt`) is never replaced.
+   * @throws {DeveloperError} `leyyo.caller.session.cookie-off` with `CALLER_COOKIE=off`.
+   * @internal
+   */
+  identify(ctx: HandlerContext): void;
+  /**
+   * Reads the session of the call from its cookie and the store (a new one when there is none);
+   * an ended session it meets is deleted from the store. Its id goes into `caller.sessionId`
+   * (also after `regenerate()`; cleared after `destroy()`), unless a token set it.
+   * @throws {DeveloperError} `leyyo.caller.session.cookie-off` with `CALLER_COOKIE=off`.
    * @internal
    */
   load(ctx: HandlerContext): Promise<SessionState | undefined>;
   /**
-   * Writes the session at the end of a call that succeeded: the store and the cookie.
+   * Writes the session at the end of a call that succeeded: the store and the cookie. A session
+   * the call loaded is only updated while it is still in the store (`SessionStore.update`), so a
+   * session ended by another call meanwhile stays ended.
    * @internal
    */
   save(ctx: HandlerContext, state: SessionState): Promise<void>;
@@ -142,24 +162,38 @@ class SessionsImpl implements Sessions {
     return session;
   }
 
+  identify(ctx: HandlerContext): void {
+    const settings = this.settings.current;
+    if (settings === undefined) {
+      return;
+    }
+    const id = this._cookieId(ctx, settings.cookieName);
+    if (id !== undefined) {
+      this._publish(ctx, id);
+    }
+  }
+
   async load(ctx: HandlerContext): Promise<SessionState | undefined> {
     const settings = this.settings.current;
     if (settings === undefined) {
       return undefined;
     }
-    const cookies = cookieJar.read(ctx);
-    const hasSecrets = (cookieJar.settings.current?.secrets.length ?? 0) > 0;
-    // With secrets only a signed id counts; without them the random id is trusted as it is.
-    const id = hasSecrets
-      ? cookies.signed[settings.cookieName]
-      : cookies.plain[settings.cookieName];
+    const id = this._cookieId(ctx, settings.cookieName);
     const record = id === undefined ? undefined : await this._store.get(id);
     const isAlive = record !== undefined && record.expiresAt > Date.now();
+    if (id !== undefined && record !== undefined && !isAlive) {
+      // An ended session is deleted when it is met, so a store without expiry does not keep it.
+      await this._store.destroy(id);
+    }
+    const onId = (next: string | undefined): void => {
+      this._publish(ctx, next);
+    };
     const session =
       id !== undefined && isAlive
-        ? new SessionImpl(id, false, { ...record.data })
-        : new SessionImpl(newId(), true, {});
+        ? new SessionImpl(id, false, { ...record.data }, onId)
+        : new SessionImpl(newId(), true, {}, onId);
     ctx.setLocal(HTTP_SESSION, session);
+    this._publish(ctx, session.id);
     return { session, loadedId: isAlive ? id : undefined };
   }
 
@@ -184,15 +218,21 @@ class SessionsImpl implements Sessions {
       // An empty new session is never stored: no cookie for calls that keep nothing.
       return;
     }
-    if (loadedId !== undefined && loadedId !== session.id) {
-      await this._store.destroy(loadedId);
+    const record = { data: session.values, expiresAt: Date.now() + settings.ttlMs };
+    if (loadedId !== undefined && loadedId === session.id) {
+      // The session the call loaded is only updated, never made again: a call that ends it (a
+      // logout) at the same time wins, and a slower call cannot bring it back.
+      if (!(await this._store.update(session.id, record))) {
+        return;
+      }
+    } else {
+      if (loadedId !== undefined) {
+        await this._store.destroy(loadedId);
+      }
+      await this._store.set(session.id, record);
     }
-    await this._store.set(session.id, {
-      data: session.values,
-      expiresAt: Date.now() + settings.ttlMs,
-    });
     const maxAge = Math.floor(settings.ttlMs / 1000);
-    if ((cookieJar.settings.current?.secrets.length ?? 0) > 0) {
+    if (this._cookieSecrets().length > 0) {
       cookieJar.setSigned(ctx, settings.cookieName, session.id, { maxAge });
     } else {
       cookieJar.set(ctx, settings.cookieName, session.id, { maxAge });
@@ -201,6 +241,54 @@ class SessionsImpl implements Sessions {
 
   $testReset(): void {
     this._store = sessionStores.memory();
+  }
+
+  /** The id of the request's session cookie; with secrets only a signed one counts. */
+  private _cookieId(ctx: HandlerContext, cookieName: string): string | undefined {
+    const cookies = cookieJar.read(ctx);
+    // With secrets only a signed id counts; without them the random id is trusted as it is.
+    return this._cookieSecrets().length > 0
+      ? cookies.signed[cookieName]
+      : cookies.plain[cookieName];
+  }
+
+  /**
+   * Writes `id` into `caller.sessionId` (`undefined` clears it), unless the field holds an id this
+   * package did not write: the session of a token (`@leyyo/security-jwt`) wins.
+   */
+  private _publish(ctx: HandlerContext, id: string | undefined): void {
+    if (!asl.isActive) {
+      return;
+    }
+    const current = caller.sessionId;
+    if (current !== undefined && current !== ctx.find(OWN_CALLER_ID)) {
+      return;
+    }
+    if (id === undefined) {
+      asl.set(caller.tokens.sessionId, undefined as unknown as string);
+    } else {
+      caller.set('sessionId', id);
+    }
+    ctx.setLocal(OWN_CALLER_ID, id);
+  }
+
+  /**
+   * The secrets that sign the id. Sessions never fall back to unsigned ids because the cookie
+   * section is switched off: its secrets are not read then, so that is a developer error.
+   */
+  private _cookieSecrets(): readonly string[] {
+    const cookies = cookieJar.settings.current;
+    if (cookies === undefined) {
+      throw new DeveloperError(
+        'leyyo.caller.session.cookie-off',
+        'Sessions need the cookie settings; CALLER_COOKIE is off',
+        {
+          hint: 'The session id travels in a cookie signed with CALLER_COOKIE_SECRETS; with CALLER_COOKIE=off the secrets are not read, and sessions would silently take unsigned ids.',
+          fix: 'Turn CALLER_COOKIE on (remove CALLER_COOKIE=off), or turn sessions off with CALLER_SESSION=off.',
+        },
+      );
+    }
+    return cookies.secrets;
   }
 }
 

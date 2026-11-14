@@ -1,79 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  CALL_REQUEST,
   asl,
   callLanguage,
   config,
   DeveloperError,
-  HandlerContext,
   languagePolicy,
   registry,
   testResets,
-  type ConfigSource,
-  type DecoratorFactory,
-  type MiddlewareDef,
 } from '@leyyo/core';
-import { HTTP_REQUEST, HTTP_RESPONSE, type HttpRequest } from '@leyyo/server';
-import { caller } from '@leyyo/caller';
 import { CallerLanguage, languageReader } from '@leyyo/caller-language';
 import { locales } from '@leyyo/i18n-locale';
-
-class Probe {
-  probe(): void {
-    // The handler a test call stands for.
-  }
-}
-
-function source(values: Record<string, string>): ConfigSource {
-  return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
-}
-
-function request(given: Partial<HttpRequest>): HttpRequest {
-  return {
-    method: 'GET',
-    path: '/',
-    params: {},
-    query: {},
-    headers: {},
-    body: undefined,
-    files: {},
-    ...given,
-  };
-}
-
-/** Runs a caller middleware in an HTTP call; returns the caller fields it set and the answer headers. */
-async function enrich(
-  middleware: DecoratorFactory<MiddlewareDef<undefined, 'enricher'>>,
-  given: Partial<HttpRequest>,
-): Promise<{ fields: Record<string, unknown>; answer: Record<string, string> }> {
-  const answer: Record<string, string> = {};
-  const fields = await asl.run('http', async () => {
-    const ctx = new HandlerContext({
-      context: 'http',
-      host: Probe,
-      member: 'probe',
-      raw: undefined,
-    });
-    ctx.set(HTTP_REQUEST, request(given));
-    ctx.setLocal(CALL_REQUEST, request(given));
-    ctx.set(HTTP_RESPONSE, {
-      setStatus: () => undefined,
-      setHeader: (name, value) => {
-        answer[name] = value;
-      },
-      setContentType: () => undefined,
-      setCookie: () => undefined,
-    });
-    await registry.get(middleware).invoke(ctx, undefined);
-    const values = caller as unknown as Record<string, unknown>;
-    return Object.fromEntries(
-      caller.fields
-        .map((f): [string, unknown] => [f.name, values[f.name]])
-        .filter(([, value]) => value !== undefined),
-    );
-  });
-  return { fields, answer };
-}
+import { enrich, inCall, source } from '../../../test/support.ts';
 
 afterEach(async () => {
   config.$testReset();
@@ -142,18 +79,13 @@ describe('[1.3] @CallerLanguage', () => {
   });
 
   it('[1.3.4] writes the language of the call of leyyo/core', async () => {
-    const given = await asl.run('http', async () => {
-      const ctx = new HandlerContext({
-        context: 'http',
-        host: Probe,
-        member: 'probe',
-        raw: undefined,
-      });
-      ctx.set(HTTP_REQUEST, request({ headers: { 'accept-language': 'tr-tr' } }));
-      ctx.setLocal(CALL_REQUEST, request({ headers: { 'accept-language': 'tr-tr' } }));
-      await registry.get(CallerLanguage).invoke(ctx, undefined);
-      return callLanguage.given;
-    });
+    const { result: given } = await inCall(
+      { headers: { 'accept-language': 'tr-tr' } },
+      async (ctx) => {
+        await registry.get(CallerLanguage).invoke(ctx, undefined);
+        return callLanguage.given;
+      },
+    );
     expect(given).toBe('tr');
   });
 });

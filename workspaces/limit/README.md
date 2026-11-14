@@ -37,18 +37,21 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
 
 - Every answer carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds);
   the refused one `Retry-After` too, and `TooManyRequestsError` has `{ retryAfterSeconds }`.
-- A route with its own `points` counts in its own bucket (its class and method); `bucket` lets
-  routes share one. The settings' limits count in `app`.
-- A caller that cannot be told apart (no IP, no user) is not counted.
+- `@RateLimit(...)` on a route counts in the route's own bucket (its class and method), with or
+  without options; `bucket` lets routes share one. The limiter of every call
+  (`pipeline.use(...)`) counts in `app`. A bucket keeps one counter per window (`windowMs`).
+- Callers that cannot be told apart (no IP, no user: a login route with `by: 'user'`) are counted
+  together as one caller, `anonymous`; they are never let through uncounted.
+- An unknown `CALLER_LIMIT_BY` fails the config load (and `rateLimiter.settings.configure(...)`).
 - When Redis fails, the counters of the instance take over until it is back.
 
-| Key                         | Default | What                                              |
-| --------------------------- | ------- | ------------------------------------------------- |
-| `CALLER_LIMIT`              | on      | `off`: every call passes                          |
-| `CALLER_LIMIT_POINTS`       | `100`   | calls a caller may make in a window               |
-| `CALLER_LIMIT_WINDOW_MS`    | `60000` | the window                                        |
-| `CALLER_LIMIT_BY`           | `ip`    | `ip`, `user`, `client` or `session`               |
-| `CALLER_LIMIT_DELAY_AFTER`  | none    | calls after this many in a window are slowed down |
-| `CALLER_LIMIT_DELAY_MS`     | `100`   | each slowed call waits this much more             |
-| `CALLER_LIMIT_MAX_DELAY_MS` | `5000`  | the longest wait                                  |
-| `CALLER_LIMIT_HAS_HEADERS`  | `true`  | the `RateLimit-*` headers                         |
+| Key                         | Default | What                                                   |
+| --------------------------- | ------- | ------------------------------------------------------ |
+| `CALLER_LIMIT`              | on      | `off`: every call passes                               |
+| `CALLER_LIMIT_POINTS`       | `100`   | calls a caller may make in a window                    |
+| `CALLER_LIMIT_WINDOW_MS`    | `60000` | the window                                             |
+| `CALLER_LIMIT_BY`           | `ip`    | `ip`, `user`, `client` or `session` (`RateLimitField`) |
+| `CALLER_LIMIT_DELAY_AFTER`  | none    | calls after this many in a window are slowed down      |
+| `CALLER_LIMIT_DELAY_MS`     | `100`   | each slowed call waits this much more                  |
+| `CALLER_LIMIT_MAX_DELAY_MS` | `5000`  | the longest wait                                       |
+| `CALLER_LIMIT_HAS_HEADERS`  | `true`  | the `RateLimit-*` headers                              |

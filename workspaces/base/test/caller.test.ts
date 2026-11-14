@@ -1,13 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  asl,
-  CALL_REQUEST,
-  config,
-  HandlerContext,
-  logger,
-  type CallRequest,
-  type ConfigSource,
-} from '@leyyo/core';
+import type { HandlerContext } from '@leyyo/core';
+import { asl, CALL_REQUEST, config, logger, type CallRequest } from '@leyyo/core';
 import {
   caller,
   CallerQueryConfig,
@@ -17,19 +10,11 @@ import {
   LruCache,
   OriginKindItems,
 } from '@leyyo/caller';
+import { handlerContext, source } from '../../../test/support.ts';
 
-class Probe {
-  probe(): void {
-    // The handler a test call stands for.
-  }
-}
-
-function source(values: Record<string, string>): ConfigSource {
-  return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
-}
-
+/** A handler context of `kind`, with the caller's request `given` when there is one. */
 function context(given?: Partial<CallRequest>, kind = 'http'): HandlerContext {
-  const ctx = new HandlerContext({ context: kind, host: Probe, member: 'probe', raw: undefined });
+  const ctx = handlerContext(kind);
   if (given !== undefined) {
     ctx.setLocal(CALL_REQUEST, { query: {}, headers: {}, ...given });
   }
@@ -68,6 +53,16 @@ describe('[1.1] callerHeaders', () => {
   it('[1.1.4] nothing without a request, nothing for an empty value', () => {
     expect(callerHeaders.read(context(), 'App')).toBeUndefined();
     expect(callerHeaders.read(context({ headers: { app: '  ' } }), 'App')).toBeUndefined();
+  });
+
+  it('[1.1.5] never takes Origin or Referer from the query', () => {
+    const ctx = context({
+      query: { '--origin': 'https://ok.example', '--Referer': 'https://ok.example/page' },
+    });
+    expect(callerHeaders.read(ctx, 'Origin')).toBeUndefined();
+    expect(callerHeaders.read(ctx, 'referer')).toBeUndefined();
+    const sent = context({ headers: { origin: 'https://evil.example' } });
+    expect(callerHeaders.read(sent, 'Origin')).toBe('https://evil.example');
   });
 });
 

@@ -1,36 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  CALL_REQUEST,
-  asl,
   config,
-  HandlerContext,
+  ConfigLoadError,
+  DeveloperError,
   registry,
   TooManyRequestsError,
-  type ConfigSource,
 } from '@leyyo/core';
-import { HTTP_REQUEST, HTTP_RESPONSE, type HttpRequest } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
 import { RateLimit, rateLimiter, type RateLimitOptions } from '@leyyo/caller-limit';
-
-class Probe {
-  probe(): void {
-    // The handler a test call stands for.
-  }
-}
-
-function source(values: Record<string, string>): ConfigSource {
-  return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
-}
-
-const REQUEST: HttpRequest = {
-  method: 'GET',
-  path: '/',
-  params: {},
-  query: {},
-  headers: {},
-  body: undefined,
-  files: {},
-};
+import { inCall, source } from '../../../test/support.ts';
 
 /**
  * One call through the middleware from `ip` (and `userId`), in a call of the kind (`http`, or `ws`
@@ -41,30 +19,21 @@ async function call(
   fields: { ip?: string; userId?: string } = { ip: '10.0.0.1' },
   kind = 'http',
 ): Promise<{ headers: Record<string, string>; error?: unknown; ms: number }> {
-  const headers: Record<string, string> = {};
   const started = Date.now();
-  return asl.run(kind, async () => {
-    const ctx = new HandlerContext({ context: kind, host: Probe, member: 'probe', raw: undefined });
-    ctx.setLocal(CALL_REQUEST, REQUEST);
-    if (kind === 'http') {
-      ctx.setLocal(HTTP_REQUEST, REQUEST);
-      ctx.setLocal(HTTP_RESPONSE, {
-        setStatus: () => undefined,
-        setHeader: (name, value) => {
-          headers[name] = value;
-        },
-        setContentType: () => undefined,
-        setCookie: () => undefined,
-      });
-    }
-    caller.setAll(fields);
-    try {
-      await registry.get(RateLimit).invoke(ctx, options);
-      return { headers, ms: Date.now() - started };
-    } catch (e) {
-      return { headers, error: e, ms: Date.now() - started };
-    }
-  });
+  const { result, answer } = await inCall(
+    {},
+    async (ctx): Promise<{ error?: unknown }> => {
+      caller.setAll(fields);
+      try {
+        await registry.get(RateLimit).invoke(ctx, options);
+        return {};
+      } catch (e) {
+        return { error: e };
+      }
+    },
+    kind,
+  );
+  return { headers: answer.headers, ...result, ms: Date.now() - started };
 }
 
 afterEach(() => {
@@ -88,12 +57,12 @@ describe('[1.1] limits', () => {
     expect(over.headers['RateLimit-Remaining']).toBe('0');
   });
 
-  it('[1.1.2] callers are counted apart; a caller that cannot be told apart is not counted', async () => {
+  it('[1.1.2] callers are counted apart; callers that cannot be told apart share one counter', async () => {
     const options = { points: 1, windowMs: 60_000 };
     expect((await call(options, { ip: '10.0.0.1' })).error).toBeUndefined();
     expect((await call(options, { ip: '10.0.0.2' })).error).toBeUndefined();
     expect((await call(options, {})).error).toBeUndefined();
-    expect((await call(options, {})).error).toBeUndefined();
+    expect((await call(options, {})).error).toBeInstanceOf(TooManyRequestsError);
   });
 
   it('[1.1.3] by user counts the user; the settings give the app-wide limits', async () => {
@@ -119,5 +88,55 @@ describe('[1.1] limits', () => {
     expect(over.error).toBeInstanceOf(TooManyRequestsError);
     expect((over.error as TooManyRequestsError).params['retryAfterSeconds']).toBeGreaterThan(0);
     expect(over.headers).toEqual({});
+  });
+
+  it('[1.1.6] by user, the anonymous calls of a login route are counted together', async () => {
+    const options = { points: 2, windowMs: 60_000, by: 'user' as const };
+    expect((await call(options, { ip: '10.0.0.1' })).error).toBeUndefined();
+    expect((await call(options, { ip: '10.0.0.2' })).error).toBeUndefined();
+    expect((await call(options, { ip: '10.0.0.3' })).error).toBeInstanceOf(TooManyRequestsError);
+    expect((await call(options, { userId: 'u1' })).error).toBeUndefined();
+  });
+
+  it('[1.1.7] a route without points counts in its own bucket, not in the app one', async () => {
+    config.load({ sources: [source({ CALLER_LIMIT_POINTS: '1' })] });
+    // The limiter of every call (no options) and the route's (@RateLimit() gives {}).
+    expect((await call(undefined)).error).toBeUndefined();
+    expect((await call({})).error).toBeUndefined();
+    expect((await call({ by: 'ip' })).error).toBeInstanceOf(TooManyRequestsError);
+    expect((await call(undefined)).error).toBeInstanceOf(TooManyRequestsError);
+  });
+
+  it('[1.1.8] windows of one bucket keep their own counters in Redis', async () => {
+    const counts = new Map<string, number>();
+    rateLimiter.useRedis({
+      client: {
+        status: 'ready',
+        defineCommand: () => undefined,
+        rlflxIncr: ([key, points]: string[]): Promise<[number, number]> => {
+          const count = (counts.get(key ?? '') ?? 0) + Number(points);
+          counts.set(key ?? '', count);
+          return Promise.resolve([count, 60_000]);
+        },
+      },
+    });
+    expect((await call({ bucket: 'b', points: 1, windowMs: 60_000 })).error).toBeUndefined();
+    expect((await call({ bucket: 'b', points: 1, windowMs: 120_000 })).error).toBeUndefined();
+    expect((await call({ bucket: 'b', points: 1, windowMs: 60_000 })).error).toBeInstanceOf(
+      TooManyRequestsError,
+    );
+    expect(counts.size).toBe(2);
+  });
+
+  it('[1.1.9] an unknown CALLER_LIMIT_BY fails the load and configure', () => {
+    expect(() => config.load({ sources: [source({ CALLER_LIMIT_BY: 'usr' })] })).toThrow(
+      ConfigLoadError,
+    );
+    expect(() => {
+      rateLimiter.settings.configure({ by: 'usr' as never });
+    }).toThrow(DeveloperError);
+    expect(() => {
+      rateLimiter.settings.configure({ by: 'usr' as never });
+    }).toThrow(expect.objectContaining({ code: 'leyyo.caller.limit.unknown-by' }));
   });
 });

@@ -12,8 +12,11 @@ runs needs it. The decisions are in `docs/design.md`, open work in `docs/todo.md
 ## Dependencies
 
 - `@leyyo/core` and `@leyyo/server` (for `HTTP_REQUEST` / `HTTP_RESPONSE`) come from the registry.
-  They and `@leyyo/caller` are peer dependencies of every middleware package, and dev dependencies
-  for its own tests; `@leyyo/caller` is linked from `workspaces/base` (`"*"`).
+  `@leyyo/core` and `@leyyo/caller` are peer dependencies of every middleware package, and dev
+  dependencies for its own tests; `@leyyo/caller` is linked from `workspaces/base` (`"*"`).
+  `@leyyo/server` is a peer of the packages that read or write the HTTP call (`app`, `cookie`,
+  `csrf`, `limit`, `origin`, `session`); `agent`, `ip` and `language` read the caller's request
+  of `@leyyo/core` only. `csrf` and `session` build on `@leyyo/caller-cookie`.
   `@leyyo/caller-geo` needs only `@leyyo/core`.
 - Each package is the only one that installs its library, and re-exports it, in the spirit of
   `prv.3.2`. The exception is geoip-lite in `@leyyo/caller-ip`: importing it loads about 100 MB of
@@ -39,14 +42,20 @@ standard TC39 decorators, `@leyyo/core` imported first.
   (`languageReader`, `agentParser`, `ipResolver`, `appParser`, `originClassifier`) with its
   `settings`; code wins over the environment.
 - Headers are read with `callerHeaders.read`, which also takes their query stand-in
-  (`?--<header>=`); the IP address never is.
+  (`?--<header>=`); the IP address, `Origin` and `Referer` never are.
 
 ## Tests
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids
   (`[1.1.2] ...`).
 - A middleware is tested by invoking it on a `HandlerContext` with `HTTP_REQUEST` set, inside
-  `asl.run('http', ...)`; no test starts a server or reaches the network.
+  `asl.run('http', ...)`; no test starts a server or reaches the network. The tests build that
+  call with the helpers of `test/support.ts` at the root (`inCall`, `enrich`, `runCheck`,
+  `handlerContext`, `source`, and `guardSuite` for the guard tests); no test file declares its
+  own. `@leyyo/server`, which they need, is a dev dependency of the root.
+- Literals have a file of their own and are registered in the package's `src/literals.ts`
+  (`OriginKind`, `CookieSameSite`, `RateLimitField`, the geo lists), with their texts in its
+  `en.json`, checked by its texts test.
 - Test runs are quiet: console output shows only for failing tests, and test workers write
   nothing to stdout (`vitest.setup.ts`).
 

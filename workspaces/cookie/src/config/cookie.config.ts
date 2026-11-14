@@ -1,8 +1,11 @@
 import { Config, Field, Secret } from '@leyyo/core';
+import type { CookieSameSite } from '../cookie-same-site.ts';
 
 /**
  * Cookies: the defaults of every cookie an answer sets, and the secrets of signed cookies.
- * `CALLER_COOKIE=off` turns the middleware off: cookies are neither read nor changed.
+ * `CALLER_COOKIE=off` turns the middleware off: cookies are neither read into `HTTP_COOKIES` nor
+ * changed by it. Cookies set through `cookieJar` (sessions, CSRF) still get the secure defaults of
+ * this section; signed cookies need the section on (its secrets).
  */
 @Config('leyyo.caller.CallerCookieConfig', { prefix: 'CALLER_COOKIE', switchable: true })
 export class CallerCookieConfig {
@@ -11,7 +14,7 @@ export class CallerCookieConfig {
   /** `HttpOnly`: not readable by the page's scripts. */
   @Field('boolean') isHttpOnly = true;
   /** `SameSite`: `lax` (default), `strict` or `none` (`none` needs `Secure`). */
-  @Field('text') sameSite = 'lax';
+  @Field('leyyo.caller.CookieSameSite') sameSite: CookieSameSite = 'lax';
   /** `Path` of a cookie that gives none. */
   @Field('text') path = '/';
   /** `Domain` of a cookie that gives none; none by default (the host of the answer). */

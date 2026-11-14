@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-mono",
-  "description": "Caller middleware of the Leyyo platform for Node.js: who is calling, from their headers (language, user agent, IP, app, origin) and the geo reference data",
+  "description": "Caller middleware of the Leyyo platform for Node.js: who is calling, from their headers (language, user agent, IP, app, origin), their cookies, sessions, CSRF tokens and rate limits, and the geo reference data",
   "private": true,
   "keywords": [
     "leyyo",
@@ -57,6 +57,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@leyyo/build": "^4.1.49",
+    "@leyyo/server": "^4.1.62",
     "@types/node": "^26.6.5",
     "@vitest/coverage-v8": "^5.0.5",
     "@vitest/eslint-plugin": "^1.6.28",

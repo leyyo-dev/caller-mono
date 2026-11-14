@@ -1,25 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import { packageGuard, type DeveloperError } from '@leyyo/core';
-import '@leyyo/caller-ip';
+import { guardSuite } from '../../../test/support.ts';
 
-describe('[2.1] one copy per process', () => {
-  it('[2.1.1] the key is set on globalThis under the shared symbol', () => {
-    expect((globalThis as Record<symbol, unknown>)[Symbol.for('@leyyo/caller-ip/registry')]).toBe(
-      true,
-    );
-    expect(packageGuard.has('@leyyo/caller-ip')).toBe(true);
-  });
-
-  it('[2.1.2] importing the package again throws a duplicate-package error with its name', async () => {
-    vi.resetModules();
-    packageGuard.$testReset('@leyyo/core');
-    packageGuard.$testReset('@leyyo/server');
-    packageGuard.$testReset('@leyyo/caller');
-    const error = await import('@leyyo/caller-ip').then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    expect((error as DeveloperError).code).toBe('leyyo.core.package.duplicate');
-    expect((error as DeveloperError).params['packageName']).toBe('@leyyo/caller-ip');
-  });
-});
+guardSuite(2, '@leyyo/caller-ip', () => import('@leyyo/caller-ip'), [
+  '@leyyo/core',
+  '@leyyo/server',
+  '@leyyo/caller',
+]);

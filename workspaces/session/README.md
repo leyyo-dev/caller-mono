@@ -44,11 +44,20 @@ session.destroy(); // sign-out: the store forgets it, the cookie is deleted
 
 - Stores: `sessionStores.memory()` (the default; tests and one instance) and
   `sessionStores.document(collection)`, a collection of `@leyyo/document` (or anything with its
-  `get`, `upsert`, `remove`). Sessions are data that must survive, so they are kept in the
+  `get`, `upsert`, `replace`, `remove`). Sessions are data that must survive, so they are kept in the
   database, never in a cache only.
 - A call that keeps nothing in a new session gets no cookie; a failed call writes nothing.
 - With `CALLER_COOKIE_SECRETS` the id is signed and an unsigned id is not taken; without them the
-  random id (24 bytes) is trusted as it is.
+  random id (24 bytes) is trusted as it is. With `CALLER_COOKIE=off` the secrets are not read, so
+  sessions refuse every call (`leyyo.caller.session.cookie-off`) instead of taking unsigned ids.
+- A session a call loaded is only updated while the store still has it (`SessionStore.update`):
+  a session another call ended meanwhile (a logout) is never made again.
+- An ended session is deleted from the store when a call meets it.
+- The session id is `caller.sessionId` once the session is loaded or made (the new one after
+  `regenerate()`, none after `destroy()`). Checks run before interceptors, so
+  `@CallerSessionId()` (`pipeline.use(registry.get(CallerSessionId))`) writes the id of the
+  session cookie before them; `@CallerCsrf()` then binds its token to the session. A session id
+  of a token (`@leyyo/security-jwt`, its `sid`) always wins: neither middleware replaces it.
 
 | Key                          | Default    | What                                    |
 | ---------------------------- | ---------- | --------------------------------------- |

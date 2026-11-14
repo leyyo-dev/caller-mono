@@ -1,80 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  CALL_REQUEST,
-  asl,
-  config,
-  ForbiddenError,
-  HandlerContext,
-  registry,
-  type ConfigSource,
-  type DecoratorFactory,
-  type MiddlewareDef,
-} from '@leyyo/core';
-import { HTTP_REQUEST, HTTP_RESPONSE, type HttpRequest } from '@leyyo/server';
-import { caller } from '@leyyo/caller';
+import { config, ForbiddenError } from '@leyyo/core';
+import type { HttpRequest } from '@leyyo/server';
 import {
   CallerOrigin,
   CallerOriginCheck,
   ForbiddenOriginError,
+  MissingOriginError,
   originClassifier,
 } from '@leyyo/caller-origin';
-
-class Probe {
-  probe(): void {
-    // The handler a test call stands for.
-  }
-}
-
-function source(values: Record<string, string>): ConfigSource {
-  return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
-}
-
-function request(given: Partial<HttpRequest>): HttpRequest {
-  return {
-    method: 'GET',
-    path: '/',
-    params: {},
-    query: {},
-    headers: {},
-    body: undefined,
-    files: {},
-    ...given,
-  };
-}
-
-/** Runs a caller middleware in an HTTP call; returns the caller fields it set and the answer headers. */
-async function enrich(
-  middleware: DecoratorFactory<MiddlewareDef<undefined, 'enricher'>>,
-  given: Partial<HttpRequest>,
-): Promise<{ fields: Record<string, unknown>; answer: Record<string, string> }> {
-  const answer: Record<string, string> = {};
-  const fields = await asl.run('http', async () => {
-    const ctx = new HandlerContext({
-      context: 'http',
-      host: Probe,
-      member: 'probe',
-      raw: undefined,
-    });
-    ctx.set(HTTP_REQUEST, request(given));
-    ctx.setLocal(CALL_REQUEST, request(given));
-    ctx.set(HTTP_RESPONSE, {
-      setStatus: () => undefined,
-      setHeader: (name, value) => {
-        answer[name] = value;
-      },
-      setContentType: () => undefined,
-      setCookie: () => undefined,
-    });
-    await registry.get(middleware).invoke(ctx, undefined);
-    const values = caller as unknown as Record<string, unknown>;
-    return Object.fromEntries(
-      caller.fields
-        .map((f): [string, unknown] => [f.name, values[f.name]])
-        .filter(([, value]) => value !== undefined),
-    );
-  });
-  return { fields, answer };
-}
+import { enrich, runCheck, source } from '../../../test/support.ts';
 
 afterEach(() => {
   config.$testReset();
@@ -123,39 +57,6 @@ describe('[1.2] @CallerOrigin', () => {
   });
 });
 
-/** Runs a caller check in an HTTP call; returns its answer or the error it threw, and the answer headers. */
-async function runCheck(
-  middleware: DecoratorFactory<MiddlewareDef<undefined, 'check'>>,
-  given: Partial<HttpRequest> | undefined,
-): Promise<{ result: unknown; answer: Record<string, string> }> {
-  const answer: Record<string, string> = {};
-  const result = await asl.run('http', async () => {
-    const ctx = new HandlerContext({
-      context: 'http',
-      host: Probe,
-      member: 'probe',
-      raw: undefined,
-    });
-    if (given !== undefined) {
-      ctx.set(HTTP_REQUEST, request(given));
-      ctx.setLocal(CALL_REQUEST, request(given));
-    }
-    ctx.set(HTTP_RESPONSE, {
-      setStatus: () => undefined,
-      setHeader: (name, value) => {
-        answer[name] = value;
-      },
-      setContentType: () => undefined,
-      setCookie: () => undefined,
-    });
-    return registry
-      .get(middleware)
-      .invoke(ctx, undefined)
-      .catch((e: unknown) => e);
-  });
-  return { result, answer };
-}
-
 describe('[1.3] @CallerOriginCheck', () => {
   it('[1.3.1] lets every call pass while CALLER_ORIGIN_SHOULD_REFUSE is off', async () => {
     originClassifier.settings.configure({ forbidden: ['evil.example'] });
@@ -196,5 +97,36 @@ describe('[1.3] @CallerOriginCheck', () => {
       headers: { origin: 'https://evil.example' },
     });
     expect(result).toBeInstanceOf(ForbiddenOriginError);
+  });
+
+  it('[1.3.5] a query stand-in of Origin never passes a forbidden Referer', async () => {
+    originClassifier.settings.configure({ forbidden: ['evil.example'], shouldRefuse: true });
+    const { result } = await runCheck(CallerOriginCheck, {
+      method: 'POST',
+      query: { '--origin': 'https://ok.example' },
+      headers: { referer: 'https://evil.example/page' },
+    });
+    expect(result).toBeInstanceOf(ForbiddenOriginError);
+  });
+
+  it('[1.3.6] refuses a call that changes something without a host; safe calls pass', async () => {
+    originClassifier.settings.configure({ shouldRefuse: true });
+    const run = async (given: Partial<HttpRequest>): Promise<unknown> =>
+      (await runCheck(CallerOriginCheck, given)).result;
+    const missing = await run({ method: 'POST' });
+    expect(missing).toBeInstanceOf(MissingOriginError);
+    expect(missing).toBeInstanceOf(ForbiddenError);
+    expect((missing as MissingOriginError).params).toMatchObject({ method: 'POST' });
+    expect(await run({ method: 'DELETE', headers: { origin: 'null' } })).toBeInstanceOf(
+      MissingOriginError,
+    );
+    expect(
+      await run({ method: 'POST', query: { '--origin': 'https://ok.example' } }),
+    ).toBeInstanceOf(MissingOriginError);
+    expect(await run({ method: 'GET', headers: { origin: 'null' } })).toBe(true);
+    expect(await run({ method: 'POST', headers: { origin: 'https://ok.example' } })).toBe(true);
+    expect(await run({ method: 'POST', headers: { referer: 'https://ok.example/a' } })).toBe(true);
+    originClassifier.settings.configure({ shouldRefuse: false });
+    expect(await run({ method: 'POST' })).toBe(true);
   });
 });

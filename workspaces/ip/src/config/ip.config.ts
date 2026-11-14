@@ -1,11 +1,53 @@
-import { Config, Field } from '@leyyo/core';
+import { Config, DeveloperError, Field } from '@leyyo/core';
+import proxyAddr from 'proxy-addr';
+
+/** The forwarded headers the resolver can read, in lower case. */
+const READABLE_HEADERS: readonly string[] = ['x-forwarded-for', 'forwarded'];
+
+/** The address lists of the section, checked at the load and in `configure`. */
+const LISTS = ['trustedProxies', 'known', 'vpn'] as const;
 
 /**
  * The IP address of the caller: `CALLER_IP=off` turns it off. Addresses and ranges are
  * separated by `;` (`10.0.0.0/8;loopback`); `loopback`, `linklocal` and `uniquelocal` stand for
- * their ranges.
+ * their ranges. A malformed list or an unknown forwarded header fails the config load
+ * (`ConfigLoadError`) and `ipResolver.settings.configure(...)` (`DeveloperError`).
  */
-@Config('leyyo.caller.CallerIpConfig', { prefix: 'CALLER_IP', switchable: true })
+@Config('leyyo.caller.CallerIpConfig', {
+  prefix: 'CALLER_IP',
+  switchable: true,
+  // A malformed list fails the load (or configure), never a call: the enricher would only log it
+  // and the call would go on without an address.
+  validate: (values) => {
+    for (const name of LISTS) {
+      const list = values[name] as readonly string[];
+      try {
+        proxyAddr.compile([...list]);
+      } catch (e) {
+        throw DeveloperError.from(e, 'An address list of CALLER_IP is invalid', {
+          $code: 'leyyo.caller.ip.invalid-address',
+          list: list.join(';'),
+          hint: 'CALLER_IP_TRUSTED_PROXIES, CALLER_IP_KNOWN and CALLER_IP_VPN are lists of IP addresses or CIDR ranges; proxy-addr refused an item (the cause says which).',
+          fix: 'Write each item as an address or a range, separated by ;, e.g. CALLER_IP_TRUSTED_PROXIES=10.0.0.0/8;192.168.1.10, or one of the names loopback, linklocal, uniquelocal.',
+        });
+      }
+    }
+    for (const header of values['forwardedHeaders'] as readonly string[]) {
+      if (!READABLE_HEADERS.includes(header.trim().toLowerCase())) {
+        throw new DeveloperError(
+          'leyyo.caller.ip.unknown-forwarded-header',
+          'CALLER_IP_FORWARDED_HEADERS names a header that is not read',
+          {
+            header,
+            hint: 'CALLER_IP_FORWARDED_HEADERS names the headers the trusted proxies write the client address into; only X-Forwarded-For and Forwarded (RFC 7239) are read.',
+            fix: 'Set CALLER_IP_FORWARDED_HEADERS to X-Forwarded-For, Forwarded, or both separated by ; (only when every proxy writes both).',
+          },
+        );
+      }
+    }
+    return true;
+  },
+})
 export class CallerIpConfig {
   /**
    * Proxies whose forwarded headers are believed (the load balancer, the gateway). Empty: the

@@ -19,9 +19,6 @@ export const HTTP_COOKIES = token<RequestCookies>('leyyo.caller.HttpCookies');
 /** What a signed cookie starts with, as `cookie-parser` writes it. */
 const SIGNED = 's:';
 
-/** The values `sameSite` takes. */
-const SAME_SITES = ['lax', 'strict', 'none'] as const;
-
 /** Reads the cookies of a call and sets the cookies of its answer with the defaults. */
 export interface CookieJar {
   /** Settings in code, over `CALLER_COOKIE_*`. */
@@ -33,12 +30,19 @@ export interface CookieJar {
   read(ctx: HandlerContext): RequestCookies;
   /**
    * The answer's cookie setter with the defaults: `Secure`, `HttpOnly`, `SameSite`, `Path` and
-   * `Domain` of the settings fill what a cookie does not give itself.
+   * `Domain` of the settings fill what a cookie does not give itself; with `CALLER_COOKIE=off` the
+   * section's defaults do.
    */
   wrap(control: HttpResponseControl): HttpResponseControl;
   /**
+   * The attributes a cookie gets when it gives none itself (`Secure`, `HttpOnly`, `SameSite`,
+   * `Path`, `Domain`); the section's defaults with `CALLER_COOKIE=off`.
+   */
+  readonly defaults: CookieOptions;
+  /**
    * Sets a cookie in the answer of `ctx` with the secure defaults of the settings filling what
-   * `options` does not give, also where the middleware is not on the route.
+   * `options` does not give, also where the middleware is not on the route or is switched off
+   * (then the section's defaults: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`).
    * @throws {DeveloperError} `leyyo.caller.cookie.no-answer` outside an HTTP call.
    */
   set(ctx: HandlerContext, name: string, value: string, options?: CookieOptions): void;
@@ -80,6 +84,10 @@ class CookieJarImpl implements CookieJar {
       }
     }
     return { plain, signed };
+  }
+
+  get defaults(): CookieOptions {
+    return this._defaults();
   }
 
   wrap(control: HttpResponseControl): HttpResponseControl {
@@ -135,15 +143,14 @@ class CookieJarImpl implements CookieJar {
     return control;
   }
 
-  /** The defaults of the settings, as cookie attributes; none when the middleware is off. */
+  /**
+   * The defaults of the settings, as cookie attributes. With the middleware off they are the
+   * section's own defaults (`Secure`, `HttpOnly`, `SameSite=Lax`): a cookie is never set weaker
+   * because the section is switched off.
+   */
   private _defaults(): CookieOptions {
-    const settings = this.settings.current;
-    if (settings === undefined) {
-      return {};
-    }
-    const sameSite = (SAME_SITES as readonly string[]).includes(settings.sameSite)
-      ? (settings.sameSite as (typeof SAME_SITES)[number])
-      : 'lax';
+    const settings = this.settings.current ?? new CallerCookieConfig();
+    const sameSite = settings.sameSite;
     return {
       secure: settings.isSecure || sameSite === 'none',
       httpOnly: settings.isHttpOnly,

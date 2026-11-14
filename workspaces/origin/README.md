@@ -76,6 +76,7 @@ A forbidden host wins over the other lists.
 | `CALLER_ORIGIN_FORBIDDEN`     | empty                       | hosts that must not call us                    |
 | `CALLER_ORIGIN_DEV`           | `localhost;127.0.0.1;[::1]` | hosts of developer machines                    |
 | `CALLER_ORIGIN_SHOULD_REFUSE` | `false`                     | `@CallerOriginCheck()` refuses forbidden hosts |
+| `CALLER_ORIGIN_SAFE_METHODS`  | `GET;HEAD;OPTIONS`          | HTTP methods that pass without a host          |
 
 In code: `originClassifier.settings.configure({ known: ['*.leyyo.net'] })`; code wins over the
 environment.
@@ -91,5 +92,9 @@ pipeline.use(registry.get(CallerOriginCheck)); // or @CallerOriginCheck() on a r
 With `CALLER_ORIGIN_SHOULD_REFUSE=true`, a call whose `Origin` (else `Referer`) is a forbidden
 host ends with `ForbiddenOriginError` (403, params `host`), in HTTP, GraphQL, WebSocket (the
 upgrade request) and gRPC calls. Off, every call passes, so the switch can be turned on per
-environment. A call without the headers (another service) passes; the check classifies the host
-itself and needs no `@CallerOrigin()`.
+environment. An HTTP call that changes something (not `CALLER_ORIGIN_SAFE_METHODS`) without a
+host (no `Origin` and no `Referer`, or `Origin: null`) ends with `MissingOriginError` (403, params
+`method`): a browser always sends `Origin` with such a call, and a page that hides it must not get
+past the check. Safe calls and calls without an HTTP request (gRPC, a WebSocket message) pass
+without the headers. `Origin` and `Referer` are read from the request only, never from their
+query stand-in. The check classifies the host itself and needs no `@CallerOrigin()`.

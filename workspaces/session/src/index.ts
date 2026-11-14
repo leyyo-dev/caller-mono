@@ -10,3 +10,4 @@ export {
 } from './store.ts';
 export { HTTP_SESSION, sessions, type Session, type Sessions } from './sessions.ts';
 export { CallerSession } from './interceptor.ts';
+export { CallerSessionId } from './enricher.ts';

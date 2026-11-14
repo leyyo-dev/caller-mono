@@ -1,13 +1,17 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { asl, type HandlerContext } from '@leyyo/core';
-import { CallerSettings } from '@leyyo/caller';
+import { caller, CallerSettings } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
+import type { CookieOptions } from '@leyyo/server';
 import { HTTP_REQUEST } from '@leyyo/server';
 import { CallerCsrfConfig } from './config/csrf.config.ts';
 import { csrfContext } from './csrf.ctx.ts';
 
 /** The media types of a form a browser posts; only they carry the token in a field. */
 const FORM_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data'];
+
+/** The prefix of a cookie the browser keeps to this host only, sent only over HTTPS. */
+const HOST_PREFIX = '__Host-';
 
 /** Gives a page its CSRF token and checks the token of a call that changes something. */
 export interface CsrfGuard {
@@ -17,13 +21,16 @@ export interface CsrfGuard {
    * The token of the call: the one of its context or its cookie, or a new one set in a signed
    * cookie; kept in the context (`csrfContext.token`). The page sends it back in the `Csrf-Token`
    * header, or the `_csrf` field of a form, of every call that changes something (answer it in a
-   * body or a page the browser loads).
+   * body or a page the browser loads). When the call has a session (`caller.sessionId`), the
+   * token is bound to it (`<random>.<HMAC of the session id and the random part>`, made with the
+   * first cookie secret); a known token bound to no or another session is replaced. The cookie is
+   * `__Host-csrf` when the cookie defaults are `Secure` without a `Domain`, else `csrf`.
    * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without `CALLER_COOKIE_SECRETS`.
    */
   token(ctx: HandlerContext): string;
   /**
    * Whether the call of `ctx` may pass: a safe method, or the token sent back equal to the
-   * cookie's. The token comes in the `Csrf-Token` header, or in the field `_csrf` of a form
+   * cookie's and, when the call has a session (`caller.sessionId`), bound to that session. The token comes in the `Csrf-Token` header, or in the field `_csrf` of a form
    * (url-encoded or multipart), which a plain HTML form can send; the header wins when both are
    * there. A call that passes has its token in the context (`csrfContext.token`), a safe one gets
    * one (`token`), so its page can write it into a form.
@@ -38,15 +45,21 @@ class CsrfGuardImpl implements CsrfGuard {
 
   token(ctx: HandlerContext): string {
     const settings = this.settings.current ?? new CallerCsrfConfig();
+    const cookie = this._cookie(settings.cookieName);
+    const sessionId = this._sessionId();
     const known =
-      (asl.isActive ? csrfContext.token : undefined) ??
-      cookieJar.read(ctx).signed[settings.cookieName];
-    if (known !== undefined) {
+      (asl.isActive ? csrfContext.token : undefined) ?? cookieJar.read(ctx).signed[cookie.name];
+    if (known !== undefined && this._isBound(known, sessionId)) {
       this._keep(known);
       return known;
     }
-    const token = randomBytes(24).toString('base64url');
-    cookieJar.setSigned(ctx, settings.cookieName, token);
+    const random = randomBytes(24).toString('base64url');
+    const secret = cookieJar.settings.current?.secrets[0];
+    const token =
+      sessionId === undefined || secret === undefined
+        ? random
+        : `${random}.${this._mac(secret, sessionId, random)}`;
+    cookieJar.setSigned(ctx, cookie.name, token, cookie.options);
     this._keep(token);
     return token;
   }
@@ -61,20 +74,64 @@ class CsrfGuardImpl implements CsrfGuard {
       this._keep(this.token(ctx));
       return true;
     }
-    const expected = cookieJar.read(ctx).signed[settings.cookieName];
+    const expected = cookieJar.read(ctx).signed[this._cookie(settings.cookieName).name];
     const given =
       request.headers[settings.headerName.toLowerCase()] ??
       this._fieldOf(request.headers['content-type'], request.body, settings.fieldName);
     if (expected === undefined || given === undefined) {
       return false;
     }
-    const a = Buffer.from(expected);
-    const b = Buffer.from(given);
-    const isEqual = a.length === b.length && timingSafeEqual(a, b);
-    if (isEqual) {
+    const isValid = this._isEqual(expected, given) && this._isBound(expected, this._sessionId());
+    if (isValid) {
       this._keep(expected);
     }
-    return isEqual;
+    return isValid;
+  }
+
+  /**
+   * The cookie of the token: `__Host-<name>` (`Path=/`, no `Domain`) when the cookie defaults
+   * are `Secure` without a `Domain`, so a sibling subdomain cannot plant one; else `<name>`.
+   */
+  private _cookie(name: string): { name: string; options: CookieOptions | undefined } {
+    const defaults = cookieJar.defaults;
+    return defaults.secure === true && defaults.domain === undefined
+      ? { name: HOST_PREFIX + name, options: { path: '/' } }
+      : { name, options: undefined };
+  }
+
+  /** The session of the running call, `caller.sessionId`; `undefined` without one. */
+  private _sessionId(): string | undefined {
+    return asl.isActive ? caller.sessionId : undefined;
+  }
+
+  /**
+   * Whether `token` belongs to the session: always without one; with one, its MAC part is the
+   * HMAC of the session id and its random part by one of the cookie secrets.
+   */
+  private _isBound(token: string, sessionId: string | undefined): boolean {
+    if (sessionId === undefined) {
+      return true;
+    }
+    const dot = token.lastIndexOf('.');
+    if (dot <= 0) {
+      return false;
+    }
+    const random = token.slice(0, dot);
+    const mac = token.slice(dot + 1);
+    const secrets = cookieJar.settings.current?.secrets ?? [];
+    return secrets.some((secret) => this._isEqual(this._mac(secret, sessionId, random), mac));
+  }
+
+  /** The HMAC (SHA-256) that binds the random part of a token to a session. */
+  private _mac(secret: string, sessionId: string, random: string): string {
+    return createHmac('sha256', secret).update(`${sessionId}.${random}`).digest('base64url');
+  }
+
+  /** Compares two texts in constant time. */
+  private _isEqual(left: string, right: string): boolean {
+    const a = Buffer.from(left);
+    const b = Buffer.from(right);
+    return a.length === b.length && timingSafeEqual(a, b);
   }
 
   /** The token of the form field, for a body of a form; one value only. */

@@ -3,7 +3,7 @@ import { Config, Field } from '@leyyo/core';
 /**
  * Header values sent in the query, for clients that cannot send headers (WebSocket upgrades,
  * links): `?--accept-language=tr` stands for `Accept-Language: tr`. `CALLER_QUERY=off` turns it
- * off; a header always wins over the query.
+ * off; a header always wins over the query. `Origin` and `Referer` never come from the query.
  */
 @Config('leyyo.caller.CallerQueryConfig', { prefix: 'CALLER_QUERY', switchable: true })
 export class CallerQueryConfig {

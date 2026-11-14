@@ -8,10 +8,13 @@ import {
   type RateLimiterAbstract,
 } from 'rate-limiter-flexible';
 import { CallerLimitConfig } from './config/limit.config.ts';
+import type { RateLimitField } from './rate-limit-field.ts';
+
+/** The caller of the calls that cannot be told apart: they share one counter. */
+const ANONYMOUS = 'anonymous';
 
 /** Who counts as one caller: a field of `caller`, or a function of the call. */
-export type RateLimitBy =
-  'ip' | 'user' | 'client' | 'session' | ((ctx: HandlerContext) => string | undefined);
+export type RateLimitBy = RateLimitField | ((ctx: HandlerContext) => string | undefined);
 
 /** The limits of a route (`@RateLimit({ ... })`); what it leaves out comes from the settings. */
 export interface RateLimitOptions {
@@ -19,10 +22,16 @@ export interface RateLimitOptions {
   readonly points?: number;
   /** The window in milliseconds. */
   readonly windowMs?: number;
+  /**
+   * Who counts as one caller; the settings' `by` when missing. A call whose caller is not known
+   * (`undefined`) is counted as `anonymous`, together with every other such call.
+   */
   readonly by?: RateLimitBy;
   /**
    * The counter the route counts in: routes with the same bucket share their calls. The route's
-   * own (its class and method) by default; the settings' limits share one, `app`.
+   * own (its class and method) for `@RateLimit(...)`, with or without options; the limiter of
+   * every call (`pipeline.use(registry.get(RateLimit))`) counts in `app`. A bucket keeps one
+   * counter per window (`windowMs`).
    */
   readonly bucket?: string;
   /** Slowing down: calls after this many in a window wait `delayMs` more each. */
@@ -48,7 +57,8 @@ export interface RateLimiter {
   useRedis(redis: RateLimitRedis): void;
   /**
    * Counts a call of `ctx` against `options` (and the settings): writes the `RateLimit-*` headers,
-   * waits when the call is over `delayAfter`.
+   * waits when the call is over `delayAfter`. Without `options` it counts in the bucket `app`,
+   * with them in the route's own unless `bucket` names one.
    * @throws {TooManyRequestsError} over the limit, with `Retry-After`; `{ retryAfterSeconds }`.
    */
   consume(ctx: HandlerContext, options?: RateLimitOptions): Promise<void>;
@@ -66,20 +76,19 @@ class RateLimiterImpl implements RateLimiter {
     this._limiters.clear();
   }
 
-  async consume(ctx: HandlerContext, options: RateLimitOptions = {}): Promise<void> {
+  async consume(ctx: HandlerContext, given?: RateLimitOptions): Promise<void> {
+    const options = given ?? {};
     const settings = this.settings.current;
     if (settings === undefined) {
       return;
     }
     const points = options.points ?? settings.points;
     const windowMs = options.windowMs ?? settings.windowMs;
-    const who = this._callerOf(ctx, options.by ?? (settings.by as RateLimitBy));
-    if (who === undefined) {
-      // A caller that cannot be told apart (no IP yet) is not counted.
-      return;
-    }
+    // A caller that cannot be told apart (no user, no IP yet) is counted with the others like it,
+    // never let through uncounted.
+    const who = this._callerOf(ctx, options.by ?? settings.by) ?? ANONYMOUS;
     const bucket =
-      options.bucket ?? (options.points === undefined ? 'app' : `${ctx.host.name}.${ctx.member}`);
+      options.bucket ?? (given === undefined ? 'app' : `${ctx.host.name}.${ctx.member}`);
     const limiter = this._limiterOf(bucket, points, windowMs);
     const control = ctx.find(HTTP_RESPONSE);
     let state: RateLimiterRes;
@@ -133,7 +142,8 @@ class RateLimiterImpl implements RateLimiter {
     let limiter = this._limiters.get(key);
     if (limiter === undefined) {
       const options = {
-        keyPrefix: `caller-limit:${bucket}`,
+        // The window is part of the key: counters of different windows never mix.
+        keyPrefix: `caller-limit:${bucket}:${String(windowMs)}`,
         points,
         duration: Math.max(1, Math.ceil(windowMs / 1000)),
       };

@@ -1,69 +1,31 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import type { HandlerContext } from '@leyyo/core';
+import { config, ConfigLoadError, registry } from '@leyyo/core';
+import { HTTP_RESPONSE } from '@leyyo/server';
 import {
-  CALL_REQUEST,
-  asl,
-  config,
-  HandlerContext,
-  registry,
-  type ConfigSource,
-} from '@leyyo/core';
-import { HTTP_REQUEST, HTTP_RESPONSE, type CookieOptions, type HttpRequest } from '@leyyo/server';
-import { CallerCookie, cookieJar, HTTP_COOKIES, type RequestCookies } from '@leyyo/caller-cookie';
+  CallerCookie,
+  CallerCookieConfig,
+  cookieJar,
+  HTTP_COOKIES,
+  type RequestCookies,
+} from '@leyyo/caller-cookie';
 import { sign } from 'cookie-signature';
-
-class Probe {
-  probe(): void {
-    // The handler a test call stands for.
-  }
-}
-
-interface SetCookie {
-  readonly name: string;
-  readonly value: string;
-  readonly options: CookieOptions | undefined;
-}
-
-function source(values: Record<string, string>): ConfigSource {
-  return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
-}
+import { handlerContext, inCall, source, type SetCookie } from '../../../test/support.ts';
 
 /** Runs the middleware in an HTTP call, then `after` with its context; answers what it saw. */
 async function call(
   cookie: string | undefined,
   after?: (ctx: HandlerContext) => void,
 ): Promise<{ cookies: RequestCookies | undefined; set: SetCookie[] }> {
-  const set: SetCookie[] = [];
-  const cookies = await asl.run('http', async () => {
-    const ctx = new HandlerContext({
-      context: 'http',
-      host: Probe,
-      member: 'probe',
-      raw: undefined,
-    });
-    const request: HttpRequest = {
-      method: 'GET',
-      path: '/',
-      params: {},
-      query: {},
-      headers: cookie === undefined ? {} : { cookie },
-      body: undefined,
-      files: {},
-    };
-    ctx.setLocal(HTTP_REQUEST, request);
-    ctx.setLocal(CALL_REQUEST, request);
-    ctx.setLocal(HTTP_RESPONSE, {
-      setStatus: () => undefined,
-      setHeader: () => undefined,
-      setContentType: () => undefined,
-      setCookie: (name, value, options) => {
-        set.push({ name, value, options });
-      },
-    });
-    await registry.get(CallerCookie).invoke(ctx, undefined);
-    after?.(ctx);
-    return ctx.find(HTTP_COOKIES);
-  });
-  return { cookies, set };
+  const { result, answer } = await inCall(
+    cookie === undefined ? {} : { headers: { cookie } },
+    async (ctx) => {
+      await registry.get(CallerCookie).invoke(ctx, undefined);
+      after?.(ctx);
+      return ctx.find(HTTP_COOKIES);
+    },
+  );
+  return { cookies: result, set: answer.cookies };
 }
 
 afterEach(() => {
@@ -124,26 +86,12 @@ describe('[1.2] setting cookies', () => {
 });
 
 describe('[1.3] writing and deleting', () => {
-  it('[1.3.1] set writes with the defaults also without the middleware; clear deletes', () => {
-    const set: { name: string; value: string; options: CookieOptions | undefined }[] = [];
-    asl.run('http', () => {
-      const ctx = new HandlerContext({
-        context: 'http',
-        host: Probe,
-        member: 'probe',
-        raw: undefined,
-      });
-      ctx.setLocal(HTTP_RESPONSE, {
-        setStatus: () => undefined,
-        setHeader: () => undefined,
-        setContentType: () => undefined,
-        setCookie: (name, value, options) => {
-          set.push({ name, value, options });
-        },
-      });
+  it('[1.3.1] set writes with the defaults also without the middleware; clear deletes', async () => {
+    const { answer } = await inCall(undefined, (ctx) => {
       cookieJar.set(ctx, 'cart', '3', { maxAge: 3600 });
       cookieJar.clear(ctx, 'cart');
     });
+    const set = answer.cookies;
     expect(set[0]).toEqual({
       name: 'cart',
       value: '3',
@@ -153,14 +101,26 @@ describe('[1.3] writing and deleting', () => {
   });
 
   it('[1.3.2] outside an HTTP call writing is a developer error', () => {
-    const ctx = new HandlerContext({
-      context: 'http',
-      host: Probe,
-      member: 'probe',
-      raw: undefined,
-    });
+    const ctx = handlerContext();
     expect(() => {
       cookieJar.set(ctx, 'cart', '3');
     }).toThrow(expect.objectContaining({ code: 'leyyo.caller.cookie.no-answer' }));
+  });
+
+  it('[1.3.3] with CALLER_COOKIE=off a cookie still gets the secure defaults', async () => {
+    config.load({ sources: [source({ CALLER_COOKIE: 'off' })] });
+    const { answer } = await inCall(undefined, (ctx) => {
+      cookieJar.set(ctx, 'sid', 'x');
+    });
+    const set = answer.cookies;
+    expect(set[0]?.options).toEqual({ secure: true, httpOnly: true, sameSite: 'lax', path: '/' });
+  });
+
+  it('[1.3.4] an unknown CALLER_COOKIE_SAME_SITE fails the config load', () => {
+    expect(() => config.load({ sources: [source({ CALLER_COOKIE_SAME_SITE: 'loose' })] })).toThrow(
+      ConfigLoadError,
+    );
+    config.load({ sources: [source({ CALLER_COOKIE_SAME_SITE: 'strict' })] });
+    expect(config.get(CallerCookieConfig).sameSite).toBe('strict');
   });
 });

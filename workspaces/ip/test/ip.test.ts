@@ -1,74 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  CALL_REQUEST,
-  asl,
-  config,
-  HandlerContext,
-  registry,
-  type ConfigSource,
-  type DecoratorFactory,
-  type MiddlewareDef,
-} from '@leyyo/core';
-import { HTTP_REQUEST, HTTP_RESPONSE, type HttpRequest } from '@leyyo/server';
+import { config, ConfigLoadError } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { CallerIp, ipResolver, proxyAddr } from '@leyyo/caller-ip';
-
-function source(values: Record<string, string>): ConfigSource {
-  return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
-}
-
-class Probe {
-  probe(): void {
-    // The handler a test call stands for.
-  }
-}
-
-function request(given: Partial<HttpRequest>): HttpRequest {
-  return {
-    method: 'GET',
-    path: '/',
-    params: {},
-    query: {},
-    headers: {},
-    body: undefined,
-    files: {},
-    ...given,
-  };
-}
-
-/** Runs a caller middleware in an HTTP call; returns the caller fields it set and the answer headers. */
-async function enrich(
-  middleware: DecoratorFactory<MiddlewareDef<undefined, 'enricher'>>,
-  given: Partial<HttpRequest>,
-): Promise<{ fields: Record<string, unknown>; answer: Record<string, string> }> {
-  const answer: Record<string, string> = {};
-  const fields = await asl.run('http', async () => {
-    const ctx = new HandlerContext({
-      context: 'http',
-      host: Probe,
-      member: 'probe',
-      raw: undefined,
-    });
-    ctx.set(HTTP_REQUEST, request(given));
-    ctx.setLocal(CALL_REQUEST, request(given));
-    ctx.set(HTTP_RESPONSE, {
-      setStatus: () => undefined,
-      setHeader: (name, value) => {
-        answer[name] = value;
-      },
-      setContentType: () => undefined,
-      setCookie: () => undefined,
-    });
-    await registry.get(middleware).invoke(ctx, undefined);
-    const values = caller as unknown as Record<string, unknown>;
-    return Object.fromEntries(
-      caller.fields
-        .map((f): [string, unknown] => [f.name, values[f.name]])
-        .filter(([, value]) => value !== undefined),
-    );
-  });
-  return { fields, answer };
-}
+import { enrich, source } from '../../../test/support.ts';
 
 afterEach(() => {
   config.$testReset();
@@ -101,10 +35,9 @@ describe('[1.1] ipResolver.resolve', () => {
   });
 
   it('[1.1.4] a malformed trusted proxy is a developer error', () => {
-    ipResolver.settings.configure({ trustedProxies: ['not-an-ip'] });
-    expect(() => ipResolver.resolve('10.0.0.1', {})).toThrow(
-      expect.objectContaining({ code: 'leyyo.caller.ip.invalid-address' }),
-    );
+    expect(() => {
+      ipResolver.settings.configure({ trustedProxies: ['not-an-ip'] });
+    }).toThrow(expect.objectContaining({ code: 'leyyo.caller.ip.invalid-address' }));
   });
 });
 
@@ -156,6 +89,20 @@ describe('[1.4] settings', () => {
     expect(ipResolver.resolve('10.0.0.1', { 'x-forwarded-for': '198.51.100.1' })).toBe(
       '198.51.100.1',
     );
+  });
+
+  it('[1.4.2] a malformed list or forwarded header fails the load, not a call', () => {
+    for (const values of [
+      { CALLER_IP_TRUSTED_PROXIES: '10.0.0.0/33' },
+      { CALLER_IP_KNOWN: 'not-an-ip' },
+      { CALLER_IP_FORWARDED_HEADERS: 'X-Real-IP' },
+    ]) {
+      expect(() => config.load({ sources: [source(values)] })).toThrow(ConfigLoadError);
+      config.$testReset();
+    }
+    expect(() => {
+      ipResolver.settings.configure({ vpn: ['10.0.0.0/33'] });
+    }).toThrow(expect.objectContaining({ code: 'leyyo.caller.ip.invalid-address' }));
   });
 });
 
@@ -237,13 +184,12 @@ describe('[1.5] Forwarded (RFC 7239)', () => {
   });
 
   it('[1.5.7] a header it cannot read is a developer error; the list comes from the environment', () => {
-    ipResolver.settings.configure({
-      trustedProxies: ['loopback'],
-      forwardedHeaders: ['X-Real-IP'],
-    });
-    expect(() => ipResolver.resolve('127.0.0.1', {})).toThrow(
-      expect.objectContaining({ code: 'leyyo.caller.ip.unknown-forwarded-header' }),
-    );
+    expect(() => {
+      ipResolver.settings.configure({
+        trustedProxies: ['loopback'],
+        forwardedHeaders: ['X-Real-IP'],
+      });
+    }).toThrow(expect.objectContaining({ code: 'leyyo.caller.ip.unknown-forwarded-header' }));
     ipResolver.settings.$testReset();
     config.load({
       sources: [

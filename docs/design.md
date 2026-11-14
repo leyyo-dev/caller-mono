@@ -56,8 +56,15 @@ Decided 2026-11-13 (todo [3]).
   check added with `pipeline.use(...)` lets every call pass until the switch is turned on, per
   environment, in code (`settings.configure({ shouldRefuse: true })`) or in the environment. A
   section switched off (`CALLER_ORIGIN=off`) refuses nothing either.
-- What passes: a call without `Origin` and `Referer` (other services, many tools); a call without
-  the `App` header (browsers, other services); an app without a minimum. An app that sends a name
+- What passes: a safe call (`CALLER_ORIGIN_SAFE_METHODS`) or a call without an HTTP request
+  without `Origin` and `Referer`; a call without the `App` header (browsers, other services); an
+  app without a minimum.
+- An HTTP call that changes something without a host (no `Origin` and no `Referer`, or
+  `Origin: null` without `Referer`) is refused with `MissingOriginError` (403, params `method`)
+  while the check refuses: browsers send `Origin` with every such call, so a missing one is a page
+  that hid it (a sandboxed frame, a `data:` page) or a client that is not a browser. A service
+  that calls such routes leaves the check off on them. `Origin` and `Referer` never come from the
+  query stand-in (`?--origin=`): a link could otherwise choose its host. An app that sends a name
   without a version while it has a minimum is outdated, as in `caller.isOutdatedApp`.
 
 ## 3. The CSRF token of a form (`@leyyo/caller-csrf`)
@@ -78,3 +85,38 @@ Decided 2026-11-13 (leyyo/server-mono todo [18]).
   every page it answers can hold a form; a call that changes something and passes keeps the
   cookie's token in the context, so a page answered again (a form with errors) has it too.
   `csrfGuard.token(ctx)` answers the same token as the context within one call.
+
+## 4. Fail closed (`@leyyo/caller-limit`, `-ip`, `-cookie`, `-session`, `-csrf`)
+
+Decided 2026-11-14 (security review).
+
+- Rate limiting: a call whose caller is not known (`by` gives `undefined`: no user on a login
+  route, no `@CallerIp()` before) is counted as `anonymous`, together with every other such call,
+  never let through. `@RateLimit(...)` on a route counts in the route's own bucket, also without
+  `points`; only the limiter of every call (`pipeline.use(...)`, no options) counts in `app`. The
+  key prefix holds the window (`caller-limit:<bucket>:<windowMs>`), so windows never share a
+  counter in Redis.
+- Settings are checked where they are given, not per call: the `validate` of `CallerIpConfig`
+  (address lists, forwarded headers) and `CallerLimitConfig` (`by`) fails the config load, and
+  `CallerSettings.configure(...)` runs the same `validate` for settings in code. An enricher would
+  only log the error and the call would go on without its field.
+- Cookies set through `cookieJar` get the section's defaults (`Secure`, `HttpOnly`,
+  `SameSite=Lax`) also with `CALLER_COOKIE=off`. Sessions refuse with
+  `leyyo.caller.session.cookie-off` then: the secrets are not read, and taking unsigned ids instead
+  would drop the signing silently.
+- A session a call loaded is written back with `SessionStore.update`, which writes only while the
+  store still has it (`replace` of the document collection), so a logout running at the same time
+  wins. An ended session is deleted when a call meets it; the document collection has no expiry of
+  its own, so a session nobody calls again stays until a cleanup outside this package.
+- The CSRF token is bound to `caller.sessionId` when the call has one: `<random>.<HMAC-SHA256 of
+the session id and the random part>` with the first cookie secret, every secret verifying. A
+  token pair of another session (planted from a sibling subdomain) is refused. The cookie is
+  `__Host-csrf` while the cookie defaults are `Secure` without a `Domain`.
+- `caller.sessionId` is the session of a token (`@leyyo/security-jwt`) or of
+  `@leyyo/caller-session`. The session package writes it when it loads or makes a session, moves
+  it on `regenerate()` and clears it on `destroy()`. `@CallerCsrf()` is a check and checks run
+  before interceptors, so the enricher `@CallerSessionId()` writes the id of the session cookie
+  before them. The token's id wins: the session package writes the field only while it is empty
+  or holds the id it wrote itself, and the JWT check (a check, after the enrichers) overwrites the
+  cookie's id. With both, put the authentication check before `@CallerCsrf()`, so the token is
+  bound to the token's session.

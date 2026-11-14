@@ -3,6 +3,12 @@ import { CallerQueryConfig } from './config/query.config.ts';
 import { CallerSettings } from './settings.ts';
 
 /**
+ * Headers the query never stands in for, in lower case: what the browser writes itself and a
+ * check believes (a link could otherwise choose where the call seems to come from).
+ */
+const NEVER_FROM_QUERY: readonly string[] = ['origin', 'referer'];
+
+/**
  * Reads the headers of the running call for the caller middleware, from `CALL_REQUEST` of
  * `@leyyo/core`: the request of an HTTP call, the upgrade request of a WebSocket connection.
  */
@@ -12,6 +18,7 @@ export interface CallerHeaders {
   /**
    * The value of header `name` (any case) of the running call's request, or of its query
    * stand-in (`--<name>`), trimmed; `undefined` when neither is there or the call has no request.
+   * `Origin` and `Referer` are read from the headers only, never from the query.
    */
   read(ctx: HandlerContext, name: string): string | undefined;
 }
@@ -30,7 +37,7 @@ class CallerHeadersImpl implements CallerHeaders {
       return header;
     }
     const prefix = this.query.current?.prefix;
-    if (prefix === undefined || prefix === '') {
+    if (prefix === undefined || prefix === '' || NEVER_FROM_QUERY.includes(key)) {
       return undefined;
     }
     for (const [queryKey, value] of Object.entries(request.query)) {
