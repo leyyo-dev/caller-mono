@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config, ForbiddenError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import type { HttpRequest } from '@leyyo/server';
 import { appParser, CallerApp, semver, CallerAppCheck, OutdatedAppError } from '@leyyo/caller-app';
-import { enrich, runCheck, source } from '../../../test/support.ts';
+import { enrich, runCheck } from '../../../test/support.ts';
 
 afterEach(() => {
   config.$testReset();
@@ -35,7 +36,9 @@ describe('[1.1] appParser', () => {
   });
 
   it('[1.1.3] takes its settings from CALLER_APP_*', () => {
-    config.load({ sources: [source({ CALLER_APP_KNOWN: 'a;b', CALLER_APP_MINIMUM: 'a=3.0.0' })] });
+    config.load({
+      sources: [testTool.source({ CALLER_APP_KNOWN: 'a;b', CALLER_APP_MINIMUM: 'a=3.0.0' })],
+    });
     expect(appParser.parse('a/2.0.0')).toMatchObject({ isKnown: true, isOutdated: true });
   });
 });
@@ -104,7 +107,9 @@ describe('[1.3] @CallerAppCheck', () => {
 
   it('[1.3.4] takes CALLER_APP_SHOULD_REFUSE from the environment', async () => {
     config.load({
-      sources: [source({ CALLER_APP_MINIMUM: 'web=2.0.0', CALLER_APP_SHOULD_REFUSE: 'true' })],
+      sources: [
+        testTool.source({ CALLER_APP_MINIMUM: 'web=2.0.0', CALLER_APP_SHOULD_REFUSE: 'true' }),
+      ],
     });
     const { result } = await runCheck(CallerAppCheck, { headers: { app: 'web/1.0.0' } });
     expect(result).toBeInstanceOf(OutdatedAppError);

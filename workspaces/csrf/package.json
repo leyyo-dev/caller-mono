@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-csrf",
-  "version": "4.1.25",
+  "version": "4.1.26",
   "description": "Caller middleware of the Leyyo platform: CSRF protection by a double-submit token, signed in a cookie and sent back in the Csrf-Token header",
   "keywords": [
     "leyyo",
@@ -62,7 +62,7 @@
   },
   "devDependencies": {
     "@leyyo/common-http": "^4.1.220",
-    "@leyyo/core": "^4.1.220",
+    "@leyyo/core": "^4.1.221",
     "@leyyo/server": "^4.1.62",
     "@leyyo/caller": "*",
     "@leyyo/caller-cookie": "*"

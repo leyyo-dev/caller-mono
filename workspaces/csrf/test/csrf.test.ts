@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HandlerContext } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { config, Field, Input, provider, registry } from '@leyyo/core';
 import { contract, Get, HttpApi, Post, Status } from '@leyyo/common-http';
 import {
@@ -12,7 +13,7 @@ import {
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerCsrf, csrfContext, csrfGuard, CsrfTokenError } from '@leyyo/caller-csrf';
-import { inCall, source } from '../../../test/support.ts';
+import { inCall } from '../../../test/support.ts';
 
 type HttpMethod = HttpRequest['method'];
 
@@ -44,7 +45,7 @@ afterEach(() => {
 
 describe('[1.1] the double-submit token', () => {
   it('[1.1.1] a call that changes something passes only with the token of its cookie', async () => {
-    config.load({ sources: [source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     let token = '';
     const page = await call('GET', {}, (ctx) => {
       token = csrfGuard.token(ctx);
@@ -60,7 +61,7 @@ describe('[1.1] the double-submit token', () => {
   });
 
   it('[1.1.2] the token of a cookie is answered again; safe methods and CALLER_CSRF=off pass', async () => {
-    config.load({ sources: [source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     let first = '';
     const page = await call('GET', {}, (ctx) => {
       first = csrfGuard.token(ctx);
@@ -70,7 +71,7 @@ describe('[1.1] the double-submit token', () => {
     });
     expect((await call('GET', {})).error).toBeUndefined();
     config.$testReset();
-    config.load({ sources: [source({ CALLER_CSRF: 'off' })] });
+    config.load({ sources: [testTool.source({ CALLER_CSRF: 'off' })] });
     expect((await call('POST', {})).error).toBeUndefined();
   });
 
@@ -92,24 +93,28 @@ describe('[1.1] the double-submit token', () => {
       });
       return (page.set[0] ?? '').split('=')[0] ?? '';
     };
-    config.load({ sources: [source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     expect(await named()).toBe('__Host-csrf');
     expect(options[0]).toMatchObject({ path: '/', secure: true });
     expect(options[0]).not.toHaveProperty('domain');
     config.$testReset();
     config.load({
-      sources: [source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_DOMAIN: 'leyyo.net' })],
+      sources: [
+        testTool.source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_DOMAIN: 'leyyo.net' }),
+      ],
     });
     expect(await named()).toBe('csrf');
     config.$testReset();
     config.load({
-      sources: [source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_IS_SECURE: 'false' })],
+      sources: [
+        testTool.source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_IS_SECURE: 'false' }),
+      ],
     });
     expect(await named()).toBe('csrf');
   });
 
   it('[1.1.4] with a session the token is bound to it: the pair of another session is refused', async () => {
-    config.load({ sources: [source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     const pageOf = async (
       sessionId: string | undefined,
     ): Promise<{ cookie: string; token: string }> => {
@@ -194,7 +199,7 @@ describe('[1.2] forms', () => {
     cookie: string;
     token: string;
   }> {
-    config.load({ sources: [source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     const server = MemoryHttpProvider.create().attach();
     httpServer.mount({ controllers: [FormController] });
     const page = await server.inject({ method: 'GET', path: '/forms' });
@@ -265,7 +270,9 @@ describe('[1.2] forms', () => {
     const { server, cookie, token } = await open();
     config.$testReset();
     config.load({
-      sources: [source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_CSRF_FIELD_NAME: 'csrfToken' })],
+      sources: [
+        testTool.source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_CSRF_FIELD_NAME: 'csrfToken' }),
+      ],
     });
     const form = 'application/x-www-form-urlencoded';
     const renamed = await server.inject({

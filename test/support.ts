@@ -1,4 +1,4 @@
-// What the tests of every caller package share: a config source, a call through a middleware
+// What the tests of every caller package share: a call through a middleware
 // in the context a transport gives it, and the guard tests. Only test files import this file.
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -8,17 +8,12 @@ import {
   HandlerContext,
   packageGuard,
   registry,
-  type ConfigSource,
   type DecoratorFactory,
   type MiddlewareDef,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { HTTP_REQUEST, HTTP_RESPONSE, type CookieOptions, type HttpRequest } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
-
-/** A config source of `values`. */
-export function source(values: Record<string, string>): ConfigSource {
-  return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
-}
 
 /** A `GET /` request without anything, with `given` over it. */
 function httpRequest(given: Partial<HttpRequest> = {}): HttpRequest {
@@ -160,10 +155,7 @@ export function guardSuite(
       for (const name of resets) {
         packageGuard.$testReset(name);
       }
-      const error = await load().then(
-        () => undefined,
-        (e: unknown) => e,
-      );
+      const error = await testTool.rejectionOf(load());
       expect(error).toBeInstanceOf(DeveloperError);
       expect((error as DeveloperError).code).toBe('leyyo.core.package.duplicate');
       expect((error as DeveloperError).params['packageName']).toBe(packageName);

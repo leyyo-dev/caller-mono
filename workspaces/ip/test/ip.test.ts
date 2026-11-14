@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config, ConfigLoadError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { caller } from '@leyyo/caller';
 import { CallerIp, ipResolver, proxyAddr } from '@leyyo/caller-ip';
-import { enrich, source } from '../../../test/support.ts';
+import { enrich } from '../../../test/support.ts';
 
 afterEach(() => {
   config.$testReset();
@@ -80,7 +81,9 @@ describe('[1.3] @CallerIp', () => {
 
 describe('[1.4] settings', () => {
   it('[1.4.1] loads with the defaults and takes CALLER_IP_* lists', () => {
-    config.load({ sources: [source({ CALLER_IP_TRUSTED_PROXIES: '10.0.0.0/8;loopback' })] });
+    config.load({
+      sources: [testTool.source({ CALLER_IP_TRUSTED_PROXIES: '10.0.0.0/8;loopback' })],
+    });
     expect(ipResolver.settings.current).toMatchObject({
       trustedProxies: ['10.0.0.0/8', 'loopback'],
       clientHeader: '',
@@ -97,7 +100,7 @@ describe('[1.4] settings', () => {
       { CALLER_IP_KNOWN: 'not-an-ip' },
       { CALLER_IP_FORWARDED_HEADERS: 'X-Real-IP' },
     ]) {
-      expect(() => config.load({ sources: [source(values)] })).toThrow(ConfigLoadError);
+      expect(() => config.load({ sources: [testTool.source(values)] })).toThrow(ConfigLoadError);
       config.$testReset();
     }
     expect(() => {
@@ -193,7 +196,10 @@ describe('[1.5] Forwarded (RFC 7239)', () => {
     ipResolver.settings.$testReset();
     config.load({
       sources: [
-        source({ CALLER_IP_TRUSTED_PROXIES: 'loopback', CALLER_IP_FORWARDED_HEADERS: 'Forwarded' }),
+        testTool.source({
+          CALLER_IP_TRUSTED_PROXIES: 'loopback',
+          CALLER_IP_FORWARDED_HEADERS: 'Forwarded',
+        }),
       ],
     });
     expect(ipResolver.resolve('127.0.0.1', { forwarded: 'for=198.51.100.3' })).toBe('198.51.100.3');

@@ -51,8 +51,8 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - A middleware is tested by invoking it on a `HandlerContext` with `HTTP_REQUEST` set, inside
   `asl.run('http', ...)`; no test starts a server or reaches the network. The tests build that
   call with the helpers of `test/support.ts` at the root (`inCall`, `enrich`, `runCheck`,
-  `handlerContext`, `source`, and `guardSuite` for the guard tests); no test file declares its
-  own. `@leyyo/server`, which they need, is a dev dependency of the root.
+  `handlerContext`, and `guardSuite` for the guard tests); no test file declares its own. Config
+  sources, thrown errors and waiting come from `testTool` of `@leyyo/core/testing`. `@leyyo/server`, which they need, is a dev dependency of the root.
 - Literals have a file of their own and are registered in the package's `src/literals.ts`
   (`OriginKind`, `CookieSameSite`, `RateLimitField`, the geo lists), with their texts in its
   `en.json`, checked by its texts test.
@@ -68,8 +68,4 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 ## Before committing
 
-`npm run check` must pass. Every commit raises the version, the same in every workspace:
-`leyyo commit "<message>"` raises the build number when needed (`leyyo bump minor` and the like for
-a bigger step). The pre-commit hook (`leyyo guard`) refuses a commit whose version is not greater
-than the one in `HEAD`. `leyyo publish` pushes, tests, builds and publishes to Verdaccio what it
-lacks.
+`npm run check` must pass. Packages version on their own: every commit raises the version of each package it changes and leaves the others as they are. Stage the files (`git add`), then `leyyo commit "<message>"` raises the build number of the changed packages when needed (`leyyo bump minor -w <workspace>` and the like for a bigger step). The pre-commit hook (`leyyo guard`) refuses a commit that leaves a changed package at its version in `HEAD` or moves the version of a package that did not change. `leyyo publish` pushes, tests, builds and publishes to Verdaccio what it lacks.

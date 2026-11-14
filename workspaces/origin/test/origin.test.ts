@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config, ForbiddenError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import type { HttpRequest } from '@leyyo/server';
 import {
   CallerOrigin,
@@ -8,7 +9,7 @@ import {
   MissingOriginError,
   originClassifier,
 } from '@leyyo/caller-origin';
-import { enrich, runCheck, source } from '../../../test/support.ts';
+import { enrich, runCheck } from '../../../test/support.ts';
 
 afterEach(() => {
   config.$testReset();
@@ -37,7 +38,7 @@ describe('[1.1] originClassifier', () => {
   });
 
   it('[1.1.3] takes its lists from CALLER_ORIGIN_*', () => {
-    config.load({ sources: [source({ CALLER_ORIGIN_KNOWN: 'a.com;b.com' })] });
+    config.load({ sources: [testTool.source({ CALLER_ORIGIN_KNOWN: 'a.com;b.com' })] });
     expect(originClassifier.classify('https://b.com', undefined)?.kind).toBe('known');
   });
 });
@@ -90,7 +91,10 @@ describe('[1.3] @CallerOriginCheck', () => {
   it('[1.3.4] takes CALLER_ORIGIN_SHOULD_REFUSE from the environment', async () => {
     config.load({
       sources: [
-        source({ CALLER_ORIGIN_FORBIDDEN: 'evil.example', CALLER_ORIGIN_SHOULD_REFUSE: 'true' }),
+        testTool.source({
+          CALLER_ORIGIN_FORBIDDEN: 'evil.example',
+          CALLER_ORIGIN_SHOULD_REFUSE: 'true',
+        }),
       ],
     });
     const { result } = await runCheck(CallerOriginCheck, {

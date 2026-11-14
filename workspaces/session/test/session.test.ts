@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HandlerContext } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { config, DeveloperError, NotFoundError, registry } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
@@ -10,7 +11,7 @@ import {
   sessionStores,
   type SessionCollection,
 } from '@leyyo/caller-session';
-import { inCall, source, type SetCookie } from '../../../test/support.ts';
+import { inCall, type SetCookie } from '../../../test/support.ts';
 
 /** One call through the middleware with `cookie`; `handler` stands for the route. */
 async function call(
@@ -20,14 +21,10 @@ async function call(
   const { result, answer } = await inCall(
     cookie === undefined ? {} : { headers: { cookie } },
     async (ctx): Promise<{ error?: unknown }> => {
-      try {
-        await registry
-          .get(CallerSession)
-          .invoke(ctx, undefined, () => Promise.resolve(handler(ctx)));
-        return {};
-      } catch (e) {
-        return { error: e };
-      }
+      const error = await testTool.rejectionOf(() =>
+        registry.get(CallerSession).invoke(ctx, undefined, () => Promise.resolve(handler(ctx))),
+      );
+      return error === undefined ? {} : { error };
     },
   );
   return { set: answer.cookies, ...result };
@@ -66,7 +63,7 @@ describe('[1.1] sessions', () => {
   });
 
   it('[1.1.3] with cookie secrets the id is signed, and an unsigned id is not taken', async () => {
-    config.load({ sources: [source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
@@ -180,7 +177,7 @@ describe('[1.1] sessions', () => {
       sessions.of(ctx).set('n', 2);
     });
     expect(rows.size).toBe(1);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await testTool.settle(5);
     await call(`sid=${short.set[0]?.value ?? ''}`, (ctx) => {
       expect(sessions.of(ctx).isNew).toBe(true);
     });
@@ -188,7 +185,9 @@ describe('[1.1] sessions', () => {
   });
 
   it('[1.1.8] with CALLER_COOKIE=off sessions refuse instead of taking unsigned ids', async () => {
-    config.load({ sources: [source({ CALLER_COOKIE: 'off', CALLER_COOKIE_SECRETS: 'secret' })] });
+    config.load({
+      sources: [testTool.source({ CALLER_COOKIE: 'off', CALLER_COOKIE_SECRETS: 'secret' })],
+    });
     const { error } = await call('sid=forged', () => undefined);
     expect(error).toBeInstanceOf(DeveloperError);
     expect(error).toMatchObject({ code: 'leyyo.caller.session.cookie-off' });

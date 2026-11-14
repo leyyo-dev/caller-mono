@@ -8,9 +8,10 @@ import {
   registry,
   testResets,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { CallerLanguage, languageReader } from '@leyyo/caller-language';
 import { locales } from '@leyyo/i18n-locale';
-import { enrich, inCall, source } from '../../../test/support.ts';
+import { enrich, inCall } from '../../../test/support.ts';
 
 afterEach(async () => {
   config.$testReset();
@@ -47,12 +48,12 @@ describe('[1.2] the tag of a caller', () => {
   });
 
   it('[1.2.4] takes its settings from CALLER_LANGUAGE_*; off gives nothing', async () => {
-    config.load({ sources: [source({ CALLER_LANGUAGE_HEADER: 'Language' })] });
+    config.load({ sources: [testTool.source({ CALLER_LANGUAGE_HEADER: 'Language' })] });
     expect(languageReader.settings.current?.header).toBe('Language');
     const byOwnHeader = await enrich(CallerLanguage, { headers: { language: 'de' } });
     expect(byOwnHeader.fields).toEqual({ language: 'de', locale: 'de' });
     config.$testReset();
-    config.load({ sources: [source({ CALLER_LANGUAGE: 'off' })] });
+    config.load({ sources: [testTool.source({ CALLER_LANGUAGE: 'off' })] });
     expect(languageReader.resolve('tr')).toBeUndefined();
   });
 });

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { agentParser, CallerAgent, UAParser } from '@leyyo/caller-agent';
-import { enrich, source } from '../../../test/support.ts';
+import { enrich } from '../../../test/support.ts';
 
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -51,7 +52,7 @@ describe('[1.2] @CallerAgent', () => {
 
   it('[1.2.2] writes nothing without the header or when CALLER_AGENT=off', async () => {
     expect((await enrich(CallerAgent, {})).fields).toEqual({});
-    config.load({ sources: [source({ CALLER_AGENT: 'off' })] });
+    config.load({ sources: [testTool.source({ CALLER_AGENT: 'off' })] });
     expect((await enrich(CallerAgent, { headers: { 'user-agent': IPHONE } })).fields).toEqual({});
   });
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HandlerContext } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { asl, CALL_REQUEST, config, logger, type CallRequest } from '@leyyo/core';
 import {
   caller,
@@ -10,7 +11,7 @@ import {
   LruCache,
   OriginKindItems,
 } from '@leyyo/caller';
-import { handlerContext, source } from '../../../test/support.ts';
+import { handlerContext } from '../../../test/support.ts';
 
 /** A handler context of `kind`, with the caller's request `given` when there is one. */
 function context(given?: Partial<CallRequest>, kind = 'http'): HandlerContext {
@@ -43,10 +44,10 @@ describe('[1.1] callerHeaders', () => {
   });
 
   it('[1.1.3] the query prefix comes from CALLER_QUERY_PREFIX, CALLER_QUERY=off turns it off', () => {
-    config.load({ sources: [source({ CALLER_QUERY_PREFIX: 'h.' })] });
+    config.load({ sources: [testTool.source({ CALLER_QUERY_PREFIX: 'h.' })] });
     expect(callerHeaders.read(context({ query: { 'h.app': 'x/1' } }), 'App')).toBe('x/1');
     config.$testReset();
-    config.load({ sources: [source({ CALLER_QUERY: 'off' })] });
+    config.load({ sources: [testTool.source({ CALLER_QUERY: 'off' })] });
     expect(callerHeaders.read(context({ query: { '--app': 'x/1' } }), 'App')).toBeUndefined();
   });
 
@@ -72,7 +73,7 @@ describe('[1.2] CallerSettings', () => {
   });
 
   it('[1.2.2] code wins over the environment', () => {
-    config.load({ sources: [source({ CALLER_QUERY_PREFIX: 'env.' })] });
+    config.load({ sources: [testTool.source({ CALLER_QUERY_PREFIX: 'env.' })] });
     const settings = new CallerSettings(CallerQueryConfig);
     expect(settings.current?.prefix).toBe('env.');
     settings.configure({ prefix: 'code.' });
@@ -80,7 +81,7 @@ describe('[1.2] CallerSettings', () => {
   });
 
   it('[1.2.3] isEnabled in code wins over the switch of the environment', () => {
-    config.load({ sources: [source({ CALLER_QUERY: 'off' })] });
+    config.load({ sources: [testTool.source({ CALLER_QUERY: 'off' })] });
     const settings = new CallerSettings(CallerQueryConfig);
     expect(settings.current).toBeUndefined();
     settings.configure({ isEnabled: true });

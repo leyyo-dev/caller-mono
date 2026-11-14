@@ -6,9 +6,10 @@ import {
   registry,
   TooManyRequestsError,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { caller } from '@leyyo/caller';
 import { RateLimit, rateLimiter, type RateLimitOptions } from '@leyyo/caller-limit';
-import { inCall, source } from '../../../test/support.ts';
+import { inCall } from '../../../test/support.ts';
 
 /**
  * One call through the middleware from `ip` (and `userId`), in a call of the kind (`http`, or `ws`
@@ -24,12 +25,8 @@ async function call(
     {},
     async (ctx): Promise<{ error?: unknown }> => {
       caller.setAll(fields);
-      try {
-        await registry.get(RateLimit).invoke(ctx, options);
-        return {};
-      } catch (e) {
-        return { error: e };
-      }
+      const error = await testTool.rejectionOf(() => registry.get(RateLimit).invoke(ctx, options));
+      return error === undefined ? {} : { error };
     },
     kind,
   );
@@ -66,7 +63,9 @@ describe('[1.1] limits', () => {
   });
 
   it('[1.1.3] by user counts the user; the settings give the app-wide limits', async () => {
-    config.load({ sources: [source({ CALLER_LIMIT_POINTS: '1', CALLER_LIMIT_BY: 'user' })] });
+    config.load({
+      sources: [testTool.source({ CALLER_LIMIT_POINTS: '1', CALLER_LIMIT_BY: 'user' })],
+    });
     expect((await call(undefined, { userId: 'u1' })).error).toBeUndefined();
     expect((await call(undefined, { userId: 'u1' })).error).toBeInstanceOf(TooManyRequestsError);
     expect((await call(undefined, { userId: 'u2' })).error).toBeUndefined();
@@ -76,7 +75,7 @@ describe('[1.1] limits', () => {
     const options = { points: 10, windowMs: 60_000, delayAfter: 1, delayMs: 40 };
     await call(options);
     expect((await call(options)).ms).toBeGreaterThanOrEqual(35);
-    config.load({ sources: [source({ CALLER_LIMIT: 'off' })] });
+    config.load({ sources: [testTool.source({ CALLER_LIMIT: 'off' })] });
     const off = { points: 1, windowMs: 60_000 };
     await call(off);
     expect((await call(off)).error).toBeUndefined();
@@ -99,7 +98,7 @@ describe('[1.1] limits', () => {
   });
 
   it('[1.1.7] a route without points counts in its own bucket, not in the app one', async () => {
-    config.load({ sources: [source({ CALLER_LIMIT_POINTS: '1' })] });
+    config.load({ sources: [testTool.source({ CALLER_LIMIT_POINTS: '1' })] });
     // The limiter of every call (no options) and the route's (@RateLimit() gives {}).
     expect((await call(undefined)).error).toBeUndefined();
     expect((await call({})).error).toBeUndefined();
@@ -129,7 +128,7 @@ describe('[1.1] limits', () => {
   });
 
   it('[1.1.9] an unknown CALLER_LIMIT_BY fails the load and configure', () => {
-    expect(() => config.load({ sources: [source({ CALLER_LIMIT_BY: 'usr' })] })).toThrow(
+    expect(() => config.load({ sources: [testTool.source({ CALLER_LIMIT_BY: 'usr' })] })).toThrow(
       ConfigLoadError,
     );
     expect(() => {
