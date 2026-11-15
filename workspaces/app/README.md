@@ -57,6 +57,11 @@ caller.appVersion; // '2.4.1'
 caller.isOutdatedApp; // false
 ```
 
+Behind a gateway that sends the caller fields in one header (`@leyyo/caller-gateway`), this
+enricher reads nothing while `@CallerFromGateway` is on; the fields come from the header.
+
+`@CallerAppCheck()` still reads the `App` header.
+
 ## Settings
 
 | Key                        | Default                | What                                                  |

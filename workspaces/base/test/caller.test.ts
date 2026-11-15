@@ -2,9 +2,10 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { asl, CALL_REQUEST, config, logger, type CallRequest } from '@leyyo/core';
+import { asl, CALL_REQUEST, config, logger, propagation, type CallRequest } from '@leyyo/core';
 import {
   caller,
+  callerGatewaySwitch,
   CallerQueryConfig,
   callerHeaders,
   CallerSettings,
@@ -27,6 +28,7 @@ afterEach(() => {
   config.$testReset();
   callerHeaders.query.$testReset();
   logger.$testReset();
+  callerGatewaySwitch.$testReset();
 });
 
 describe('[1.1] callerHeaders', () => {
@@ -66,6 +68,33 @@ describe('[1.1] callerHeaders', () => {
     assert.equal(callerHeaders.read(ctx, 'referer'), undefined);
     const sent = context({ headers: { origin: 'https://evil.example' } });
     assert.equal(callerHeaders.read(sent, 'Origin'), 'https://evil.example');
+  });
+
+  test('[1.1.6] never takes credentials or forwarding headers from the query', () => {
+    const names = [
+      'Authorization',
+      'Proxy-Authorization',
+      'Cookie',
+      'Forwarded',
+      'X-Forwarded-For',
+      'X-Real-Ip',
+    ];
+    const query = Object.fromEntries(names.map((n) => [`--${n.toLowerCase()}`, 'from-query']));
+    const ctx = context({ query: { ...query, '--AUTHORIZATION': 'Bearer upper' } });
+    for (const name of names) {
+      assert.equal(callerHeaders.read(ctx, name), undefined, name);
+    }
+    callerHeaders.query.configure({ prefix: 'h.' });
+    assert.equal(
+      callerHeaders.read(context({ query: { 'h.authorization': 'Bearer q' } }), 'Authorization'),
+      undefined,
+    );
+    const sent = context({
+      headers: { authorization: 'Bearer header', cookie: 'sid=1' },
+      query: { '--authorization': 'Bearer query' },
+    });
+    assert.equal(callerHeaders.read(sent, 'authorization'), 'Bearer header');
+    assert.equal(callerHeaders.read(sent, 'Cookie'), 'sid=1');
   });
 });
 
@@ -135,6 +164,29 @@ describe('[1.3] defineCallerEnricher', () => {
     });
     assert.equal(found, 'web/2.0.0');
   });
+
+  test('[1.3.5] an enricher the gateway replaces does nothing while the switch is on', async () => {
+    const replaced = defineCallerEnricher(
+      'caller-test.Replaced',
+      () => {
+        caller.set('appName', 'from-headers');
+      },
+      { isReplacedByGateway: true },
+    );
+    const own = defineCallerEnricher('caller-test.Own', () => {
+      caller.set('browser', 'own');
+    });
+    const run = (): Promise<unknown[]> =>
+      asl.run('http', async () => {
+        const ctx = context({});
+        await replaced.invoke(ctx, undefined);
+        await own.invoke(ctx, undefined);
+        return [caller.appName, caller.browser];
+      });
+    testMatch.same(await run(), ['from-headers', 'own']);
+    callerGatewaySwitch.useCheck(() => true);
+    testMatch.same(await run(), [undefined, 'own']);
+  });
 });
 
 describe('[1.4] caller', () => {
@@ -142,6 +194,29 @@ describe('[1.4] caller', () => {
     assert.equal(caller.fields.find((f) => f.name === 'ip')?.rule.pii, true);
     assert.equal(caller.fields.find((f) => f.name === 'userId')?.rule.pii, true);
     testMatch.same(OriginKindItems, ['known', 'forbidden', 'dev', 'other']);
+  });
+
+  test('[1.4.2] propagates every field but the personal data and the token fields', () => {
+    const kept = caller.fields.filter((f) => f.rule.propagate !== true).map((f) => f.name);
+    testMatch.same(kept, ['ip', 'userId', 'clientId', 'sessionId', 'actorId']);
+  });
+
+  test('[1.4.3] the language and locale from baggage go through the language policy', () => {
+    const read = (baggage: string): unknown[] =>
+      asl.run('http', () => {
+        propagation.fromHeaders({ baggage });
+        return [caller.language, caller.locale, caller.country];
+      });
+    testMatch.same(
+      read(
+        'leyyo.caller.Caller.language=%22tr-TR%22,leyyo.caller.Caller.locale=%22tr-tr%22,leyyo.caller.Caller.country=%22TR%22',
+      ),
+      ['tr', 'tr', 'TR'],
+    );
+    testMatch.same(
+      read('leyyo.caller.Caller.language=%2212%22,leyyo.caller.Caller.locale=%22xx_bad%22'),
+      [undefined, undefined, undefined],
+    );
   });
 });
 
@@ -176,5 +251,15 @@ describe('[1.5] LruCache', () => {
     tiny.get('a', () => 1);
     tiny.get('b', () => 1);
     assert.equal(tiny.size, 1);
+  });
+});
+
+describe('[1.6] callerGatewaySwitch', () => {
+  test('[1.6.1] is off without a check and asks the check it was given', () => {
+    const ctx = context({});
+    assert.equal(callerGatewaySwitch.isOn(ctx), false);
+    callerGatewaySwitch.useCheck((c) => c === ctx);
+    assert.equal(callerGatewaySwitch.isOn(ctx), true);
+    assert.equal(callerGatewaySwitch.isOn(context({})), false);
   });
 });

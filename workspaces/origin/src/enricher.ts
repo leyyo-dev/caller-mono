@@ -1,16 +1,20 @@
 import { caller, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
 import { originClassifier } from './origin-classifier.ts';
 
-const def = defineCallerEnricher('leyyo.caller.CallerOrigin', (ctx) => {
-  const found = originClassifier.classify(
-    callerHeaders.read(ctx, 'Origin'),
-    callerHeaders.read(ctx, 'Referer'),
-  );
-  if (found !== undefined) {
-    caller.set('originHost', found.host);
-    caller.set('originKind', found.kind);
-  }
-});
+const def = defineCallerEnricher(
+  'leyyo.caller.CallerOrigin',
+  (ctx) => {
+    const found = originClassifier.classify(
+      callerHeaders.read(ctx, 'Origin'),
+      callerHeaders.read(ctx, 'Referer'),
+    );
+    if (found !== undefined) {
+      caller.set('originHost', found.host);
+      caller.set('originKind', found.kind);
+    }
+  },
+  { isReplacedByGateway: true },
+);
 
 /**
  * Middleware that writes `caller.originHost` and `caller.originKind`; it only marks the call,

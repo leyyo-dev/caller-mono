@@ -7,5 +7,6 @@ export { OriginKindItems } from './origin-kind.ts';
 export { CallerQueryConfig } from './config/query.config.ts';
 export { callerHeaders, type CallerHeaders } from './headers.ts';
 export { CallerSettings, type CallerOptions } from './settings.ts';
-export { CALLER_CONTEXTS, defineCallerEnricher } from './enricher.ts';
+export { CALLER_CONTEXTS, defineCallerEnricher, type CallerEnricherOptions } from './enricher.ts';
+export { callerGatewaySwitch, type CallerGatewaySwitch } from './gateway-switch.ts';
 export { LruCache } from './lru-cache.ts';

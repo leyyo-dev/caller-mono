@@ -1,0 +1,279 @@
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import {
+  callLanguage,
+  config,
+  ConfigLoadError,
+  DeveloperError,
+  logger,
+  pipeline,
+  propagation,
+  registry,
+} from '@leyyo/core';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { caller } from '@leyyo/caller';
+import { CallerAgent } from '@leyyo/caller-agent';
+import { CallerIp, ipResolver } from '@leyyo/caller-ip';
+import {
+  callerGateway,
+  CallerFromGateway,
+  structuredFieldFormat,
+  type CallerGatewayFields,
+} from '@leyyo/caller-gateway';
+import { enrich, inCall } from '../../../test/support.ts';
+
+/** The fields of the example of the design. */
+const EXAMPLE: Partial<CallerGatewayFields> = {
+  language: 'tr',
+  country: 'TR',
+  timeZone: 'Europe/Istanbul',
+  isVpn: false,
+  deviceType: 'mobile',
+  browser: 'Safari',
+  browserVersion: '17.5',
+  appName: 'sales-mobile',
+  appVersion: '2.4.1',
+  originHost: 'sales.leyyo.net',
+  originKind: 'known',
+};
+
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+
+const HEADER =
+  'language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-type=mobile, ' +
+  'browser=Safari, browser-version="17.5", app-name=sales-mobile, app-version="2.4.1", ' +
+  'origin-host="sales.leyyo.net", origin-kind=known';
+
+afterEach(() => {
+  config.$testReset();
+  logger.$testReset();
+  pipeline.$testReset();
+  callerGateway.$testReset();
+  callerGateway.settings.$testReset();
+  ipResolver.settings.$testReset();
+});
+
+describe('[1.1] structuredFieldFormat', () => {
+  test('[1.1.1] writes a dictionary with kebab-case keys, tokens bare where they fit', () => {
+    assert.equal(structuredFieldFormat.format(EXAMPLE), HEADER);
+    assert.equal(
+      structuredFieldFormat.format({ isKnownIp: true, browser: 'Mobile Safari', os: 'Mac OS' }),
+      'is-known-ip, browser="Mobile Safari", os="Mac OS"',
+    );
+  });
+
+  test('[1.1.2] leaves out empty fields and texts that are not printable ASCII', () => {
+    assert.equal(structuredFieldFormat.format({}), '');
+    assert.equal(
+      structuredFieldFormat.format({ language: '', deviceModel: 'Ğ-phone', cpu: 'arm64' }),
+      'cpu=arm64',
+    );
+  });
+
+  test('[1.1.3] reads what it writes, with escapes', () => {
+    const fields: Partial<CallerGatewayFields> = {
+      ...EXAMPLE,
+      deviceModel: 'say "hi" \\ there',
+      isKnownApp: true,
+    };
+    testMatch.same(structuredFieldFormat.parse(structuredFieldFormat.format(fields)), fields);
+  });
+
+  test('[1.1.4] reads tokens and strings alike, ignores parameters and unknown keys', () => {
+    testMatch.same(
+      structuredFieldFormat.parse(
+        'country="TR";x=1, is-vpn;y, future=(a b), size=12, raw=:AQID:, origin-kind=dev',
+      ),
+      { country: 'TR', isVpn: true, originKind: 'dev' },
+    );
+    testMatch.same(structuredFieldFormat.parse(''), {});
+  });
+
+  test('[1.1.5] gives numbers, lists, bytes, display strings and dates as no value, so the check refuses them', () => {
+    testMatch.same(
+      structuredFieldFormat.parse('app-version=2, os=(a), cpu=:AQ==:, browser=%"x", engine=@1'),
+      {
+        appVersion: undefined,
+        os: undefined,
+        cpu: undefined,
+        browser: undefined,
+        engine: undefined,
+      },
+    );
+  });
+
+  test('[1.1.6] throws a developer error for a value that is not a dictionary', () => {
+    for (const broken of [
+      'language=tr,',
+      'Language=tr',
+      'time-zone="Europe',
+      'is-vpn=?2',
+      'a="\\x"',
+      'language=tr language=en',
+    ]) {
+      const error = testTool.errorOf(() => structuredFieldFormat.parse(broken));
+      assert.ok(error instanceof DeveloperError, broken);
+      assert.equal(error.code, 'leyyo.caller.gateway.malformed');
+    }
+  });
+});
+
+describe('[1.2] callerGateway', () => {
+  test('[1.2.1] reads the fields and leaves out values of the wrong type, with a warning', () => {
+    const lines = logger.$testCapture();
+    testMatch.same(
+      callerGateway.read('country=TR, is-vpn="no", origin-kind=nowhere, app-version=2, cpu=x'),
+      { country: 'TR', cpu: 'x' },
+    );
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0]?.level, 'warn');
+    assert.equal(lines[0].message, 'the caller header of the gateway has values of the wrong type');
+  });
+
+  test('[1.2.2] a missing header gives no fields and a debug line, a broken one a warning', () => {
+    config.load({ sources: [testTool.source({ LOG_LEVEL: 'debug' })] });
+    const lines = logger.$testCapture();
+    testMatch.same(callerGateway.read(undefined), {});
+    testMatch.same(callerGateway.read('language='), {});
+    testMatch.same(
+      lines.map((l) => `${l.level} ${l.message}`),
+      [
+        'debug the call has no caller header of the gateway',
+        'warn the caller header of the gateway cannot be read',
+      ],
+    );
+  });
+
+  test('[1.2.3] reads and writes through the format given in code', () => {
+    callerGateway.useFormat({
+      parse: (value) => JSON.parse(value) as Record<string, unknown>,
+      format: (fields) => JSON.stringify(fields),
+    });
+    testMatch.same(callerGateway.read('{"country":"TR","isVpn":1}'), { country: 'TR' });
+  });
+
+  test('[1.2.4] writes the header of the current caller over any the client sent', async () => {
+    const { result } = await inCall({}, () => {
+      for (const [name, value] of Object.entries(EXAMPLE)) {
+        caller.set(name as keyof CallerGatewayFields, value);
+      }
+      caller.set('ip', '203.0.113.7');
+      caller.set('userId', 'user-1');
+      const headers: Record<string, string> = { CALLER: 'language=en', accept: '*/*' };
+      callerGateway.write(headers);
+      return headers;
+    });
+    testMatch.same(result, { accept: '*/*', Caller: HEADER });
+  });
+
+  test('[1.2.5] only removes the header when the caller has no fields; the name is a setting', async () => {
+    config.load({ sources: [testTool.source({ CALLER_GATEWAY_HEADER: 'X-Caller' })] });
+    const { result } = await inCall({}, () => {
+      const headers: Record<string, string> = { 'x-caller': 'language=en' };
+      callerGateway.write(headers);
+      return [headers, callerGateway.header()];
+    });
+    testMatch.same(result, [{}, undefined]);
+  });
+
+  test('[1.2.6] refuses a header name that is not a token', () => {
+    const error = testTool.errorOf(() =>
+      config.load({ sources: [testTool.source({ CALLER_GATEWAY_HEADER: 'Caller Info' })] }),
+    );
+    assert.ok(error instanceof ConfigLoadError);
+    const thrown = testTool.errorOf(() => {
+      callerGateway.settings.configure({ header: 'a b' });
+    });
+    assert.ok(thrown instanceof DeveloperError);
+    assert.equal(thrown.code, 'leyyo.caller.gateway.invalid-header');
+  });
+});
+
+describe('[1.3] @CallerFromGateway', () => {
+  test('[1.3.1] writes the fields of the header and the language of the call', async () => {
+    const { result } = await inCall({ headers: { caller: HEADER } }, async (ctx) => {
+      await registry.get(CallerFromGateway).invoke(ctx, undefined);
+      return [caller.country, caller.isVpn, caller.originKind, caller.locale, callLanguage.value];
+    });
+    testMatch.same(result, ['TR', false, 'known', 'tr', 'tr']);
+  });
+
+  test('[1.3.2] the agent enricher reads nothing and the IP enricher only the address, whatever their place in the pipeline', async () => {
+    pipeline.use(registry.get(CallerAgent)).use(registry.get(CallerFromGateway));
+    ipResolver.settings.configure({ geo: false, vpn: ['203.0.113.0/24'] });
+    const { result } = await inCall(
+      {
+        headers: { caller: 'country=TR, is-vpn=?0', 'user-agent': IPHONE },
+        ip: '203.0.113.7',
+      },
+      async (ctx) => {
+        await registry.get(CallerAgent).invoke(ctx, undefined);
+        await registry.get(CallerIp).invoke(ctx, undefined);
+        await registry.get(CallerFromGateway).invoke(ctx, undefined);
+        return [caller.deviceModel, caller.ip, caller.isVpn, caller.country];
+      },
+    );
+    testMatch.same(result, [undefined, '203.0.113.7', false, 'TR']);
+  });
+
+  test('[1.3.3] on a route it turns the header enrichers off after it in the call', async () => {
+    const { result } = await inCall(
+      { headers: { caller: 'cpu=arm64', 'user-agent': IPHONE } },
+      async (ctx) => {
+        await registry.get(CallerFromGateway).invoke(ctx, undefined);
+        await registry.get(CallerAgent).invoke(ctx, undefined);
+        return [caller.cpu, caller.deviceModel];
+      },
+    );
+    testMatch.same(result, ['arm64', undefined]);
+  });
+
+  test('[1.3.4] CALLER_GATEWAY=off reads nothing and lets the header enrichers read again', async () => {
+    config.load({ sources: [testTool.source({ CALLER_GATEWAY: 'off' })] });
+    pipeline.use(registry.get(CallerFromGateway));
+    const { result } = await inCall(
+      { headers: { caller: 'cpu=arm64', 'user-agent': IPHONE } },
+      async (ctx) => {
+        await registry.get(CallerFromGateway).invoke(ctx, undefined);
+        await registry.get(CallerAgent).invoke(ctx, undefined);
+        return [caller.cpu, caller.deviceModel];
+      },
+    );
+    testMatch.same(result, [undefined, 'iPhone']);
+  });
+
+  test('[1.3.5] never takes the header from the query, and a call without it goes on', async () => {
+    config.load({ sources: [testTool.source({ LOG_LEVEL: 'debug' })] });
+    const lines = logger.$testCapture();
+    const { fields } = await enrich(CallerFromGateway, { query: { '--caller': 'country=TR' } });
+    testMatch.same(fields, {});
+    assert.equal(lines[0]?.level, 'debug');
+    assert.equal(lines[0].message, 'the call has no caller header of the gateway');
+  });
+
+  test('[1.3.6] a language the policy refuses is left out, the other fields stay', async () => {
+    const { fields } = await enrich(CallerFromGateway, {
+      headers: { caller: 'language="12", country=TR' },
+    });
+    testMatch.same(fields, { country: 'TR' });
+  });
+});
+
+describe('[1.4] baggage', () => {
+  test('[1.4.1] the fields from the gateway travel on in baggage, the address does not', async () => {
+    const { result } = await inCall(
+      { headers: { caller: 'country=TR, app-name=sales-mobile' } },
+      async (ctx) => {
+        await registry.get(CallerFromGateway).invoke(ctx, undefined);
+        caller.set('ip', '203.0.113.7');
+        const headers: Record<string, string> = {};
+        propagation.toHeaders(headers);
+        return headers['baggage'] ?? '';
+      },
+    );
+    assert.ok(result.includes('leyyo.caller.Caller.country=%22TR%22'), result);
+    assert.ok(result.includes('leyyo.caller.Caller.appName=%22sales-mobile%22'), result);
+    assert.ok(!result.includes('leyyo.caller.Caller.ip'), result);
+  });
+});

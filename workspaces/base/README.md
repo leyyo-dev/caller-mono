@@ -40,8 +40,14 @@ caller.ip; // personal data: masked in logs
 
 Clients that cannot send headers (WebSocket upgrades, links) put them in the query with a prefix:
 `?--accept-language=tr` stands for `Accept-Language: tr`. A header always wins over the query.
-`Origin` and `Referer` never come from the query: a link could choose where the call seems to come
-from and pass `@CallerOriginCheck()`.
+Some headers never come from the query, whoever reads them:
+
+- `Origin` and `Referer`: a link could choose where the call seems to come from and pass
+  `@CallerOriginCheck()`; the same for `Forwarded`, `X-Forwarded-For` and `X-Real-Ip`, so the
+  IP address never comes from the query either.
+- `Authorization`, `Proxy-Authorization` and `Cookie`: a credential in a URL ends up in access
+  logs, proxy logs, the browser's history and the `Referer` of the next call. A WebSocket client
+  that cannot send headers authenticates with its first message after the upgrade.
 
 | Key                   | Default | What                               |
 | --------------------- | ------- | ---------------------------------- |
@@ -49,6 +55,20 @@ from and pass `@CallerOriginCheck()`.
 | `CALLER_QUERY_PREFIX` | `--`    | what a query key starts with       |
 
 In code: `callerHeaders.query.configure({ prefix: 'h.' })`; code wins over the environment.
+
+## Behind a gateway
+
+A gateway may work out the caller fields once and send them in one header
+(`@leyyo/caller-gateway`). While `@CallerFromGateway` is on, every enricher defined with
+`isReplacedByGateway` (those of `-language`, `-agent`, `-app` and `-origin`) does nothing, and
+`@leyyo/caller-ip` writes only `caller.ip`; `callerGatewaySwitch.isOn(ctx)` tells whether it is on
+for a call.
+
+Every field of `caller` but `ip` and the token's (`userId`, `clientId`, `sessionId`, `actorId`) is
+marked `propagate`: it travels on to the services this call calls in the W3C `baggage` header
+(`propagation` of `@leyyo/core`). A service takes it only when it trusts baggage
+(`SERVER_IS_BAGGAGE_TRUSTED`), and only as a suggestion its own middleware may replace;
+`language` and `locale` go through the language policy first.
 
 ## Own middleware
 
@@ -58,4 +78,5 @@ in HTTP, GraphQL, WebSocket and gRPC calls (`CALLER_CONTEXTS`), on the caller's 
 a gRPC call its metadata), and never ends one (an error is logged as a
 warning). `callerHeaders.read(ctx,
 name)` reads a header or its query stand-in, `CallerSettings` holds a config section with the
-settings given in code, `LruCache` keeps costly results (at most `maxSize`, 1,000 by default; the entries it forgets are counted in `evicted`).
+settings given in code, `LruCache` keeps costly results (at most `maxSize`, 1,000 by default; the entries it forgets are counted in `evicted`). `defineCallerEnricher(fqn, enrich, { isReplacedByGateway: true })`
+defines one whose fields the gateway's header carries.

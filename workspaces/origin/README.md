@@ -64,6 +64,11 @@ caller.originHost; // 'app.leyyo.net'
 caller.originKind; // 'known'
 ```
 
+Behind a gateway that sends the caller fields in one header (`@leyyo/caller-gateway`), this
+enricher reads nothing while `@CallerFromGateway` is on; the fields come from the header.
+
+`@CallerOriginCheck()` still reads `Origin` and `Referer`.
+
 ## Settings
 
 Hosts are separated by `;`; `*.leyyo.net` stands for `leyyo.net` and every subdomain of it.

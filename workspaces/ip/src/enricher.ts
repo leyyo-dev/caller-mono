@@ -1,5 +1,5 @@
 import { CALL_REQUEST } from '@leyyo/core';
-import { caller, defineCallerEnricher } from '@leyyo/caller';
+import { caller, callerGatewaySwitch, defineCallerEnricher } from '@leyyo/caller';
 import { ipResolver } from './ip-resolver.ts';
 
 const def = defineCallerEnricher('leyyo.caller.CallerIp', async (ctx) => {
@@ -14,6 +14,10 @@ const def = defineCallerEnricher('leyyo.caller.CallerIp', async (ctx) => {
     return;
   }
   caller.set('ip', ip);
+  // Behind the gateway its `Caller` header carries what the address tells (`@leyyo/caller-gateway`).
+  if (callerGatewaySwitch.isOn(ctx)) {
+    return;
+  }
   const kind = ipResolver.classify(ip);
   caller.set('isKnownIp', kind.isKnown);
   caller.set('isVpn', kind.isVpn);
@@ -30,7 +34,8 @@ const def = defineCallerEnricher('leyyo.caller.CallerIp', async (ctx) => {
 
 /**
  * Middleware that writes `caller.ip`, `caller.isKnownIp`, `caller.isVpn`, `caller.country` and
- * `caller.timeZone`: `@CallerIp()` on a controller or a route, or
+ * `caller.timeZone` (only `caller.ip` while `@CallerFromGateway` of `@leyyo/caller-gateway` fills the
+ * others): `@CallerIp()` on a controller or a route, or
  * `pipeline.use(registry.get(CallerIp))` for every call.
  */
 export const CallerIp = def.factory(() => def.decorate());

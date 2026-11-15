@@ -32,19 +32,20 @@ Who is calling, for the Leyyo platform on Node.js. Middleware that read the call
 call; cookies, sessions, CSRF tokens and rate limits; plus the reference data of countries,
 currencies and time zones.
 
-| Workspace             | Package                  | What                                                                                                               |
-| --------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `workspaces/base`     | `@leyyo/caller`          | the `caller` context fields, the header reader (with the query stand-in), the shared parts                         |
-| `workspaces/geo`      | `@leyyo/caller-geo`      | countries, currencies, time zones and their validators                                                             |
-| `workspaces/language` | `@leyyo/caller-language` | `@CallerLanguage`: `Accept-Language`                                                                               |
-| `workspaces/agent`    | `@leyyo/caller-agent`    | `@CallerAgent`: `User-Agent`                                                                                       |
-| `workspaces/ip`       | `@leyyo/caller-ip`       | `@CallerIp`: the client address behind trusted proxies (`X-Forwarded-For`, `Forwarded`), its country and time zone |
-| `workspaces/app`      | `@leyyo/caller-app`      | `@CallerApp`: the calling mobile app and its minimum version; `@CallerAppCheck` refuses outdated apps              |
-| `workspaces/origin`   | `@leyyo/caller-origin`   | `@CallerOrigin`: `Origin` / `Referer` and the kind of the host; `@CallerOriginCheck` refuses forbidden hosts       |
-| `workspaces/cookie`   | `@leyyo/caller-cookie`   | `@CallerCookie`: cookies read and signed, the secure defaults of the answer's cookies                              |
-| `workspaces/limit`    | `@leyyo/caller-limit`    | `@RateLimit`: rate limiting and slowing down, in memory or in Redis                                                |
-| `workspaces/session`  | `@leyyo/caller-session`  | `@CallerSession`: sessions, their id in a signed cookie, kept in memory or a document collection                   |
-| `workspaces/csrf`     | `@leyyo/caller-csrf`     | `@CallerCsrf`: CSRF protection by a double-submit token (`Csrf-Token`)                                             |
+| Workspace             | Package                  | What                                                                                                                       |
+| --------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `workspaces/base`     | `@leyyo/caller`          | the `caller` context fields, the header reader (with the query stand-in), the shared parts                                 |
+| `workspaces/geo`      | `@leyyo/caller-geo`      | countries, currencies, time zones and their validators                                                                     |
+| `workspaces/language` | `@leyyo/caller-language` | `@CallerLanguage`: `Accept-Language`                                                                                       |
+| `workspaces/agent`    | `@leyyo/caller-agent`    | `@CallerAgent`: `User-Agent`                                                                                               |
+| `workspaces/ip`       | `@leyyo/caller-ip`       | `@CallerIp`: the client address behind trusted proxies (`X-Forwarded-For`, `Forwarded`), its country and time zone         |
+| `workspaces/app`      | `@leyyo/caller-app`      | `@CallerApp`: the calling mobile app and its minimum version; `@CallerAppCheck` refuses outdated apps                      |
+| `workspaces/origin`   | `@leyyo/caller-origin`   | `@CallerOrigin`: `Origin` / `Referer` and the kind of the host; `@CallerOriginCheck` refuses forbidden hosts               |
+| `workspaces/gateway`  | `@leyyo/caller-gateway`  | `@CallerFromGateway`: the caller fields a gateway sends in one header (`Caller`); `callerGateway` writes it on the gateway |
+| `workspaces/cookie`   | `@leyyo/caller-cookie`   | `@CallerCookie`: cookies read and signed, the secure defaults of the answer's cookies                                      |
+| `workspaces/limit`    | `@leyyo/caller-limit`    | `@RateLimit`: rate limiting and slowing down, in memory or in Redis                                                        |
+| `workspaces/session`  | `@leyyo/caller-session`  | `@CallerSession`: sessions, their id in a signed cookie, kept in memory or a document collection                           |
+| `workspaces/csrf`     | `@leyyo/caller-csrf`     | `@CallerCsrf`: CSRF protection by a double-submit token (`Csrf-Token`)                                                     |
 
 ## Commands
 

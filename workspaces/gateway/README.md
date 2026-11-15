@@ -1,0 +1,129 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                    ░██░██
+                    ░██░██
+ ░███████  ░██████  ░██░██ ░███████ ░██░████
+░██    ░██      ░██ ░██░██░██    ░██░███
+░██        ░███████ ░██░██░█████████░██
+░██    ░██░██   ░██ ░██░██░██       ░██
+ ░███████  ░█████░██░██░██ ░███████ ░██
+
+                     ░██
+                     ░██
+ ░████████ ░██████░████████░███████ ░██    ░██    ░██░██████ ░██    ░██
+░██    ░██      ░██  ░██  ░██    ░██░██    ░██    ░██     ░██░██    ░██
+░██    ░██ ░███████  ░██  ░█████████ ░██  ░████  ░██ ░███████░██    ░██
+░██   ░███░██   ░██  ░██  ░██         ░██░██ ░██░██ ░██   ░██░██   ░███
+ ░█████░██ ░█████░██  ░████░███████    ░███   ░███   ░█████░██░█████░██
+       ░██                                                          ░██
+ ░███████                                                     ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 caller
+🟩 middleware
+🟩 gateway
+🟩 structured-fields
+🟩 baggage
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/caller-gateway
+
+The caller fields from the gateway. Behind a gateway, the gateway works out who is calling once
+(language, user agent, IP country, app, origin) and sends it in one header; the apps behind it
+read that header instead of each header one by one. The same package writes the header on the
+gateway and reads it in the app, so the format cannot drift between them.
+
+```http
+Caller: language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-type=mobile, browser=Safari, browser-version="17.5", app-name=sales-mobile, app-version="2.4.1", origin-host="sales.leyyo.net", origin-kind=known
+```
+
+The default format is an RFC 8941 dictionary (Structured Field Values for HTTP, through the
+`structured-headers` package, re-exported as `structuredHeaders`) with kebab-case
+keys; empty fields are left out. It carries every field of `caller` except the personal data and
+the token's: `ip`, `userId`, `clientId`, `sessionId` and `actorId` (each app verifies its token
+itself).
+
+## Setup
+
+```bash
+npm install @leyyo/core @leyyo/caller @leyyo/caller-gateway
+```
+
+### In the app behind the gateway
+
+```ts
+import { pipeline, registry } from '@leyyo/core';
+import { CallerFromGateway } from '@leyyo/caller-gateway';
+
+pipeline.use(registry.get(CallerFromGateway));
+```
+
+`@CallerFromGateway` writes the fields of the header into `caller` and sets the language of the
+call (`callLanguage`) like `@CallerLanguage` does. While it is on, the enrichers of
+`@leyyo/caller-language`, `-agent`, `-app` and `-origin` read nothing, wherever they stand in the
+pipeline, and `@leyyo/caller-ip` writes only `caller.ip` (from the forwarded headers, as before).
+On a route or a controller (`@CallerFromGateway()`) it turns them off only after it, in the calls
+it runs in.
+
+A missing header gives no fields and a `debug` line (calls that skip the gateway, such as health
+probes, have none); a broken one gives no fields and a warning. The call is never refused for it. The
+header is never read from the query (`?--caller=`).
+
+Use it only in an app whose calls all come through the gateway: the header carries no signature,
+so a client that reaches the app directly could write it. Nothing that refuses a call relies on
+it: refusals (an outdated app, a forbidden origin) happen at the gateway, and the check packages
+(`@CallerAppCheck`, `@CallerOriginCheck`) keep reading their own headers.
+
+### On the gateway (a leyyo app)
+
+The gateway runs the caller middleware as usual, then writes the header into every call it sends
+on:
+
+```ts
+import { callerGateway } from '@leyyo/caller-gateway';
+
+callerGateway.write(headers); // removes any Caller the client sent, then writes its own
+callerGateway.header(); // the value alone, for the current caller
+```
+
+## Settings
+
+| Key                     | Default  | What                                                                  |
+| ----------------------- | -------- | --------------------------------------------------------------------- |
+| `CALLER_GATEWAY`        | on       | `off` turns `@CallerFromGateway` off; the header enrichers read again |
+| `CALLER_GATEWAY_HEADER` | `Caller` | the header the gateway writes and the app reads                       |
+
+In code: `callerGateway.settings.configure({ header: 'X-Caller' })`; code wins over the
+environment. A header name that is not a token fails the config load.
+
+## Another format
+
+A gateway that is not a leyyo app may send another payload. Give the app (and a leyyo gateway)
+its format, once at startup:
+
+```ts
+callerGateway.useFormat({
+  parse: (value) => JSON.parse(value),
+  format: (fields) => JSON.stringify(fields),
+});
+```
+
+Whatever the format returns is checked before it reaches `caller`: a text field takes a non-empty
+string, a boolean field a boolean, `originKind` one of `OriginKindItems`; a value that fails is
+left out with a warning. `structuredFieldFormat` is the default, exported for formats that wrap it.
+
+## Onward to other services
+
+The carried fields are marked `propagate` in `caller`, so they travel on to the services this
+app calls in the W3C `baggage` header (`propagation` of `@leyyo/core`) over HTTP calls, events and
+WebSocket, with no code of this package. A service reads them only when it trusts baggage
+(`SERVER_IS_BAGGAGE_TRUSTED`), and as suggestions: a value its own middleware sets replaces them.
+A WebSocket connection keeps the values of its upgrade request for its whole life.

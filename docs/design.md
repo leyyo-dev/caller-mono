@@ -129,3 +129,81 @@ the session id and the random part>` with the first cookie secret, every secret 
   or holds the id it wrote itself, and the JWT check (a check, after the enrichers) overwrites the
   cookie's id. With both, put the authentication check before `@CallerCsrf()`, so the token is
   bound to the token's session.
+
+## 5. Headers the query never stands in for (`@leyyo/caller`)
+
+Decided 2026-11-15.
+
+- `callerHeaders.read` never takes these from their query stand-in (`?--<header>=`), whoever
+  reads them: `Origin`, `Referer`, `Forwarded`, `X-Forwarded-For`, `X-Real-Ip` (a link could
+  choose where the call seems to come from), `Authorization`, `Proxy-Authorization` and `Cookie`
+  (a credential in a URL ends up in access logs, proxy logs, the browser's history and the
+  `Referer` of the next call).
+- The list is fixed in `NEVER_FROM_QUERY` of `workspaces/base/src/headers.ts`, with no setting
+  to open it: a switch would make the rule "off by default" instead of "never".
+- A WebSocket client authenticates with its first message after the upgrade, never with a token
+  in the URL; `SECURITY_JWT_QUERY` of `@leyyo/security-jwt` is dropped for it (leyyo/security-mono).
+- `@leyyo/security-api-key` keeps its own `?apiKey=` (`SECURITY_API_KEY_QUERY`, off by default),
+  read outside `callerHeaders`, so this list does not cover it; decided the same day.
+- The CSRF token is not on the list: `@leyyo/caller-csrf` reads its header from the request
+  directly, never through `callerHeaders`, so it has no query stand-in.
+
+## 6. The caller fields from the gateway (`@leyyo/caller-gateway`)
+
+Decided 2026-11-15.
+
+- Behind a gateway, the gateway works out the caller fields once and sends them in one header; the
+  app reads that header instead of each header one by one. Both sides live in one package,
+  `@leyyo/caller-gateway`, so the format cannot drift between the gateway and the app.
+- The app opts in with an enricher, `pipeline.use(registry.get(CallerFromGateway))`. It writes the
+  fields into `caller` and sets `callLanguage` from `locale` (else `language`) through the
+  language policy, as `@CallerLanguage` does; a tag the policy refuses leaves both out.
+- While it is on, the enrichers of `@leyyo/caller-language`, `-agent`, `-app` and `-origin` do
+  nothing, so both ways never fill `caller` in the same call. The switch is central:
+  `callerGatewaySwitch` of `@leyyo/caller`, asked by `defineCallerEnricher` for every enricher
+  defined with `isReplacedByGateway`; the gateway package sets its check when it loads. It is on
+  when `CALLER_GATEWAY` is on and `@CallerFromGateway` is a middleware of the whole application
+  (whatever its place in `pipeline.use`), or when it already ran in the call (on a route: only
+  the enrichers after it). `@leyyo/caller-ip` still reads the address from the forwarded headers
+  but writes only `caller.ip` then; the fields it works out from the address come from the header.
+- Header and format are settings, since other gateways may send another key or payload:
+  `CALLER_GATEWAY_HEADER` (default `Caller`, a token of RFC 9110 or the load fails) and
+  `callerGateway.useFormat({ parse(value), format(fields) })`. The default format is an RFC 8941
+  dictionary with kebab-case keys, empty fields left out:
+  `Caller: language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-type=mobile`.
+  A text is a bare token where the field allows one and the value fits, else a string; booleans
+  are `?0`, or the key alone for true; a text that is not printable ASCII cannot be an sf-string
+  and is left out. Parameters, unknown keys, numbers, lists and byte sequences are ignored.
+- The dictionary is read and written by the `structured-headers` package (2.1.x, MIT, ESM, no
+  dependencies of its own; decided 2026-11-15, replacing a parser written in the package), wrapped
+  by `structuredFieldFormat`, and re-exported as `structuredHeaders`. Only tokens, strings and
+  booleans are taken; numbers, dates, byte sequences, display strings and inner lists give no
+  value, and its parse error becomes `leyyo.caller.gateway.malformed`.
+- Whatever a format returns is checked before it reaches `caller`: a text field takes a non-empty
+  string, a boolean field a boolean, `originKind` one of `OriginKindItems`. A value that fails is
+  left out with a warning. A missing header gives `{}` and a `debug` line (2026-11-15: every call
+  that skips the gateway, such as a health probe, has none, so a warning would be noise); one the
+  format cannot read (`leyyo.caller.gateway.malformed` of the default) gives `{}` and a warning.
+  The call is not
+  refused.
+- The header is read from the request's headers only, never through `callerHeaders`: a query
+  stand-in (`?--caller=`) would pass a gateway that only removes the header.
+- Gateway side (a leyyo gateway): `callerGateway.header()` builds the value from the current
+  `caller`; `callerGateway.write(headers)` removes every header of that name (any case) and writes
+  its own, so a `Caller` the client sent never reaches the app.
+- Carried: every field of `caller` except `ip` (personal data) and the token's (`userId`,
+  `clientId`, `sessionId`, `actorId`; the app verifies its JWT itself). The fields the address
+  gives (`country`, `timeZone`, `isKnownIp`, `isVpn`) are carried.
+- No signature: the header is information only, and no security decision in the app rests on it.
+  Refusals (an outdated app, a forbidden origin) happen at the gateway; `@CallerAppCheck` and
+  `@CallerOriginCheck` keep reading their own headers. So `@CallerFromGateway` is only for apps
+  whose calls all come through the gateway.
+- Onward (option B): the carried fields are `propagate: true` in `caller`, so `propagation` of
+  `@leyyo/core` carries them in the W3C `baggage` header of HTTP calls, events and WebSocket with
+  no transport code here. A service reads inbound baggage only with `isBaggageTrusted`
+  (`SERVER_IS_BAGGAGE_TRUSTED`, off by default; the same for the WebSocket server), and only as a
+  suggestion: a value its own middleware sets replaces it. A WebSocket connection reads it from
+  its upgrade and keeps it for its whole life. `caller.language` and `caller.locale` from baggage
+  go through the language policy like `callLanguage`'s (`aslInboundFilter` of `@leyyo/core`,
+  exported for it in 4.1.227, decided 2026-11-15); a tag it does not accept is dropped. They
+  travel next to `callLanguage`'s own entries, a few bytes more in the 8 KB of baggage.

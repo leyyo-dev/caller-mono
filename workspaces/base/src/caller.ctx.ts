@@ -1,4 +1,4 @@
-import { defineAslRules, type AslRuleSet } from '@leyyo/core';
+import { aslInboundFilter, defineAslRules, languagePolicy, type AslRuleSet } from '@leyyo/core';
 import type { OriginKind } from './origin-kind.ts';
 
 /**
@@ -70,35 +70,54 @@ export interface CallerFields {
 /**
  * The caller of the running call, read anywhere below the handler: `caller.language`,
  * `caller.deviceType`. The middleware packages write it; services never read the headers.
+ *
+ * Every field but the personal data and the token's (`ip`, `userId`, `clientId`, `sessionId`,
+ * `actorId`) is `propagate`d: it travels on to the services this call calls in the W3C `baggage`
+ * header (`propagation` of `@leyyo/core`), where a service that trusts baggage reads it as a
+ * suggestion its own middleware may replace; `language` and `locale` go through the language
+ * policy first. The same fields are the ones the gateway's `Caller`
+ * header carries (`@leyyo/caller-gateway`).
  */
 export const caller: AslRuleSet<CallerFields> = defineAslRules<CallerFields>(
   'leyyo.caller.Caller',
   {
-    language: 'text',
-    locale: 'text',
-    browser: 'text',
-    browserVersion: 'text',
-    os: 'text',
-    osVersion: 'text',
-    deviceType: 'text',
-    deviceVendor: 'text',
-    deviceModel: 'text',
-    engine: 'text',
-    cpu: 'text',
+    language: { type: 'text', propagate: true },
+    locale: { type: 'text', propagate: true },
+    browser: { type: 'text', propagate: true },
+    browserVersion: { type: 'text', propagate: true },
+    os: { type: 'text', propagate: true },
+    osVersion: { type: 'text', propagate: true },
+    deviceType: { type: 'text', propagate: true },
+    deviceVendor: { type: 'text', propagate: true },
+    deviceModel: { type: 'text', propagate: true },
+    engine: { type: 'text', propagate: true },
+    cpu: { type: 'text', propagate: true },
     ip: { type: 'text', pii: true },
-    country: 'text',
-    timeZone: 'text',
-    isKnownIp: 'boolean',
-    isVpn: 'boolean',
-    appName: 'text',
-    appVersion: 'text',
-    isKnownApp: 'boolean',
-    isOutdatedApp: 'boolean',
-    originHost: 'text',
-    originKind: 'text',
+    country: { type: 'text', propagate: true },
+    timeZone: { type: 'text', propagate: true },
+    isKnownIp: { type: 'boolean', propagate: true },
+    isVpn: { type: 'boolean', propagate: true },
+    appName: { type: 'text', propagate: true },
+    appVersion: { type: 'text', propagate: true },
+    isKnownApp: { type: 'boolean', propagate: true },
+    isOutdatedApp: { type: 'boolean', propagate: true },
+    originHost: { type: 'text', propagate: true },
+    originKind: { type: 'text', propagate: true },
     userId: { type: 'text', pii: true },
     clientId: 'text',
     sessionId: 'text',
     actorId: { type: 'text', pii: true },
   },
 );
+
+/** The tag the language policy accepts for a value from baggage; `undefined` drops it. */
+const acceptInbound = (value: unknown): string | undefined =>
+  typeof value === 'string' ? languagePolicy.accept(value) : undefined;
+
+// The language and locale a trusted caller propagated go through the language policy, like those
+// of `callLanguage` and like a local set by `@CallerLanguage`: a tag it does not accept is dropped.
+aslInboundFilter(caller.tokens.language, (value) => {
+  const accepted = acceptInbound(value);
+  return accepted === undefined ? undefined : languagePolicy.languageOf(accepted);
+});
+aslInboundFilter(caller.tokens.locale, acceptInbound);

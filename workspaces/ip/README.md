@@ -60,6 +60,11 @@ caller.timeZone; // 'Europe/Istanbul'
 caller.isVpn; // false
 ```
 
+Behind a gateway that sends the caller fields in one header (`@leyyo/caller-gateway`), it still
+reads the address from the forwarded headers while `@CallerFromGateway` is on, but writes only
+`caller.ip`: `country`, `timeZone`, `isKnownIp` and `isVpn` come from the header (and the address
+data is not loaded).
+
 ## Settings
 
 Lists are separated by `;`; entries are addresses, ranges (`10.0.0.0/8`) or `loopback`,

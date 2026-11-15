@@ -15,13 +15,15 @@ runs needs it. The decisions are in `docs/design.md`, open work in `docs/todo.md
   `@leyyo/core` and `@leyyo/caller` are peer dependencies of every middleware package, and dev
   dependencies for its own tests; `@leyyo/caller` is linked from `workspaces/base` (`"*"`).
   `@leyyo/server` is a peer of the packages that read or write the HTTP call (`app`, `cookie`,
-  `csrf`, `limit`, `origin`, `session`); `agent`, `ip` and `language` read the caller's request
-  of `@leyyo/core` only. `csrf` and `session` build on `@leyyo/caller-cookie`.
+  `csrf`, `limit`, `origin`, `session`); `agent`, `gateway`, `ip` and `language` read the
+  caller's request of `@leyyo/core` only. `csrf` and `session` build on `@leyyo/caller-cookie`.
   `@leyyo/caller-geo` needs only `@leyyo/core`.
 - Each package is the only one that installs its library, and re-exports it, in the spirit of
   `prv.3.2`. The exception is geoip-lite in `@leyyo/caller-ip`: importing it loads about 100 MB of
   data, so it is loaded on the first lookup and not re-exported.
 - ua-parser-js stays on 1.x, the last MIT-licensed line; 2.x is AGPL.
+- structured-headers (`@leyyo/caller-gateway`) reads and writes the RFC 8941 dictionary of the
+  gateway's `Caller` header; it stays on `~2.1.1`.
 - Inside this repository packages resolve to their source through the `@leyyo/caller-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
 
@@ -37,12 +39,18 @@ standard TC39 decorators, `@leyyo/core` imported first.
   tool it uses (`CallerOriginCheck`, `CallerAppCheck`): it throws one error class per kind of
   refusal, works without the enricher, and refuses only when its `shouldRefuse` setting is on
   (`docs/design.md`).
+- An enricher whose fields the gateway's `Caller` header carries is defined with
+  `isReplacedByGateway: true`, so it does nothing while `@CallerFromGateway` of
+  `@leyyo/caller-gateway` fills `caller` (`callerGatewaySwitch`, `docs/design.md` section 6). A new
+  field of `caller` is carried and `propagate`d unless it is personal data or a token's.
 - Values go into `caller` as small scalars (ctx.6.1); personal data is marked `pii`.
 - Every middleware has a `switchable` config section `CALLER_<ROLE>` and a tool object
   (`languageReader`, `agentParser`, `ipResolver`, `appParser`, `originClassifier`) with its
   `settings`; code wins over the environment.
 - Headers are read with `callerHeaders.read`, which also takes their query stand-in
-  (`?--<header>=`); the IP address, `Origin` and `Referer` never are.
+  (`?--<header>=`); the IP address and its forwarding headers, `Origin`, `Referer` and the
+  credentials (`Authorization`, `Proxy-Authorization`, `Cookie`) never are. The list lives in
+  one place, `NEVER_FROM_QUERY` of `workspaces/base/src/headers.ts`; no caller repeats it.
 
 ## Tests
 

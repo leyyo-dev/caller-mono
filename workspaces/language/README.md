@@ -70,6 +70,9 @@ caller.locale; // 'pt-BR' with @leyyo/i18n-locale, 'pt' without it
 A caller asking for nothing the policy accepts gets the default language
 (`callLanguage.setDefault('tr')` of leyyo/core, `en` unless set).
 
+Behind a gateway that sends the caller fields in one header (`@leyyo/caller-gateway`), this
+enricher reads nothing while `@CallerFromGateway` is on; the fields come from the header.
+
 ## Settings
 
 | Key                      | Default           | What               |
