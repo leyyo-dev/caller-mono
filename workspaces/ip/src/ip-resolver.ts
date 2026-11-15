@@ -8,9 +8,15 @@ import { CallerIpConfig } from './config/ip.config.ts';
 
 /** Where an IP address is, by geoip-lite. */
 export interface IpLocation {
-  /** ISO 3166-1 alpha-2 code, `TR`. */
+  /**
+   * ISO 3166-1 alpha-2 code, `TR`.
+   * @see ISO 3166-1
+   */
   readonly country: string | undefined;
-  /** IANA time zone, `Europe/Istanbul`. */
+  /**
+   * IANA time zone, `Europe/Istanbul`.
+   * @see IANA Time Zone Database
+   */
   readonly timeZone: string | undefined;
 }
 
@@ -22,8 +28,11 @@ export interface IpKind {
 
 type Matcher = (address: string, index: number) => boolean;
 
-// A `for` node of RFC 7239 without its quotes: `[2001:db8::1]` or `192.0.2.43`, each with an
-// optional port (`:4711`) or obfuscated port (`:_abc`).
+/**
+ * A `for` node of RFC 7239 without its quotes: `[2001:db8::1]` or `192.0.2.43`, each with an
+ * optional port (`:4711`) or obfuscated port (`:_abc`).
+ * @see RFC 7239 6
+ */
 const NODE_V6 = /^\[([^\]]+)\](?::(?:\d{1,5}|_[\w.-]+))?$/;
 const NODE_V4 = /^([\d.]+)(?::(?:\d{1,5}|_[\w.-]+))?$/;
 
@@ -40,6 +49,7 @@ export interface IpResolver {
    * `undefined`. IPv4 addresses mapped to IPv6 come back as IPv4.
    * @throws {DeveloperError} `leyyo.caller.ip.invalid-address` for a malformed trusted proxy;
    * `leyyo.caller.ip.unknown-forwarded-header` for a header `forwardedHeaders` cannot read.
+   * @see RFC 7239
    */
   resolve(peer: string, headers: Readonly<Record<string, string>>): string | undefined;
   /**
@@ -123,6 +133,7 @@ class IpResolverImpl implements IpResolver {
    * for an `unknown` or obfuscated node, an element without `for` and a malformed element. The
    * value is split at every `,` and `;`, also inside quotes: a node never holds them, and a
    * quote the client leaves open can never swallow the element its proxy appends.
+   * @see RFC 7239
    */
   private _forwardedHops(value: string): string[] {
     return value.split(',').map((element) => {

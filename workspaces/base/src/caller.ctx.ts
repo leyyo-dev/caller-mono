@@ -32,11 +32,20 @@ export interface CallerFields {
   engine: string;
   /** CPU architecture, `amd64` (`@leyyo/caller-agent`). */
   cpu: string;
-  /** The client's IP address; personal data (`@leyyo/caller-ip`). */
+  /**
+   * The client's IP address; personal data (`@leyyo/caller-ip`).
+   * @see GDPR
+   */
   ip: string;
-  /** ISO 3166-1 alpha-2 country of the IP, `TR` (`@leyyo/caller-ip`). */
+  /**
+   * ISO 3166-1 alpha-2 country of the IP, `TR` (`@leyyo/caller-ip`).
+   * @see ISO 3166-1
+   */
   country: string;
-  /** IANA time zone of the IP, `Europe/Istanbul` (`@leyyo/caller-ip`). */
+  /**
+   * IANA time zone of the IP, `Europe/Istanbul` (`@leyyo/caller-ip`).
+   * @see IANA Time Zone Database
+   */
   timeZone: string;
   /** The IP is in the known address list (`@leyyo/caller-ip`). */
   isKnownIp: boolean;
@@ -54,15 +63,23 @@ export interface CallerFields {
   originHost: string;
   /** What that host is (`@leyyo/caller-origin`). */
   originKind: OriginKind;
-  /** The user, the `sub` claim of the verified token; personal data (`@leyyo/security-jwt`). */
+  /**
+   * The user, the `sub` claim of the verified token; personal data (`@leyyo/security-jwt`).
+   * @see GDPR
+   */
   userId: string;
-  /** The client the token was issued to, `azp` or `client_id` (`@leyyo/security-jwt`). */
+  /**
+   * The client the token was issued to, `azp` or `client_id` (`@leyyo/security-jwt`).
+   * @see OpenID Connect Core
+   * @see RFC 9068
+   */
   clientId: string;
   /** The session of the token, `sid` (`@leyyo/security-jwt`). */
   sessionId: string;
   /**
    * Who acts for the user, the `sub` of the token's `act` claim (RFC 8693, delegation or
    * impersonation), e.g. a support person; personal data (`@leyyo/security-jwt`).
+   * @see RFC 8693
    */
   actorId: string;
 }

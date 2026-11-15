@@ -1,4 +1,7 @@
-/** A country, by ISO 3166-1. */
+/**
+ * A country, by ISO 3166-1.
+ * @see ISO 3166-1
+ */
 export interface Country {
   /** Alpha-2 code, `TR`. */
   readonly code: string;
@@ -8,13 +11,19 @@ export interface Country {
   readonly numeric: string;
   /** English name, `Türkiye`; `geo.countryName` gives it in other languages. */
   readonly name: string;
-  /** ISO 4217 code of its currency, `TRY`. */
+  /**
+   * ISO 4217 code of its currency, `TRY`.
+   * @see ISO 4217
+   */
   readonly currency: string | undefined;
   /** IANA names of its time zones, `['Europe/Istanbul']`. */
   readonly timeZones: readonly string[];
 }
 
-/** A currency, by ISO 4217. */
+/**
+ * A currency, by ISO 4217.
+ * @see ISO 4217
+ */
 export interface Currency {
   /** Alpha code, `TRY`. */
   readonly code: string;
@@ -28,7 +37,10 @@ export interface Currency {
   readonly countries: readonly string[];
 }
 
-/** A time zone of the IANA database. */
+/**
+ * A time zone of the IANA database.
+ * @see IANA Time Zone Database
+ */
 export interface TimeZone {
   /** IANA name, `Europe/Istanbul`. */
   readonly name: string;
@@ -42,7 +54,12 @@ export interface TimeZone {
   readonly aliasOf: string | undefined;
 }
 
-/** Reference data of countries, currencies and time zones. */
+/**
+ * Reference data of countries, currencies and time zones.
+ * @see ISO 3166-1
+ * @see ISO 4217
+ * @see IANA Time Zone Database
+ */
 export interface Geo {
   /** The country of an alpha-2, alpha-3 or numeric code, in any case. */
   findCountry(code: string): Country | undefined;

@@ -18,6 +18,7 @@ const PRINTABLE = /^[\x20-\x7e]*$/;
  * HTTP, read and written by the `structured-headers` package) with kebab-case keys, empty fields
  * left out:
  * `language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-type=mobile`.
+ * @see RFC 8941
  */
 export interface StructuredFieldFormat extends CallerGatewayFormat {
   /**
@@ -76,7 +77,10 @@ class StructuredFieldFormatImpl implements StructuredFieldFormat {
     return serializeDictionary(members);
   }
 
-  /** The members of the dictionary in `value`. */
+  /**
+   * The members of the dictionary in `value`.
+   * @see RFC 8941
+   */
   private _read(value: string): Dictionary {
     try {
       return parseDictionary(value);
@@ -94,5 +98,8 @@ class StructuredFieldFormatImpl implements StructuredFieldFormat {
   }
 }
 
-/** The default format of the gateway's header, an RFC 8941 dictionary. */
+/**
+ * The default format of the gateway's header, an RFC 8941 dictionary.
+ * @see RFC 8941
+ */
 export const structuredFieldFormat: StructuredFieldFormat = new StructuredFieldFormatImpl();

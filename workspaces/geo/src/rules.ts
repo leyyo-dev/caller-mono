@@ -1,7 +1,10 @@
 import { defineValidator } from '@leyyo/core';
 import { geo } from './geo.ts';
 
-/** A country as an ISO 3166-1 alpha-2 code in upper case: `@IsCountry()` (`TR`). */
+/**
+ * A country as an ISO 3166-1 alpha-2 code in upper case: `@IsCountry()` (`TR`).
+ * @see ISO 3166-1
+ */
 export const IsCountry = defineValidator({
   fqn: 'leyyo.caller.IsCountry',
   message: 'Must be an ISO 3166-1 alpha-2 country code',
@@ -11,7 +14,10 @@ export const IsCountry = defineValidator({
       : {},
 });
 
-/** A currency as an ISO 4217 alpha code in upper case: `@IsCurrency()` (`TRY`). */
+/**
+ * A currency as an ISO 4217 alpha code in upper case: `@IsCurrency()` (`TRY`).
+ * @see ISO 4217
+ */
 export const IsCurrency = defineValidator({
   fqn: 'leyyo.caller.IsCurrency',
   message: 'Must be an ISO 4217 currency code',
@@ -21,7 +27,10 @@ export const IsCurrency = defineValidator({
       : {},
 });
 
-/** A time zone as an IANA name: `@IsTimeZone()` (`Europe/Istanbul`). */
+/**
+ * A time zone as an IANA name: `@IsTimeZone()` (`Europe/Istanbul`).
+ * @see IANA Time Zone Database
+ */
 export const IsTimeZone = defineValidator({
   fqn: 'leyyo.caller.IsTimeZone',
   message: 'Must be an IANA time zone',

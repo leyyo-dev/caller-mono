@@ -10,6 +10,7 @@ const log = logger.named('leyyo.caller.CallerGateway');
  * How the gateway writes the caller fields into its header and the app reads them back; the
  * default is an RFC 8941 dictionary (`structuredFieldFormat`). A gateway that is not a leyyo app
  * may write another one: give the app its format with `callerGateway.useFormat(...)`.
+ * @see RFC 8941
  */
 export interface CallerGatewayFormat {
   /**

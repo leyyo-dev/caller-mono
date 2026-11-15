@@ -1,6 +1,9 @@
 import { Config, DeveloperError, Field } from '@leyyo/core';
 
-/** A header name: the `token` of RFC 9110. */
+/**
+ * A header name: the `token` of RFC 9110.
+ * @see RFC 9110
+ */
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 /**
@@ -8,6 +11,7 @@ const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
  * caller middleware then read their own headers again), `CALLER_GATEWAY_HEADER` names the header
  * the gateway writes and the app reads. A header name that is not a token fails the config load
  * (`ConfigLoadError`) and `callerGateway.settings.configure(...)` (`DeveloperError`).
+ * @see RFC 9110
  */
 @Config('leyyo.caller.CallerGatewayConfig', {
   prefix: 'CALLER_GATEWAY',

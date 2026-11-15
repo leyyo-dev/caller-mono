@@ -6,6 +6,7 @@ import { CallerLanguageConfig } from './config/language.config.ts';
  * Reads the language of the caller. Which tags a call may carry and how one is picked is the
  * language policy of leyyo/core (`languagePolicy`: ISO 639-1 languages by default, locales with
  * `@leyyo/i18n-locale`); this tool only knows where the caller sends it.
+ * @see ISO 639-1
  */
 export interface LanguageReader {
   /** Settings in code, over `CALLER_LANGUAGE_*`: `settings.configure({ header: 'Language' })`. */

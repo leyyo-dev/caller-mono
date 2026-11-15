@@ -12,6 +12,7 @@ const LISTS = ['trustedProxies', 'known', 'vpn'] as const;
  * separated by `;` (`10.0.0.0/8;loopback`); `loopback`, `linklocal` and `uniquelocal` stand for
  * their ranges. A malformed list or an unknown forwarded header fails the config load
  * (`ConfigLoadError`) and `ipResolver.settings.configure(...)` (`DeveloperError`).
+ * @see RFC 7239
  */
 @Config('leyyo.caller.CallerIpConfig', {
   prefix: 'CALLER_IP',
@@ -59,6 +60,7 @@ export class CallerIpConfig {
    * `Forwarded` (RFC 7239), or both when every proxy writes both. A header not listed is never
    * read, so a client cannot slip in the one the proxies leave alone. When both are read and both
    * are sent, they must name the same address, or the connection's address is taken.
+   * @see RFC 7239
    */
   @Field('List<text>') forwardedHeaders: string[] = ['X-Forwarded-For'];
   /**

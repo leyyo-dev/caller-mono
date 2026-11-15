@@ -45,5 +45,6 @@ def.setCallback((ctx) => {
  * call without an HTTP request (gRPC, a WebSocket message) pass without the headers. Both headers
  * are read from the request only, never from the query. `@CallerOriginCheck()` on a route or a controller, or
  * `pipeline.use(registry.get(CallerOriginCheck))` for every call; it needs no `@CallerOrigin()`.
+ * @see RFC 6454
  */
 export const CallerOriginCheck = def.factory(() => def.decorate());
