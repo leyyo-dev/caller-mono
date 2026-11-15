@@ -44,24 +44,40 @@ session.destroy(); // sign-out: the store forgets it, the cookie is deleted
 
 - Stores: `sessionStores.memory()` (the default; tests and one instance) and
   `sessionStores.document(collection)`, a collection of `@leyyo/document` (or anything with its
-  `get`, `upsert`, `replace`, `remove`). Sessions are data that must survive, so they are kept in the
-  database, never in a cache only.
+  `get`, `upsert`, `replace`, `remove` and `find`). Sessions are data that must survive, so they
+  are kept in the database, never in a cache only.
+- The memory store is bounded: at most `CALLER_SESSION_MAX_RECORDS` (100,000) sessions; when it is
+  full the session written longest ago (the one that ends first) is evicted, counted in
+  `store.evicted` and logged (`session store full, sessions evicted`, at most once a minute).
+  Outside a local run (`IS_LOCAL` not `true`) it is warned about once: other instances do not see
+  its sessions and a restart loses them.
+- Ended sessions are deleted by a sweep every `CALLER_SESSION_SWEEP_INTERVAL_MS` (one minute; an
+  `unref`'d timer started by the first call, stopped by `sessions.close()`): the memory store
+  deletes all of them, the document store at most `CALLER_SESSION_SWEEP_BATCH` (1,000) per sweep,
+  found with `find` (`expiresAt` less than now) and removed one by one. `@leyyo/document` has no
+  expiry of its own, so the sweep is what keeps the collection from growing; give the collection an
+  index on `expiresAt` (`collection.ensureIndex({ name: 'ix_sessions_expires_at', fields:
+['expiresAt'] })`). A collection without `find` is warned about when the store is made; its ended
+  sessions are deleted only when met. A custom `SessionStore` takes part with `sweep(now, limit)`.
 - A call that keeps nothing in a new session gets no cookie; a failed call writes nothing.
 - With `CALLER_COOKIE_SECRETS` the id is signed and an unsigned id is not taken; without them the
   random id (24 bytes) is trusted as it is. With `CALLER_COOKIE=off` the secrets are not read, so
   sessions refuse every call (`leyyo.caller.session.cookie-off`) instead of taking unsigned ids.
 - A session a call loaded is only updated while the store still has it (`SessionStore.update`):
   a session another call ended meanwhile (a logout) is never made again.
-- An ended session is deleted from the store when a call meets it.
+- An ended session is also deleted from the store when a call meets it.
 - The session id is `caller.sessionId` once the session is loaded or made (the new one after
   `regenerate()`, none after `destroy()`). Checks run before interceptors, so
   `@CallerSessionId()` (`pipeline.use(registry.get(CallerSessionId))`) writes the id of the
   session cookie before them; `@CallerCsrf()` then binds its token to the session. A session id
   of a token (`@leyyo/security-jwt`, its `sid`) always wins: neither middleware replaces it.
 
-| Key                          | Default    | What                                    |
-| ---------------------------- | ---------- | --------------------------------------- |
-| `CALLER_SESSION`             | on         | `off`: no session is read or written    |
-| `CALLER_SESSION_COOKIE_NAME` | `sid`      | the cookie of the session id            |
-| `CALLER_SESSION_TTL_MS`      | `86400000` | how long a session lives without a call |
-| `CALLER_SESSION_IS_ROLLING`  | `true`     | every call moves the end forward        |
+| Key                                | Default    | What                                                 |
+| ---------------------------------- | ---------- | ---------------------------------------------------- |
+| `CALLER_SESSION`                   | on         | `off`: no session is read or written                 |
+| `CALLER_SESSION_COOKIE_NAME`       | `sid`      | the cookie of the session id                         |
+| `CALLER_SESSION_TTL_MS`            | `86400000` | how long a session lives without a call              |
+| `CALLER_SESSION_IS_ROLLING`        | `true`     | every call moves the end forward                     |
+| `CALLER_SESSION_SWEEP_INTERVAL_MS` | `60000`    | how often ended sessions are deleted; `0`: never     |
+| `CALLER_SESSION_SWEEP_BATCH`       | `1000`     | the most ended sessions one sweep deletes (database) |
+| `CALLER_SESSION_MAX_RECORDS`       | `100000`   | the most sessions the default memory store keeps     |

@@ -4,5 +4,10 @@
     "user": "User",
     "client": "Client",
     "session": "Session"
+  },
+  "leyyo.caller.RateLimitAnonymous": {
+    "by-ip": "By IP address",
+    "skip": "Not counted",
+    "shared": "One shared counter"
   }
 }

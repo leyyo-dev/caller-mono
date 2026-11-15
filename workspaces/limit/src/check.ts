@@ -22,7 +22,8 @@ def.setCallback(async (ctx, options) => {
  * HTTP, GraphQL, WebSocket and gRPC calls: `@RateLimit({ points: 5, windowMs: 60_000, by: 'user' })` on
  * a route or a controller, or `pipeline.use(registry.get(RateLimit))` for every call with the
  * limits of `CALLER_LIMIT_*` (bucket `app`). On a route it counts in the route's own bucket, also
- * without options. Put `@CallerIp()` before it to count by IP: calls without an address are
- * counted together as `anonymous`.
+ * without options. Put `@CallerIp()` before it to count by IP: a call whose caller is not known
+ * is counted by its IP, and let through uncounted (warned once a minute) without one
+ * (`CALLER_LIMIT_ANONYMOUS`).
  */
 export const RateLimit = def.factory((options?: RateLimitOptions) => def.decorate(options ?? {}));

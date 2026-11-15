@@ -2,7 +2,7 @@ import { CALL_REQUEST, defineCheck } from '@leyyo/core';
 import { CALLER_CONTEXTS, callerHeaders } from '@leyyo/caller';
 import { HTTP_RESPONSE } from '@leyyo/server';
 import { appParser } from './app-parser.ts';
-import { OutdatedAppError } from './errors.ts';
+import { OutdatedAppError } from './errors/outdated-app.error.ts';
 
 const def = defineCheck({
   fqn: 'leyyo.caller.CallerAppCheck',

@@ -1,5 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { asl, DeveloperError, testResets, token, type HandlerContext } from '@leyyo/core';
+import {
+  asl,
+  CommonConfig,
+  config,
+  DeveloperError,
+  logger,
+  testResets,
+  token,
+  type HandlerContext,
+} from '@leyyo/core';
 import { caller, CallerSettings } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerSessionConfig } from './config/session.config.ts';
@@ -24,6 +33,8 @@ export interface Session {
   /** Ends the session: forgotten by the store and the cookie deleted at the end of the call. */
   destroy(): void;
 }
+
+const log = logger.named('leyyo.caller.Sessions');
 
 /** The session of a call, kept in its handler context by the middleware. */
 export const HTTP_SESSION = token<Session>('leyyo.caller.HttpSession');
@@ -105,8 +116,16 @@ function newId(): string {
 export interface Sessions {
   /** Settings in code, over `CALLER_SESSION_*`. */
   readonly settings: CallerSettings<CallerSessionConfig>;
-  /** The store sessions are kept in; the memory of the process until it is called. */
+  /**
+   * The store sessions are kept in; the memory of the process until it is called (at most
+   * `maxRecords` sessions, warned about once outside a local run).
+   */
   useStore(store: SessionStore): void;
+  /**
+   * Stops the sweep of ended sessions, e.g. at shutdown; it does not start again. Its timer is
+   * `unref`'d, so it never keeps the process alive without this call either.
+   */
+  close(): void;
   /**
    * The session of the call of `ctx`.
    * @throws {DeveloperError} `leyyo.caller.session.off` when the middleware is not on the route.
@@ -135,16 +154,26 @@ export interface Sessions {
    * @internal
    */
   save(ctx: HandlerContext, state: SessionState): Promise<void>;
-  /** Back to the memory store. Only for tests. */
+  /** Back to the memory store, the sweep stopped. Only for tests. */
   $testReset(): void;
 }
 
 class SessionsImpl implements Sessions {
   readonly settings = new CallerSettings(CallerSessionConfig);
-  private _store: SessionStore = sessionStores.memory();
+  /** Made on first use, with `maxRecords` of the settings then. */
+  private _store: SessionStore | undefined;
+  private _sweepTimer: ReturnType<typeof setInterval> | undefined;
+  private _isSweeping = false;
+  private _isClosed = false;
+  private _hasWarnedLocal = false;
 
   useStore(store: SessionStore): void {
     this._store = store;
+  }
+
+  close(): void {
+    this._isClosed = true;
+    this._stopSweep();
   }
 
   of(ctx: HandlerContext): Session {
@@ -178,12 +207,13 @@ class SessionsImpl implements Sessions {
     if (settings === undefined) {
       return undefined;
     }
+    const store = this._storeOf(settings);
     const id = this._cookieId(ctx, settings.cookieName);
-    const record = id === undefined ? undefined : await this._store.get(id);
+    const record = id === undefined ? undefined : await store.get(id);
     const isAlive = record !== undefined && record.expiresAt > Date.now();
     if (id !== undefined && record !== undefined && !isAlive) {
-      // An ended session is deleted when it is met, so a store without expiry does not keep it.
-      await this._store.destroy(id);
+      // An ended session is deleted when it is met too, not only by the sweep.
+      await store.destroy(id);
     }
     const onId = (next: string | undefined): void => {
       this._publish(ctx, next);
@@ -202,10 +232,11 @@ class SessionsImpl implements Sessions {
     if (settings === undefined) {
       return;
     }
+    const store = this._storeOf(settings);
     const { session, loadedId } = state;
     if (session.isDestroyed) {
       if (loadedId !== undefined) {
-        await this._store.destroy(loadedId);
+        await store.destroy(loadedId);
       }
       cookieJar.clear(ctx, settings.cookieName);
       return;
@@ -222,14 +253,14 @@ class SessionsImpl implements Sessions {
     if (loadedId !== undefined && loadedId === session.id) {
       // The session the call loaded is only updated, never made again: a call that ends it (a
       // logout) at the same time wins, and a slower call cannot bring it back.
-      if (!(await this._store.update(session.id, record))) {
+      if (!(await store.update(session.id, record))) {
         return;
       }
     } else {
       if (loadedId !== undefined) {
-        await this._store.destroy(loadedId);
+        await store.destroy(loadedId);
       }
-      await this._store.set(session.id, record);
+      await store.set(session.id, record);
     }
     const maxAge = Math.floor(settings.ttlMs / 1000);
     if (this._cookieSecrets().length > 0) {
@@ -240,7 +271,67 @@ class SessionsImpl implements Sessions {
   }
 
   $testReset(): void {
-    this._store = sessionStores.memory();
+    this._stopSweep();
+    this._store = undefined;
+    this._isSweeping = false;
+    this._isClosed = false;
+    this._hasWarnedLocal = false;
+  }
+
+  /**
+   * The store, made on first use; starts the sweep of ended sessions and warns once when the
+   * sessions live in the memory of one process outside a local run.
+   */
+  private _storeOf(settings: Readonly<CallerSessionConfig>): SessionStore {
+    this._store ??= sessionStores.memory({ maxRecords: settings.maxRecords });
+    const store = this._store;
+    if (store.isProcessLocal === true && !this._hasWarnedLocal) {
+      this._hasWarnedLocal = true;
+      const isLocal = config.isLoaded && config.get(CommonConfig).isLocal;
+      if (!isLocal) {
+        log.warn('sessions are kept in the memory of the process', {
+          hint: 'Other instances of the service do not see them and a restart loses them.',
+          fix: 'Keep them in the database: sessions.useStore(sessionStores.document(documents.get().collection("sessions"))).',
+        });
+      }
+    }
+    if (this._sweepTimer === undefined && !this._isClosed && settings.sweepIntervalMs > 0) {
+      const timer = setInterval(() => {
+        void this._sweep();
+      }, settings.sweepIntervalMs);
+      timer.unref();
+      this._sweepTimer = timer;
+    }
+    return store;
+  }
+
+  /** Deletes the ended sessions of the store in use; one sweep at a time. */
+  private async _sweep(): Promise<void> {
+    const store = this._store;
+    if (store?.sweep === undefined || this._isSweeping) {
+      return;
+    }
+    const batch = this.settings.current?.sweepBatch ?? 1_000;
+    this._isSweeping = true;
+    try {
+      const deleted = await store.sweep(Date.now(), batch);
+      if (deleted >= batch) {
+        log.debug('session sweep reached its batch; the rest waits for the next sweep', {
+          deleted,
+        });
+      }
+    } catch (e) {
+      log.warn('session sweep failed', e);
+    } finally {
+      this._isSweeping = false;
+    }
+  }
+
+  private _stopSweep(): void {
+    if (this._sweepTimer !== undefined) {
+      clearInterval(this._sweepTimer);
+      this._sweepTimer = undefined;
+    }
   }
 
   /** The id of the request's session cookie; with secrets only a signed one counts. */

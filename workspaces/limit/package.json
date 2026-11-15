@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-limit",
-  "version": "4.1.26",
+  "version": "4.1.27",
   "description": "Caller middleware of the Leyyo platform: rate limiting and slowing down by IP, user, client or session, in memory or in Redis",
   "keywords": [
     "leyyo",

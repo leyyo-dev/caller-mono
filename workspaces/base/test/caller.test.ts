@@ -162,4 +162,17 @@ describe('[1.5] LruCache', () => {
     cache.clear();
     expect(cache.size).toBe(0);
   });
+
+  it('[1.5.2] counts the entries it evicts; a cache of no size keeps one', () => {
+    const cache = new LruCache<string, number>(2);
+    for (const key of ['a', 'b', 'c', 'd', 'a']) {
+      cache.get(key, () => 1);
+    }
+    expect(cache.size).toBe(2);
+    expect(cache.evicted).toBe(3);
+    const tiny = new LruCache<string, number>(0);
+    tiny.get('a', () => 1);
+    tiny.get('b', () => 1);
+    expect(tiny.size).toBe(1);
+  });
 });

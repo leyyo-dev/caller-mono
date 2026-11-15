@@ -1,7 +1,8 @@
 import { CALL_REQUEST, defineCheck } from '@leyyo/core';
 import { CALLER_CONTEXTS, callerHeaders } from '@leyyo/caller';
 import { HTTP_REQUEST } from '@leyyo/server';
-import { ForbiddenOriginError, MissingOriginError } from './errors.ts';
+import { ForbiddenOriginError } from './errors/forbidden-origin.error.ts';
+import { MissingOriginError } from './errors/missing-origin.error.ts';
 import { originClassifier } from './origin-classifier.ts';
 
 const def = defineCheck({

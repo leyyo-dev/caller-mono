@@ -12,4 +12,16 @@ export class CallerSessionConfig {
   @Field('integer') ttlMs = 86_400_000;
   /** Every call moves the end of the session forward (`ttlMs` from the call). */
   @Field('boolean') isRolling = true;
+  /**
+   * How often ended sessions are deleted from the store, in milliseconds; one minute by default,
+   * `0` turns the sweep off. Read when the sweep starts (the first call with a session).
+   */
+  @Field('integer') sweepIntervalMs = 60_000;
+  /** The most ended sessions one sweep deletes from a database store (one query, then removes). */
+  @Field('integer') sweepBatch = 1_000;
+  /**
+   * The most sessions the default memory store keeps; when full, the one written longest ago is
+   * evicted (counted and logged). The document store is not bounded by it.
+   */
+  @Field('integer') maxRecords = 100_000;
 }

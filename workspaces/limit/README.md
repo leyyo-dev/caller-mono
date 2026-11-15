@@ -40,9 +40,16 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
 - `@RateLimit(...)` on a route counts in the route's own bucket (its class and method), with or
   without options; `bucket` lets routes share one. The limiter of every call
   (`pipeline.use(...)`) counts in `app`. A bucket keeps one counter per window (`windowMs`).
-- Callers that cannot be told apart (no IP, no user: a login route with `by: 'user'`) are counted
-  together as one caller, `anonymous`; they are never let through uncounted.
-- An unknown `CALLER_LIMIT_BY` fails the config load (and `rateLimiter.settings.configure(...)`).
+- A call whose caller cannot be told apart (its `by` field is not set: no user on a login route
+  with `by: 'user'`) follows `CALLER_LIMIT_ANONYMOUS` (or `anonymous` of the route): `by-ip`
+  (default) counts it by its IP address, and lets it through uncounted when the IP is unknown too;
+  `skip` always lets it through uncounted; `shared` counts all such calls in one counter, the old
+  behavior, where one client can use up the limit of every unknown caller (on a platform that
+  gives no IP, of everyone). Calls let through are counted in `rateLimiter.skipped` and warned
+  about at most once a minute (`rate limit skipped for callers that cannot be told apart`).
+- The counters in memory expire with their window (`windowMs`), so they never outgrow the callers
+  of one window.
+- An unknown `CALLER_LIMIT_BY` or `CALLER_LIMIT_ANONYMOUS` fails the config load (and `rateLimiter.settings.configure(...)`).
 - When Redis fails, the counters of the instance take over until it is back.
 
 | Key                         | Default | What                                                   |
@@ -51,6 +58,7 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
 | `CALLER_LIMIT_POINTS`       | `100`   | calls a caller may make in a window                    |
 | `CALLER_LIMIT_WINDOW_MS`    | `60000` | the window                                             |
 | `CALLER_LIMIT_BY`           | `ip`    | `ip`, `user`, `client` or `session` (`RateLimitField`) |
+| `CALLER_LIMIT_ANONYMOUS`    | `by-ip` | `by-ip`, `skip` or `shared` (`RateLimitAnonymous`)     |
 | `CALLER_LIMIT_DELAY_AFTER`  | none    | calls after this many in a window are slowed down      |
 | `CALLER_LIMIT_DELAY_MS`     | `100`   | each slowed call waits this much more                  |
 | `CALLER_LIMIT_MAX_DELAY_MS` | `5000`  | the longest wait                                       |

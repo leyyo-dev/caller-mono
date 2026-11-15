@@ -1,4 +1,4 @@
-import { testResets, TooManyRequestsError, type HandlerContext } from '@leyyo/core';
+import { logger, testResets, TooManyRequestsError, type HandlerContext } from '@leyyo/core';
 import { caller, CallerSettings } from '@leyyo/caller';
 import { HTTP_RESPONSE } from '@leyyo/server';
 import {
@@ -8,10 +8,16 @@ import {
   type RateLimiterAbstract,
 } from 'rate-limiter-flexible';
 import { CallerLimitConfig } from './config/limit.config.ts';
+import type { RateLimitAnonymous } from './rate-limit-anonymous.ts';
 import type { RateLimitField } from './rate-limit-field.ts';
 
-/** The caller of the calls that cannot be told apart: they share one counter. */
+const log = logger.named('leyyo.caller.RateLimiter');
+
+/** The caller of the calls that cannot be told apart, with `anonymous: 'shared'`. */
 const ANONYMOUS = 'anonymous';
+
+/** The calls let through uncounted are warned about at most this often. */
+const SKIP_WARN_INTERVAL_MS = 60_000;
 
 /** Who counts as one caller: a field of `caller`, or a function of the call. */
 export type RateLimitBy = RateLimitField | ((ctx: HandlerContext) => string | undefined);
@@ -24,9 +30,11 @@ export interface RateLimitOptions {
   readonly windowMs?: number;
   /**
    * Who counts as one caller; the settings' `by` when missing. A call whose caller is not known
-   * (`undefined`) is counted as `anonymous`, together with every other such call.
+   * (`undefined`) follows `anonymous`.
    */
   readonly by?: RateLimitBy;
+  /** A call whose caller is not known; the settings' `anonymous` (`by-ip`) when missing. */
+  readonly anonymous?: RateLimitAnonymous;
   /**
    * The counter the route counts in: routes with the same bucket share their calls. The route's
    * own (its class and method) for `@RateLimit(...)`, with or without options; the limiter of
@@ -62,6 +70,8 @@ export interface RateLimiter {
    * @throws {TooManyRequestsError} over the limit, with `Retry-After`; `{ retryAfterSeconds }`.
    */
   consume(ctx: HandlerContext, options?: RateLimitOptions): Promise<void>;
+  /** The calls let through uncounted because their caller could not be told apart. */
+  readonly skipped: number;
   /** Forgets the counters and the Redis client. Only for tests. */
   $testReset(): void;
 }
@@ -70,6 +80,13 @@ class RateLimiterImpl implements RateLimiter {
   readonly settings = new CallerSettings(CallerLimitConfig);
   private readonly _limiters = new Map<string, RateLimiterAbstract>();
   private _redis: RateLimitRedis | undefined;
+  private _skipped = 0;
+  private _skippedSinceWarn = 0;
+  private _warnedAt: number | undefined;
+
+  get skipped(): number {
+    return this._skipped;
+  }
 
   useRedis(redis: RateLimitRedis): void {
     this._redis = redis;
@@ -84,11 +101,15 @@ class RateLimiterImpl implements RateLimiter {
     }
     const points = options.points ?? settings.points;
     const windowMs = options.windowMs ?? settings.windowMs;
-    // A caller that cannot be told apart (no user, no IP yet) is counted with the others like it,
-    // never let through uncounted.
-    const who = this._callerOf(ctx, options.by ?? settings.by) ?? ANONYMOUS;
     const bucket =
       options.bucket ?? (given === undefined ? 'app' : `${ctx.host.name}.${ctx.member}`);
+    const by = options.by ?? settings.by;
+    const who =
+      this._callerOf(ctx, by) ??
+      this._anonymousOf(by, options.anonymous ?? settings.anonymous, bucket);
+    if (who === undefined) {
+      return;
+    }
     const limiter = this._limiterOf(bucket, points, windowMs);
     const control = ctx.find(HTTP_RESPONSE);
     let state: RateLimiterRes;
@@ -119,6 +140,51 @@ class RateLimiterImpl implements RateLimiter {
   $testReset(): void {
     this._limiters.clear();
     this._redis = undefined;
+    this._skipped = 0;
+    this._skippedSinceWarn = 0;
+    this._warnedAt = undefined;
+  }
+
+  /**
+   * The key of a call whose caller is not known, or `undefined` to let it through uncounted. One
+   * counter for all of them would let one client use up the limit of every unknown caller (on a
+   * platform without an IP, of everyone), so it is shared only when the settings ask for it.
+   */
+  private _anonymousOf(
+    by: RateLimitBy,
+    anonymous: RateLimitAnonymous,
+    bucket: string,
+  ): string | undefined {
+    if (anonymous === 'shared') {
+      return ANONYMOUS;
+    }
+    if (anonymous === 'by-ip' && by !== 'ip') {
+      const ip = caller.ip;
+      if (ip !== undefined) {
+        // Prefixed, so an IP never meets a user, client or session id of the same text.
+        return `ip:${ip}`;
+      }
+    }
+    this._skip(bucket, by);
+    return undefined;
+  }
+
+  /** Counts a call let through uncounted; warns at most once a minute, with the count since. */
+  private _skip(bucket: string, by: RateLimitBy): void {
+    this._skipped++;
+    this._skippedSinceWarn++;
+    const now = Date.now();
+    if (this._warnedAt !== undefined && now - this._warnedAt < SKIP_WARN_INTERVAL_MS) {
+      return;
+    }
+    log.warn('rate limit skipped for callers that cannot be told apart', {
+      bucket,
+      by: typeof by === 'function' ? 'function' : by,
+      skipped: this._skippedSinceWarn,
+      hint: 'Put @CallerIp() before @RateLimit, count by another field, or set CALLER_LIMIT_ANONYMOUS=shared.',
+    });
+    this._warnedAt = now;
+    this._skippedSinceWarn = 0;
   }
 
   private _callerOf(ctx: HandlerContext, by: RateLimitBy): string | undefined {

@@ -91,13 +91,17 @@ Decided 2026-11-13 (leyyo/server-mono todo [18]).
 Decided 2026-11-14 (security review).
 
 - Rate limiting: a call whose caller is not known (`by` gives `undefined`: no user on a login
-  route, no `@CallerIp()` before) is counted as `anonymous`, together with every other such call,
-  never let through. `@RateLimit(...)` on a route counts in the route's own bucket, also without
+  route, no `@CallerIp()` before) follows `CALLER_LIMIT_ANONYMOUS` (2026-11-15, replacing the
+  shared `anonymous` counter of 2026-11-14): `by-ip` (default) counts it by its IP, and lets it
+  through uncounted when the IP is unknown too, counted in `rateLimiter.skipped` and warned once a
+  minute; `skip` lets it through; `shared` keeps the one counter. One counter for all unknown
+  callers let one client rate-limit everyone where the platform gives no IP (a cross-tenant DoS
+  lever), so it is opt-in. `@RateLimit(...)` on a route counts in the route's own bucket, also without
   `points`; only the limiter of every call (`pipeline.use(...)`, no options) counts in `app`. The
   key prefix holds the window (`caller-limit:<bucket>:<windowMs>`), so windows never share a
   counter in Redis.
 - Settings are checked where they are given, not per call: the `validate` of `CallerIpConfig`
-  (address lists, forwarded headers) and `CallerLimitConfig` (`by`) fails the config load, and
+  (address lists, forwarded headers) and `CallerLimitConfig` (`by`, `anonymous`) fails the config load, and
   `CallerSettings.configure(...)` runs the same `validate` for settings in code. An enricher would
   only log the error and the call would go on without its field.
 - Cookies set through `cookieJar` get the section's defaults (`Secure`, `HttpOnly`,
@@ -106,8 +110,13 @@ Decided 2026-11-14 (security review).
   would drop the signing silently.
 - A session a call loaded is written back with `SessionStore.update`, which writes only while the
   store still has it (`replace` of the document collection), so a logout running at the same time
-  wins. An ended session is deleted when a call meets it; the document collection has no expiry of
-  its own, so a session nobody calls again stays until a cleanup outside this package.
+  wins. An ended session is deleted when a call meets it, and by a sweep every
+  `CALLER_SESSION_SWEEP_INTERVAL_MS` (2026-11-15): the document collection has no expiry of its
+  own (`@leyyo/document` has no TTL), so the sweep finds at most `CALLER_SESSION_SWEEP_BATCH`
+  ended sessions with `find` and removes them; every instance sweeps, a session another one
+  removed first is ignored. The memory store keeps at most `CALLER_SESSION_MAX_RECORDS` sessions,
+  evicting the one written longest ago (counted, logged once a minute), and warns once outside a
+  local run.
 - The CSRF token is bound to `caller.sessionId` when the call has one: `<random>.<HMAC-SHA256 of
 the session id and the random part>` with the first cookie secret, every secret verifying. A
   token pair of another session (planted from a sibling subdomain) is refused. The cookie is

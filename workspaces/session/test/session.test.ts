@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HandlerContext } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { config, DeveloperError, NotFoundError, registry } from '@leyyo/core';
+import { config, DeveloperError, logger, NotFoundError, registry } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import {
@@ -31,6 +31,8 @@ async function call(
 }
 
 afterEach(() => {
+  vi.useRealTimers();
+  logger.$testReset();
   config.$testReset();
   sessions.settings.$testReset();
   cookieJar.settings.$testReset();
@@ -235,5 +237,137 @@ describe('[1.1] sessions', () => {
     expect(loaded).toBe(id);
     expect(regenerated).not.toBe(id);
     expect(await run('jwt-sid')).toEqual(['jwt-sid', 'jwt-sid', 'jwt-sid']);
+  });
+
+  it('[1.1.11] the memory store deletes ended sessions every sweep, without waiting for their id', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const store = sessionStores.memory();
+    sessions.useStore(store);
+    sessions.settings.configure({ ttlMs: 10_000, sweepIntervalMs: 60_000 });
+    for (let index = 0; index < 3; index++) {
+      await call(undefined, (ctx) => {
+        sessions.of(ctx).set('n', index);
+      });
+    }
+    expect(store.size).toBe(3);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(store.size).toBe(3);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(store.size).toBe(0);
+    sessions.close();
+    await call(undefined, (ctx) => {
+      sessions.of(ctx).set('n', 9);
+    });
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(store.size).toBe(1);
+  });
+
+  it('[1.1.12] a full memory store evicts the session that ends first, counted and logged', async () => {
+    const lines = logger.$testCapture();
+    const store = sessionStores.memory({ maxRecords: 3 });
+    sessions.useStore(store);
+    const ids: string[] = [];
+    for (let index = 0; index < 5; index++) {
+      const { set } = await call(undefined, (ctx) => {
+        sessions.of(ctx).set('n', index);
+      });
+      ids.push(set[0]?.value ?? '');
+    }
+    expect(store.size).toBe(3);
+    expect(store.evicted).toBe(2);
+    await call(`sid=${ids[0] ?? ''}`, (ctx) => {
+      expect(sessions.of(ctx).isNew).toBe(true);
+    });
+    await call(`sid=${ids[4] ?? ''}`, (ctx) => {
+      expect(sessions.of(ctx).get('n')).toBe(4);
+    });
+    const full = lines.filter((l) => l.message === 'session store full, sessions evicted');
+    expect(full).toHaveLength(1);
+    expect(full[0]?.fields).toMatchObject({ maxRecords: 3 });
+  });
+
+  it('[1.1.13] the memory store warns once outside a local run; never on a developer machine', async () => {
+    const lines = logger.$testCapture();
+    const warned = (): number =>
+      lines.filter((l) => l.message === 'sessions are kept in the memory of the process').length;
+    config.load({ sources: [testTool.source({ IS_LOCAL: 'false' })] });
+    for (let index = 0; index < 2; index++) {
+      await call(undefined, (ctx) => {
+        sessions.of(ctx).set('n', index);
+      });
+    }
+    expect(warned()).toBe(1);
+    sessions.$testReset();
+    config.$testReset();
+    config.load({ sources: [testTool.source({ IS_LOCAL: 'true' })] });
+    await call(undefined, (ctx) => {
+      sessions.of(ctx).set('n', 1);
+    });
+    expect(warned()).toBe(1);
+  });
+
+  it('[1.1.14] the document store deletes ended sessions in batches; without find it warns once', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const lines = logger.$testCapture();
+    const rows = new Map<string, { expiresAt: number }>();
+    const queries: unknown[] = [];
+    const collection: SessionCollection = {
+      get: (key) => Promise.resolve(rows.has(key) ? { value: rows.get(key) } : undefined),
+      upsert: (key, value) => {
+        rows.set(key, value as { expiresAt: number });
+        return Promise.resolve(key);
+      },
+      replace: (key, value) => {
+        rows.set(key, value as { expiresAt: number });
+        return Promise.resolve(key);
+      },
+      remove: (key) => {
+        if (!rows.delete(key)) {
+          return Promise.reject(new NotFoundError());
+        }
+        return Promise.resolve();
+      },
+      find: (query) => {
+        queries.push(query);
+        const now = query.where[0]?.values[0] ?? 0;
+        return Promise.resolve(
+          [...rows]
+            .filter(([, value]) => value.expiresAt < now)
+            .slice(0, query.limit)
+            .map(([key]) => ({ key })),
+        );
+      },
+    };
+    sessions.useStore(sessionStores.document(collection));
+    sessions.settings.configure({ ttlMs: 10_000, sweepIntervalMs: 60_000, sweepBatch: 2 });
+    for (let index = 0; index < 3; index++) {
+      await call(undefined, (ctx) => {
+        sessions.of(ctx).set('n', index);
+      });
+    }
+    expect(rows.size).toBe(3);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(rows.size).toBe(1);
+    expect(queries[0]).toMatchObject({
+      where: [{ path: 'expiresAt', op: 'lt' }],
+      limit: 2,
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(rows.size).toBe(0);
+    sessions.$testReset();
+    const withoutFind: SessionCollection = {
+      get: (key) => collection.get(key),
+      upsert: (key, value) => collection.upsert(key, value),
+      replace: (key, value) => collection.replace(key, value),
+      remove: (key) => collection.remove(key),
+    };
+    sessions.useStore(sessionStores.document(withoutFind));
+    for (let index = 0; index < 2; index++) {
+      await call(undefined, (ctx) => {
+        sessions.of(ctx).set('n', index);
+      });
+    }
+    const cannot = lines.filter((l) => l.message === 'session store cannot delete ended sessions');
+    expect(cannot).toHaveLength(1);
   });
 });

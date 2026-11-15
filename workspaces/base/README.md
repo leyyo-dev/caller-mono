@@ -58,4 +58,4 @@ in HTTP, GraphQL, WebSocket and gRPC calls (`CALLER_CONTEXTS`), on the caller's 
 a gRPC call its metadata), and never ends one (an error is logged as a
 warning). `callerHeaders.read(ctx,
 name)` reads a header or its query stand-in, `CallerSettings` holds a config section with the
-settings given in code, `LruCache` keeps costly results.
+settings given in code, `LruCache` keeps costly results (at most `maxSize`, 1,000 by default; the entries it forgets are counted in `evicted`).

@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   config,
   ConfigLoadError,
   DeveloperError,
+  logger,
   registry,
   TooManyRequestsError,
 } from '@leyyo/core';
@@ -34,6 +35,8 @@ async function call(
 }
 
 afterEach(() => {
+  vi.useRealTimers();
+  logger.$testReset();
   config.$testReset();
   rateLimiter.settings.$testReset();
   rateLimiter.$testReset();
@@ -54,8 +57,8 @@ describe('[1.1] limits', () => {
     expect(over.headers['RateLimit-Remaining']).toBe('0');
   });
 
-  it('[1.1.2] callers are counted apart; callers that cannot be told apart share one counter', async () => {
-    const options = { points: 1, windowMs: 60_000 };
+  it('[1.1.2] callers are counted apart; with anonymous shared, unknown callers share one counter', async () => {
+    const options = { points: 1, windowMs: 60_000, anonymous: 'shared' as const };
     expect((await call(options, { ip: '10.0.0.1' })).error).toBeUndefined();
     expect((await call(options, { ip: '10.0.0.2' })).error).toBeUndefined();
     expect((await call(options, {})).error).toBeUndefined();
@@ -89,8 +92,13 @@ describe('[1.1] limits', () => {
     expect(over.headers).toEqual({});
   });
 
-  it('[1.1.6] by user, the anonymous calls of a login route are counted together', async () => {
-    const options = { points: 2, windowMs: 60_000, by: 'user' as const };
+  it('[1.1.6] by user with anonymous shared, the anonymous calls of a login route are counted together', async () => {
+    const options = {
+      points: 2,
+      windowMs: 60_000,
+      by: 'user' as const,
+      anonymous: 'shared' as const,
+    };
     expect((await call(options, { ip: '10.0.0.1' })).error).toBeUndefined();
     expect((await call(options, { ip: '10.0.0.2' })).error).toBeUndefined();
     expect((await call(options, { ip: '10.0.0.3' })).error).toBeInstanceOf(TooManyRequestsError);
@@ -137,5 +145,54 @@ describe('[1.1] limits', () => {
     expect(() => {
       rateLimiter.settings.configure({ by: 'usr' as never });
     }).toThrow(expect.objectContaining({ code: 'leyyo.caller.limit.unknown-by' }));
+  });
+
+  it('[1.1.10] by default an unknown caller is counted by its IP, never in a counter shared by all', async () => {
+    const options = { points: 1, windowMs: 60_000, by: 'user' as const };
+    expect((await call(options, { ip: '10.0.0.1' })).error).toBeUndefined();
+    expect((await call(options, { ip: '10.0.0.2' })).error).toBeUndefined();
+    expect((await call(options, { ip: '10.0.0.1' })).error).toBeInstanceOf(TooManyRequestsError);
+    expect((await call(options, { userId: 'u1' })).error).toBeUndefined();
+  });
+
+  it('[1.1.11] a caller without any key passes uncounted, warned at most once a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const lines = logger.$testCapture();
+    const options = { points: 1, windowMs: 60_000 };
+    for (let index = 0; index < 5; index++) {
+      expect((await call(options, {})).error).toBeUndefined();
+    }
+    // One caller with an IP is not limited by the unknown ones.
+    expect((await call(options, { ip: '10.0.0.7' })).error).toBeUndefined();
+    const warned = (): number =>
+      lines.filter((l) => l.message === 'rate limit skipped for callers that cannot be told apart')
+        .length;
+    expect(warned()).toBe(1);
+    vi.setSystemTime(Date.now() + 61_000);
+    await call(options, {});
+    expect(warned()).toBe(2);
+    expect(lines.at(-1)?.fields).toMatchObject({ skipped: 5 });
+    rateLimiter.settings.configure({ anonymous: 'skip' });
+    expect(
+      (await call({ points: 1, windowMs: 60_000, by: 'user' }, { ip: '10.0.0.8' })).error,
+    ).toBeUndefined();
+    expect(
+      (await call({ points: 1, windowMs: 60_000, by: 'user' }, { ip: '10.0.0.8' })).error,
+    ).toBeUndefined();
+  });
+
+  it('[1.1.12] CALLER_LIMIT_ANONYMOUS=shared counts unknown callers together; an unknown value fails', async () => {
+    config.load({
+      sources: [testTool.source({ CALLER_LIMIT_POINTS: '1', CALLER_LIMIT_ANONYMOUS: 'shared' })],
+    });
+    expect((await call(undefined, {})).error).toBeUndefined();
+    expect((await call(undefined, {})).error).toBeInstanceOf(TooManyRequestsError);
+    config.$testReset();
+    expect(() =>
+      config.load({ sources: [testTool.source({ CALLER_LIMIT_ANONYMOUS: 'all' })] }),
+    ).toThrow(ConfigLoadError);
+    expect(() => {
+      rateLimiter.settings.configure({ anonymous: 'all' as never });
+    }).toThrow(expect.objectContaining({ code: 'leyyo.caller.limit.unknown-anonymous' }));
   });
 });
