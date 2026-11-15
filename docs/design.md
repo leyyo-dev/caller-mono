@@ -198,6 +198,18 @@ Decided 2026-11-15.
   Refusals (an outdated app, a forbidden origin) happen at the gateway; `@CallerAppCheck` and
   `@CallerOriginCheck` keep reading their own headers. So `@CallerFromGateway` is only for apps
   whose calls all come through the gateway.
+- Trusted gateways (audit 3, 5.2, 2026-11-15): the header is believed only from the addresses of
+  `CALLER_GATEWAY_TRUSTED_PROXIES` (addresses and ranges separated by `;`, `loopback`,
+  `linklocal`, `uniquelocal`, as `CALLER_IP_TRUSTED_PROXIES`; a malformed list fails the load,
+  `leyyo.caller.gateway.invalid-address`), matched against the address of the connection
+  (`callerGateway.isTrusted(peer)`). Empty, the default, believes no peer. A call from another
+  peer is read as if the app had no gateway: its header is ignored (a warning at most once a
+  minute, with the count ignored since), `callerGatewaySwitch` stays off, so the header enrichers
+  read their own headers and `@leyyo/caller-ip` works out `isKnownIp`, `isVpn`, `country` from
+  the real address. Before, a client that reached a pod directly (a misrouted Service, another pod)
+  could set `isKnownIp`, `isVpn`, `originKind` and `isKnownApp` itself. A list of its own, not
+  `CALLER_IP_TRUSTED_PROXIES`: a load balancer may be trusted for the address without writing
+  the caller header, and the gateway package does not depend on `@leyyo/caller-ip`.
 - Onward (option B): the carried fields are `propagate: true` in `caller`, so `propagation` of
   `@leyyo/core` carries them in the W3C `baggage` header of HTTP calls, events and WebSocket with
   no transport code here. A service reads inbound baggage only with `isBaggageTrusted`

@@ -1,4 +1,5 @@
-import { logger } from '@leyyo/core';
+import { DeveloperError, logger } from '@leyyo/core';
+import proxyAddr from 'proxy-addr';
 import { caller, CallerSettings, OriginKindItems } from '@leyyo/caller';
 import { CallerGatewayConfig } from './config/gateway.config.ts';
 import { CARRIED_FIELDS, type CallerGatewayFields } from './carried-fields.ts';
@@ -28,8 +29,8 @@ export interface CallerGatewayFormat {
  * The caller fields between a gateway and the apps behind it: the gateway works them out once
  * from the caller's headers and sends them in one header (`Caller` by default); the app reads that
  * header instead of each header one by one (`@CallerFromGateway`). The same package on both sides
- * keeps the format the same. The header is information only: it carries no signature, and no
- * security decision may rest on it.
+ * keeps the format the same. The header carries no signature: it is believed only from the
+ * addresses of `CALLER_GATEWAY_TRUSTED_PROXIES` (`isTrusted`), never from any other peer.
  */
 export interface CallerGateway {
   /** Settings in code, over `CALLER_GATEWAY_*`: `settings.configure({ header: 'X-Caller' })`. */
@@ -47,6 +48,14 @@ export interface CallerGateway {
    */
   read(value: string | undefined): Partial<CallerGatewayFields>;
   /**
+   * Whether the header of a call from `peer` (the address of the connection) is believed: `peer`
+   * is in `CALLER_GATEWAY_TRUSTED_PROXIES`. `false` without settings, without a peer, for an empty
+   * list and for a malformed address.
+   * @throws {DeveloperError} `leyyo.caller.gateway.invalid-address` for a malformed list given in
+   * code without the config check.
+   */
+  isTrusted(peer: string | undefined): boolean;
+  /**
    * The header value for the caller of the running call (on the gateway): its carried fields
    * through the format; `undefined` when it has none of them.
    */
@@ -57,13 +66,18 @@ export interface CallerGateway {
    * client sent never reaches the app. Without fields the header is only removed.
    */
   write(headers: Record<string, string>): void;
-  /** Back to the default format. Only for tests. */
+  /** Back to the default format, and forgets the matcher of the trusted list. Only for tests. */
   $testReset(): void;
 }
 
 class CallerGatewayImpl implements CallerGateway {
   readonly settings = new CallerSettings(CallerGatewayConfig);
   private _format: CallerGatewayFormat = structuredFieldFormat;
+  /** The matcher of the last trusted list, by the list joined with `;`. */
+  private _trust: { readonly key: string; readonly matches: (address: string) => boolean } = {
+    key: '',
+    matches: () => false,
+  };
 
   get format(): CallerGatewayFormat {
     return this._format;
@@ -108,6 +122,29 @@ class CallerGatewayImpl implements CallerGateway {
     return fields;
   }
 
+  isTrusted(peer: string | undefined): boolean {
+    const list = this.settings.current?.trustedProxies;
+    if (peer === undefined || list === undefined || list.length === 0) {
+      return false;
+    }
+    const key = list.join(';');
+    if (this._trust.key !== key) {
+      let compiled: (address: string, index: number) => boolean;
+      try {
+        compiled = proxyAddr.compile([...list]);
+      } catch (e) {
+        throw DeveloperError.from(e, 'CALLER_GATEWAY_TRUSTED_PROXIES is invalid', {
+          $code: 'leyyo.caller.gateway.invalid-address',
+          list: key,
+          hint: 'CALLER_GATEWAY_TRUSTED_PROXIES lists the IP addresses or CIDR ranges of the gateways whose caller header is believed; proxy-addr refused an item (the cause says which).',
+          fix: 'Write each item as an address or a range, separated by ;, e.g. 10.0.12.0/24, or one of the names loopback, linklocal, uniquelocal.',
+        });
+      }
+      this._trust = { key, matches: (address) => compiled(address, 0) };
+    }
+    return this._trust.matches(peer);
+  }
+
   header(): string | undefined {
     const fields: Record<string, unknown> = {};
     let count = 0;
@@ -141,6 +178,7 @@ class CallerGatewayImpl implements CallerGateway {
 
   $testReset(): void {
     this._format = structuredFieldFormat;
+    this._trust = { key: '', matches: () => false };
   }
 
   /** Whether `value` fits the field `name` of kind `kind`. */

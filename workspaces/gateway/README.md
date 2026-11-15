@@ -77,9 +77,12 @@ A missing header gives no fields and a `debug` line (calls that skip the gateway
 probes, have none); a broken one gives no fields and a warning. The call is never refused for it. The
 header is never read from the query (`?--caller=`).
 
-Use it only in an app whose calls all come through the gateway: the header carries no signature,
-so a client that reaches the app directly could write it. Nothing that refuses a call relies on
-it: refusals (an outdated app, a forbidden origin) happen at the gateway, and the check packages
+The header carries no signature, so it is believed only from the gateways of
+`CALLER_GATEWAY_TRUSTED_PROXIES` (none by default): set it to the addresses the gateway connects
+from (`10.0.12.0/24`, `loopback` locally). A call from any other peer is read as if the app had no
+gateway: its header is ignored (warned at most once a minute) and the header enrichers read their
+own headers again, so a client that reaches the app directly cannot write the fields itself.
+Nothing that refuses a call relies on it: refusals (an outdated app, a forbidden origin) happen at the gateway, and the check packages
 (`@CallerAppCheck`, `@CallerOriginCheck`) keep reading their own headers.
 
 ### On the gateway (a leyyo app)
@@ -96,10 +99,11 @@ callerGateway.header(); // the value alone, for the current caller
 
 ## Settings
 
-| Key                     | Default  | What                                                                  |
-| ----------------------- | -------- | --------------------------------------------------------------------- |
-| `CALLER_GATEWAY`        | on       | `off` turns `@CallerFromGateway` off; the header enrichers read again |
-| `CALLER_GATEWAY_HEADER` | `Caller` | the header the gateway writes and the app reads                       |
+| Key                              | Default  | What                                                                                                                |
+| -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
+| `CALLER_GATEWAY`                 | on       | `off` turns `@CallerFromGateway` off; the header enrichers read again                                               |
+| `CALLER_GATEWAY_HEADER`          | `Caller` | the header the gateway writes and the app reads                                                                     |
+| `CALLER_GATEWAY_TRUSTED_PROXIES` | empty    | the gateways (addresses, ranges, `loopback`, `uniquelocal`; separated by `;`) whose header is believed; empty: none |
 
 In code: `callerGateway.settings.configure({ header: 'X-Caller' })`; code wins over the
 environment. A header name that is not a token fails the config load.

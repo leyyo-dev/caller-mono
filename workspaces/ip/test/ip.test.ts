@@ -225,4 +225,22 @@ describe('[1.5] Forwarded (RFC 7239)', () => {
       '198.51.100.3',
     );
   });
+
+  test('[1.5.8] a long header is read in linear time, with spaces around the node', () => {
+    ipResolver.settings.configure({
+      trustedProxies: ['loopback'],
+      forwardedHeaders: ['Forwarded'],
+    });
+    const startedAt = performance.now();
+    // A lazy match before trailing spaces took about 0.2 s for 16 KB; linear takes a few ms.
+    const spaces = { forwarded: `for=${' '.repeat(64_000)}x` };
+    assert.equal(ipResolver.resolve('127.0.0.1', spaces), undefined);
+    const many = { forwarded: `${'for=  ;'.repeat(8_000)}for=198.51.100.6` };
+    assert.equal(ipResolver.resolve('127.0.0.1', many), undefined);
+    assert.ok(performance.now() - startedAt < 200, 'reading the header took too long');
+    assert.equal(
+      ipResolver.resolve('127.0.0.1', { forwarded: ' For =  "198.51.100.7"  ;proto=https' }),
+      '198.51.100.7',
+    );
+  });
 });

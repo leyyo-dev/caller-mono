@@ -139,7 +139,9 @@ class IpResolverImpl implements IpResolver {
     return value.split(',').map((element) => {
       const nodes = element
         .split(';')
-        .map((pair) => /^\s*for\s*=\s*(.*?)\s*$/i.exec(pair)?.[1])
+        // Trimmed first, then matched once from the start: a lazy `(.*?)\s*$` retried every
+        // position of a long run of spaces, quadratic in the header's length (ReDoS).
+        .map((pair) => /^for\s*=(.*)$/i.exec(pair.trim())?.[1]?.trim())
         .filter((node) => node !== undefined);
       return nodes.length === 1 ? (this._node(nodes[0] ?? '') ?? 'unknown') : 'unknown';
     });
