@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { resolveType } from '@leyyo/core';
 import { CookieSameSiteItems } from '@leyyo/caller-cookie';
 
@@ -8,9 +10,10 @@ const en = JSON.parse(
 ) as Record<string, Record<string, unknown>>;
 
 describe('[3.1] en texts', () => {
-  it('[3.1.1] CookieSameSite is registered and every value has a text', () => {
-    expect(resolveType('leyyo.caller.CookieSameSite').name).toBe('leyyo.caller.CookieSameSite');
-    expect(Object.keys(en['leyyo.caller.CookieSameSite'] ?? {}).sort()).toEqual(
+  test('[3.1.1] CookieSameSite is registered and every value has a text', () => {
+    assert.equal(resolveType('leyyo.caller.CookieSameSite').name, 'leyyo.caller.CookieSameSite');
+    testMatch.same(
+      Object.keys(en['leyyo.caller.CookieSameSite'] ?? {}).sort(),
       [...CookieSameSiteItems].sort(),
     );
   });

@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { config, DeveloperError, logger, NotFoundError, registry } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
@@ -40,47 +41,47 @@ afterEach(() => {
 });
 
 describe('[1.1] sessions', () => {
-  it('[1.1.1] a value set in one call is there in the next one, through the cookie', async () => {
+  test('[1.1.1] a value set in one call is there in the next one, through the cookie', async () => {
     const first = await call(undefined, (ctx) => {
-      expect(sessions.of(ctx).isNew).toBe(true);
+      assert.equal(sessions.of(ctx).isNew, true);
       sessions.of(ctx).set('cart', [1, 2]);
     });
     const cookie = first.set[0];
-    expect(cookie?.name).toBe('sid');
-    expect(cookie?.options).toMatchObject({ httpOnly: true, secure: true, maxAge: 86_400 });
-    await call(`sid=${cookie?.value ?? ''}`, (ctx) => {
-      expect(sessions.of(ctx).isNew).toBe(false);
-      expect(sessions.of(ctx).get('cart')).toEqual([1, 2]);
+    assert.equal(cookie?.name, 'sid');
+    testMatch.like(cookie.options, { httpOnly: true, secure: true, maxAge: 86_400 });
+    await call(`sid=${cookie.value}`, (ctx) => {
+      assert.equal(sessions.of(ctx).isNew, false);
+      testMatch.same(sessions.of(ctx).get('cart'), [1, 2]);
     });
   });
 
-  it('[1.1.2] a call that keeps nothing sets no cookie; a failed call writes nothing', async () => {
-    expect((await call(undefined, () => undefined)).set).toEqual([]);
+  test('[1.1.2] a call that keeps nothing sets no cookie; a failed call writes nothing', async () => {
+    testMatch.same((await call(undefined, () => undefined)).set, []);
     const failed = await call(undefined, (ctx) => {
       sessions.of(ctx).set('cart', [1]);
       throw new Error('broken');
     });
-    expect(failed.error).toBeDefined();
-    expect(failed.set).toEqual([]);
+    assert.notEqual(failed.error, undefined);
+    testMatch.same(failed.set, []);
   });
 
-  it('[1.1.3] with cookie secrets the id is signed, and an unsigned id is not taken', async () => {
+  test('[1.1.3] with cookie secrets the id is signed, and an unsigned id is not taken', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
     const value = first.set[0]?.value ?? '';
-    expect(value.startsWith('s:')).toBe(true);
+    assert.equal(value.startsWith('s:'), true);
     await call(`sid=${encodeURIComponent(value)}`, (ctx) => {
-      expect(sessions.of(ctx).get('user')).toBe('u1');
+      assert.equal(sessions.of(ctx).get('user'), 'u1');
     });
     const id = value.slice(2, value.lastIndexOf('.'));
     await call(`sid=${id}`, (ctx) => {
-      expect(sessions.of(ctx).isNew).toBe(true);
+      assert.equal(sessions.of(ctx).isNew, true);
     });
   });
 
-  it('[1.1.4] regenerate gives a new id for the same values; destroy deletes the cookie', async () => {
+  test('[1.1.4] regenerate gives a new id for the same values; destroy deletes the cookie', async () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
@@ -89,18 +90,18 @@ describe('[1.1] sessions', () => {
       sessions.of(ctx).regenerate();
     });
     const fresh = regenerated.set[0]?.value ?? '';
-    expect(fresh).not.toBe(old);
+    assert.notEqual(fresh, old);
     await call(`sid=${old}`, (ctx) => {
-      expect(sessions.of(ctx).isNew).toBe(true);
+      assert.equal(sessions.of(ctx).isNew, true);
     });
     const destroyed = await call(`sid=${fresh}`, (ctx) => {
-      expect(sessions.of(ctx).get('user')).toBe('u1');
+      assert.equal(sessions.of(ctx).get('user'), 'u1');
       sessions.of(ctx).destroy();
     });
-    expect(destroyed.set[0]?.options).toMatchObject({ maxAge: 0 });
+    testMatch.like(destroyed.set[0]?.options, { maxAge: 0 });
   });
 
-  it('[1.1.5] the document store keeps sessions in a collection', async () => {
+  test('[1.1.5] the document store keeps sessions in a collection', async () => {
     const rows = new Map<string, unknown>();
     const collection: SessionCollection = {
       get: (key) => Promise.resolve(rows.has(key) ? { value: rows.get(key) } : undefined),
@@ -121,31 +122,31 @@ describe('[1.1] sessions', () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('n', 1);
     });
-    expect(rows.size).toBe(1);
+    assert.equal(rows.size, 1);
     await call(`sid=${first.set[0]?.value ?? ''}`, (ctx) => {
-      expect(sessions.of(ctx).get('n')).toBe(1);
+      assert.equal(sessions.of(ctx).get('n'), 1);
     });
   });
 
-  it('[1.1.6] a rolling call never brings back a session another call ended', async () => {
+  test('[1.1.6] a rolling call never brings back a session another call ended', async () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
     const cookie = `sid=${first.set[0]?.value ?? ''}`;
     // A slow call of the session; a logout ends it while the slow call runs.
     const slow = await call(cookie, async (ctx) => {
-      expect(sessions.of(ctx).get('user')).toBe('u1');
+      assert.equal(sessions.of(ctx).get('user'), 'u1');
       await call(cookie, (inner) => {
         sessions.of(inner).destroy();
       });
     });
-    expect(slow.set).toEqual([]);
+    testMatch.same(slow.set, []);
     await call(cookie, (ctx) => {
-      expect(sessions.of(ctx).isNew).toBe(true);
+      assert.equal(sessions.of(ctx).isNew, true);
     });
   });
 
-  it('[1.1.7] an ended session is deleted when it is met; the document store updates by replace', async () => {
+  test('[1.1.7] an ended session is deleted when it is met; the document store updates by replace', async () => {
     const rows = new Map<string, unknown>();
     const collection: SessionCollection = {
       get: (key) => Promise.resolve(rows.has(key) ? { value: rows.get(key) } : undefined),
@@ -170,48 +171,48 @@ describe('[1.1] sessions', () => {
       sessions.of(ctx).set('n', 1);
     });
     const cookie = `sid=${first.set[0]?.value ?? ''}`;
-    expect((await call(cookie, () => undefined)).set).toHaveLength(1);
+    assert.equal((await call(cookie, () => undefined)).set.length, 1);
     rows.clear();
-    expect((await call(cookie, () => undefined)).set).toEqual([]);
-    expect(rows.size).toBe(0);
+    testMatch.same((await call(cookie, () => undefined)).set, []);
+    assert.equal(rows.size, 0);
     sessions.settings.configure({ ttlMs: 1 });
     const short = await call(undefined, (ctx) => {
       sessions.of(ctx).set('n', 2);
     });
-    expect(rows.size).toBe(1);
+    assert.equal(rows.size, 1);
     await testTool.settle(5);
     await call(`sid=${short.set[0]?.value ?? ''}`, (ctx) => {
-      expect(sessions.of(ctx).isNew).toBe(true);
+      assert.equal(sessions.of(ctx).isNew, true);
     });
-    expect(rows.size).toBe(0);
+    assert.equal(rows.size, 0);
   });
 
-  it('[1.1.8] with CALLER_COOKIE=off sessions refuse instead of taking unsigned ids', async () => {
+  test('[1.1.8] with CALLER_COOKIE=off sessions refuse instead of taking unsigned ids', async () => {
     config.load({
       sources: [testTool.source({ CALLER_COOKIE: 'off', CALLER_COOKIE_SECRETS: 'secret' })],
     });
     const { error } = await call('sid=forged', () => undefined);
-    expect(error).toBeInstanceOf(DeveloperError);
-    expect(error).toMatchObject({ code: 'leyyo.caller.session.cookie-off' });
+    assert.ok(error instanceof DeveloperError);
+    testMatch.like(error, { code: 'leyyo.caller.session.cookie-off' });
   });
 
-  it('[1.1.9] the session id is caller.sessionId: after load, regenerate and destroy', async () => {
+  test('[1.1.9] the session id is caller.sessionId: after load, regenerate and destroy', async () => {
     const first = await call(undefined, (ctx) => {
-      expect(caller.sessionId).toBe(sessions.of(ctx).id);
+      assert.equal(caller.sessionId, sessions.of(ctx).id);
       sessions.of(ctx).set('user', 'u1');
     });
     const old = first.set[0]?.value ?? '';
     await call(`sid=${old}`, (ctx) => {
-      expect(caller.sessionId).toBe(old);
+      assert.equal(caller.sessionId, old);
       sessions.of(ctx).regenerate();
-      expect(caller.sessionId).toBe(sessions.of(ctx).id);
-      expect(caller.sessionId).not.toBe(old);
+      assert.equal(caller.sessionId, sessions.of(ctx).id);
+      assert.notEqual(caller.sessionId, old);
       sessions.of(ctx).destroy();
-      expect(caller.sessionId).toBeUndefined();
+      assert.equal(caller.sessionId, undefined);
     });
   });
 
-  it('[1.1.10] @CallerSessionId writes the cookie id before the checks; a token id wins', async () => {
+  test('[1.1.10] @CallerSessionId writes the cookie id before the checks; a token id wins', async () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
@@ -233,13 +234,13 @@ describe('[1.1] sessions', () => {
         return seen;
       }).then((r) => r.result);
     const [early, loaded, regenerated] = await run(undefined);
-    expect(early).toBe(id);
-    expect(loaded).toBe(id);
-    expect(regenerated).not.toBe(id);
-    expect(await run('jwt-sid')).toEqual(['jwt-sid', 'jwt-sid', 'jwt-sid']);
+    assert.equal(early, id);
+    assert.equal(loaded, id);
+    assert.notEqual(regenerated, id);
+    testMatch.same(await run('jwt-sid'), ['jwt-sid', 'jwt-sid', 'jwt-sid']);
   });
 
-  it('[1.1.11] the memory store deletes ended sessions every sweep, without waiting for their id', async () => {
+  test('[1.1.11] the memory store deletes ended sessions every sweep, without waiting for their id', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     const store = sessionStores.memory();
     sessions.useStore(store);
@@ -249,20 +250,20 @@ describe('[1.1] sessions', () => {
         sessions.of(ctx).set('n', index);
       });
     }
-    expect(store.size).toBe(3);
+    assert.equal(store.size, 3);
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(store.size).toBe(3);
+    assert.equal(store.size, 3);
     await vi.advanceTimersByTimeAsync(31_000);
-    expect(store.size).toBe(0);
+    assert.equal(store.size, 0);
     sessions.close();
     await call(undefined, (ctx) => {
       sessions.of(ctx).set('n', 9);
     });
     await vi.advanceTimersByTimeAsync(600_000);
-    expect(store.size).toBe(1);
+    assert.equal(store.size, 1);
   });
 
-  it('[1.1.12] a full memory store evicts the session that ends first, counted and logged', async () => {
+  test('[1.1.12] a full memory store evicts the session that ends first, counted and logged', async () => {
     const lines = logger.$testCapture();
     const store = sessionStores.memory({ maxRecords: 3 });
     sessions.useStore(store);
@@ -273,20 +274,20 @@ describe('[1.1] sessions', () => {
       });
       ids.push(set[0]?.value ?? '');
     }
-    expect(store.size).toBe(3);
-    expect(store.evicted).toBe(2);
+    assert.equal(store.size, 3);
+    assert.equal(store.evicted, 2);
     await call(`sid=${ids[0] ?? ''}`, (ctx) => {
-      expect(sessions.of(ctx).isNew).toBe(true);
+      assert.equal(sessions.of(ctx).isNew, true);
     });
     await call(`sid=${ids[4] ?? ''}`, (ctx) => {
-      expect(sessions.of(ctx).get('n')).toBe(4);
+      assert.equal(sessions.of(ctx).get('n'), 4);
     });
     const full = lines.filter((l) => l.message === 'session store full, sessions evicted');
-    expect(full).toHaveLength(1);
-    expect(full[0]?.fields).toMatchObject({ maxRecords: 3 });
+    assert.equal(full.length, 1);
+    testMatch.like(full[0]?.fields, { maxRecords: 3 });
   });
 
-  it('[1.1.13] the memory store warns once outside a local run; never on a developer machine', async () => {
+  test('[1.1.13] the memory store warns once outside a local run; never on a developer machine', async () => {
     const lines = logger.$testCapture();
     const warned = (): number =>
       lines.filter((l) => l.message === 'sessions are kept in the memory of the process').length;
@@ -296,17 +297,17 @@ describe('[1.1] sessions', () => {
         sessions.of(ctx).set('n', index);
       });
     }
-    expect(warned()).toBe(1);
+    assert.equal(warned(), 1);
     sessions.$testReset();
     config.$testReset();
     config.load({ sources: [testTool.source({ IS_LOCAL: 'true' })] });
     await call(undefined, (ctx) => {
       sessions.of(ctx).set('n', 1);
     });
-    expect(warned()).toBe(1);
+    assert.equal(warned(), 1);
   });
 
-  it('[1.1.14] the document store deletes ended sessions in batches; without find it warns once', async () => {
+  test('[1.1.14] the document store deletes ended sessions in batches; without find it warns once', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     const lines = logger.$testCapture();
     const rows = new Map<string, { expiresAt: number }>();
@@ -345,15 +346,15 @@ describe('[1.1] sessions', () => {
         sessions.of(ctx).set('n', index);
       });
     }
-    expect(rows.size).toBe(3);
+    assert.equal(rows.size, 3);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(rows.size).toBe(1);
-    expect(queries[0]).toMatchObject({
+    assert.equal(rows.size, 1);
+    testMatch.like(queries[0], {
       where: [{ path: 'expiresAt', op: 'lt' }],
       limit: 2,
     });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(rows.size).toBe(0);
+    assert.equal(rows.size, 0);
     sessions.$testReset();
     const withoutFind: SessionCollection = {
       get: (key) => collection.get(key),
@@ -368,6 +369,6 @@ describe('[1.1] sessions', () => {
       });
     }
     const cannot = lines.filter((l) => l.message === 'session store cannot delete ended sessions');
-    expect(cannot).toHaveLength(1);
+    assert.equal(cannot.length, 1);
   });
 });

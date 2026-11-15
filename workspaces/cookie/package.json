@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-cookie",
-  "version": "4.1.26",
+  "version": "4.1.27",
   "description": "Caller middleware of the Leyyo platform: cookies read and signed, and the secure defaults of the cookies an answer sets",
   "keywords": [
     "leyyo",
@@ -60,7 +60,7 @@
     "@leyyo/caller": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.221",
+    "@leyyo/core": "^4.1.223",
     "@leyyo/server": "^4.1.62",
     "@leyyo/caller": "*",
     "@types/cookie-signature": "^1.1.2"

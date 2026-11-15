@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { agentParser, CallerAgent, UAParser } from '@leyyo/caller-agent';
 import { enrich } from '../../../test/support.ts';
 
@@ -15,8 +16,8 @@ afterEach(() => {
 });
 
 describe('[1.1] agentParser', () => {
-  it('[1.1.1] reads browser, OS, device and engine', () => {
-    expect(agentParser.parse(IPHONE)).toMatchObject({
+  test('[1.1.1] reads browser, OS, device and engine', () => {
+    testMatch.like(agentParser.parse(IPHONE), {
       browser: 'Mobile Safari',
       os: 'iOS',
       osVersion: '17.5',
@@ -27,8 +28,8 @@ describe('[1.1] agentParser', () => {
     });
   });
 
-  it('[1.1.2] a desktop has no device type; the CPU comes when the agent says it', () => {
-    expect(agentParser.parse(DESKTOP)).toMatchObject({
+  test('[1.1.2] a desktop has no device type; the CPU comes when the agent says it', () => {
+    testMatch.like(agentParser.parse(DESKTOP), {
       browser: 'Chrome',
       browserVersion: '130.0.0.0',
       os: 'Linux',
@@ -38,25 +39,25 @@ describe('[1.1] agentParser', () => {
     });
   });
 
-  it('[1.1.3] gives the same result again from its cache', () => {
-    expect(agentParser.parse(IPHONE)).toBe(agentParser.parse(IPHONE));
+  test('[1.1.3] gives the same result again from its cache', () => {
+    assert.equal(agentParser.parse(IPHONE), agentParser.parse(IPHONE));
   });
 });
 
 describe('[1.2] @CallerAgent', () => {
-  it('[1.2.1] writes the fields the agent says', async () => {
+  test('[1.2.1] writes the fields the agent says', async () => {
     const { fields } = await enrich(CallerAgent, { headers: { 'user-agent': IPHONE } });
-    expect(fields).toMatchObject({ browser: 'Mobile Safari', deviceType: 'mobile', os: 'iOS' });
-    expect(fields).not.toHaveProperty('cpu');
+    testMatch.like(fields, { browser: 'Mobile Safari', deviceType: 'mobile', os: 'iOS' });
+    assert.ok(!('cpu' in fields));
   });
 
-  it('[1.2.2] writes nothing without the header or when CALLER_AGENT=off', async () => {
-    expect((await enrich(CallerAgent, {})).fields).toEqual({});
+  test('[1.2.2] writes nothing without the header or when CALLER_AGENT=off', async () => {
+    testMatch.same((await enrich(CallerAgent, {})).fields, {});
     config.load({ sources: [testTool.source({ CALLER_AGENT: 'off' })] });
-    expect((await enrich(CallerAgent, { headers: { 'user-agent': IPHONE } })).fields).toEqual({});
+    testMatch.same((await enrich(CallerAgent, { headers: { 'user-agent': IPHONE } })).fields, {});
   });
 
-  it('[1.2.3] re-exports the parser of the library', () => {
-    expect(new UAParser(DESKTOP).getBrowser().name).toBe('Chrome');
+  test('[1.2.3] re-exports the parser of the library', () => {
+    assert.equal(new UAParser(DESKTOP).getBrowser().name, 'Chrome');
   });
 });

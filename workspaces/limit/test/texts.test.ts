@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { resolveType } from '@leyyo/core';
 import { RateLimitAnonymousItems, RateLimitFieldItems } from '@leyyo/caller-limit';
 
@@ -8,18 +10,21 @@ const en = JSON.parse(
 ) as Record<string, Record<string, unknown>>;
 
 describe('[3.1] en texts', () => {
-  it('[3.1.1] RateLimitField is registered and every value has a text', () => {
-    expect(resolveType('leyyo.caller.RateLimitField').name).toBe('leyyo.caller.RateLimitField');
-    expect(Object.keys(en['leyyo.caller.RateLimitField'] ?? {}).sort()).toEqual(
+  test('[3.1.1] RateLimitField is registered and every value has a text', () => {
+    assert.equal(resolveType('leyyo.caller.RateLimitField').name, 'leyyo.caller.RateLimitField');
+    testMatch.same(
+      Object.keys(en['leyyo.caller.RateLimitField'] ?? {}).sort(),
       [...RateLimitFieldItems].sort(),
     );
   });
 
-  it('[3.1.2] RateLimitAnonymous is registered and every value has a text', () => {
-    expect(resolveType('leyyo.caller.RateLimitAnonymous').name).toBe(
+  test('[3.1.2] RateLimitAnonymous is registered and every value has a text', () => {
+    assert.equal(
+      resolveType('leyyo.caller.RateLimitAnonymous').name,
       'leyyo.caller.RateLimitAnonymous',
     );
-    expect(Object.keys(en['leyyo.caller.RateLimitAnonymous'] ?? {}).sort()).toEqual(
+    testMatch.same(
+      Object.keys(en['leyyo.caller.RateLimitAnonymous'] ?? {}).sort(),
       [...RateLimitAnonymousItems].sort(),
     );
   });

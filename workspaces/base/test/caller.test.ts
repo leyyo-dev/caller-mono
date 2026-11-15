@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { asl, CALL_REQUEST, config, logger, type CallRequest } from '@leyyo/core';
 import {
   caller,
@@ -29,65 +30,66 @@ afterEach(() => {
 });
 
 describe('[1.1] callerHeaders', () => {
-  it('[1.1.1] reads a header in any case, trimmed', () => {
+  test('[1.1.1] reads a header in any case, trimmed', () => {
     const ctx = context({ headers: { 'accept-language': ' tr ' } });
-    expect(callerHeaders.read(ctx, 'Accept-Language')).toBe('tr');
+    assert.equal(callerHeaders.read(ctx, 'Accept-Language'), 'tr');
   });
 
-  it('[1.1.2] falls back to the query with the prefix, a header wins', () => {
-    expect(callerHeaders.read(context({ query: { '--app': 'web/1.0.0' } }), 'App')).toBe(
+  test('[1.1.2] falls back to the query with the prefix, a header wins', () => {
+    assert.equal(
+      callerHeaders.read(context({ query: { '--app': 'web/1.0.0' } }), 'App'),
       'web/1.0.0',
     );
-    expect(callerHeaders.read(context({ query: { '--App': ['a/1', 'b/2'] } }), 'app')).toBe('a/1');
+    assert.equal(callerHeaders.read(context({ query: { '--App': ['a/1', 'b/2'] } }), 'app'), 'a/1');
     const both = context({ headers: { app: 'header/1' }, query: { '--app': 'query/1' } });
-    expect(callerHeaders.read(both, 'App')).toBe('header/1');
+    assert.equal(callerHeaders.read(both, 'App'), 'header/1');
   });
 
-  it('[1.1.3] the query prefix comes from CALLER_QUERY_PREFIX, CALLER_QUERY=off turns it off', () => {
+  test('[1.1.3] the query prefix comes from CALLER_QUERY_PREFIX, CALLER_QUERY=off turns it off', () => {
     config.load({ sources: [testTool.source({ CALLER_QUERY_PREFIX: 'h.' })] });
-    expect(callerHeaders.read(context({ query: { 'h.app': 'x/1' } }), 'App')).toBe('x/1');
+    assert.equal(callerHeaders.read(context({ query: { 'h.app': 'x/1' } }), 'App'), 'x/1');
     config.$testReset();
     config.load({ sources: [testTool.source({ CALLER_QUERY: 'off' })] });
-    expect(callerHeaders.read(context({ query: { '--app': 'x/1' } }), 'App')).toBeUndefined();
+    assert.equal(callerHeaders.read(context({ query: { '--app': 'x/1' } }), 'App'), undefined);
   });
 
-  it('[1.1.4] nothing without a request, nothing for an empty value', () => {
-    expect(callerHeaders.read(context(), 'App')).toBeUndefined();
-    expect(callerHeaders.read(context({ headers: { app: '  ' } }), 'App')).toBeUndefined();
+  test('[1.1.4] nothing without a request, nothing for an empty value', () => {
+    assert.equal(callerHeaders.read(context(), 'App'), undefined);
+    assert.equal(callerHeaders.read(context({ headers: { app: '  ' } }), 'App'), undefined);
   });
 
-  it('[1.1.5] never takes Origin or Referer from the query', () => {
+  test('[1.1.5] never takes Origin or Referer from the query', () => {
     const ctx = context({
       query: { '--origin': 'https://ok.example', '--Referer': 'https://ok.example/page' },
     });
-    expect(callerHeaders.read(ctx, 'Origin')).toBeUndefined();
-    expect(callerHeaders.read(ctx, 'referer')).toBeUndefined();
+    assert.equal(callerHeaders.read(ctx, 'Origin'), undefined);
+    assert.equal(callerHeaders.read(ctx, 'referer'), undefined);
     const sent = context({ headers: { origin: 'https://evil.example' } });
-    expect(callerHeaders.read(sent, 'Origin')).toBe('https://evil.example');
+    assert.equal(callerHeaders.read(sent, 'Origin'), 'https://evil.example');
   });
 });
 
 describe('[1.2] CallerSettings', () => {
-  it('[1.2.1] uses the defaults before the config is loaded', () => {
-    expect(new CallerSettings(CallerQueryConfig).current?.prefix).toBe('--');
+  test('[1.2.1] uses the defaults before the config is loaded', () => {
+    assert.equal(new CallerSettings(CallerQueryConfig).current?.prefix, '--');
   });
 
-  it('[1.2.2] code wins over the environment', () => {
+  test('[1.2.2] code wins over the environment', () => {
     config.load({ sources: [testTool.source({ CALLER_QUERY_PREFIX: 'env.' })] });
     const settings = new CallerSettings(CallerQueryConfig);
-    expect(settings.current?.prefix).toBe('env.');
+    assert.equal(settings.current?.prefix, 'env.');
     settings.configure({ prefix: 'code.' });
-    expect(settings.current?.prefix).toBe('code.');
+    assert.equal(settings.current.prefix, 'code.');
   });
 
-  it('[1.2.3] isEnabled in code wins over the switch of the environment', () => {
+  test('[1.2.3] isEnabled in code wins over the switch of the environment', () => {
     config.load({ sources: [testTool.source({ CALLER_QUERY: 'off' })] });
     const settings = new CallerSettings(CallerQueryConfig);
-    expect(settings.current).toBeUndefined();
+    testMatch.same(settings.current, undefined);
     settings.configure({ isEnabled: true });
-    expect(settings.current?.prefix).toBe('--');
+    assert.equal(settings.current?.prefix, '--');
     settings.configure({ isEnabled: false });
-    expect(settings.current).toBeUndefined();
+    assert.equal(settings.current, undefined);
   });
 });
 
@@ -101,29 +103,29 @@ describe('[1.3] defineCallerEnricher', () => {
     throw new Error('boom');
   });
 
-  it('[1.3.1] writes into caller in an HTTP call', async () => {
+  test('[1.3.1] writes into caller in an HTTP call', async () => {
     const name = await asl.run('http', async () => {
       await quiet.invoke(context({}), undefined);
       return caller.appName;
     });
-    expect(name).toBe('probe');
-    expect(calls).toEqual(['probe']);
+    assert.equal(name, 'probe');
+    testMatch.same(calls, ['probe']);
   });
 
-  it('[1.3.2] does nothing without a request', async () => {
+  test('[1.3.2] does nothing without a request', async () => {
     calls.length = 0;
     await asl.run('http', () => quiet.invoke(context(), undefined));
-    expect(calls).toEqual([]);
+    testMatch.same(calls, []);
   });
 
-  it('[1.3.3] logs an error as a warning and lets the call go on', async () => {
+  test('[1.3.3] logs an error as a warning and lets the call go on', async () => {
     const lines = logger.$testCapture();
     await asl.run('http', () => failing.invoke(context({}), undefined));
-    expect(lines[0]?.level).toBe('warn');
-    expect(lines[0]?.message).toBe('caller middleware failed');
+    assert.equal(lines[0]?.level, 'warn');
+    assert.equal(lines[0].message, 'caller middleware failed');
   });
 
-  it('[1.3.4] writes into caller in a WebSocket call, from the upgrade request', async () => {
+  test('[1.3.4] writes into caller in a WebSocket call, from the upgrade request', async () => {
     const ctx = context({ headers: { app: 'web/2.0.0' } }, 'ws');
     const found = await asl.run('ws', async () => {
       await defineCallerEnricher('caller-test.Ws', (c) => {
@@ -131,20 +133,20 @@ describe('[1.3] defineCallerEnricher', () => {
       }).invoke(ctx, undefined);
       return caller.appName;
     });
-    expect(found).toBe('web/2.0.0');
+    assert.equal(found, 'web/2.0.0');
   });
 });
 
 describe('[1.4] caller', () => {
-  it('[1.4.1] marks the IP and the user as personal data and knows every origin kind', () => {
-    expect(caller.fields.find((f) => f.name === 'ip')?.rule.pii).toBe(true);
-    expect(caller.fields.find((f) => f.name === 'userId')?.rule.pii).toBe(true);
-    expect(OriginKindItems).toEqual(['known', 'forbidden', 'dev', 'other']);
+  test('[1.4.1] marks the IP and the user as personal data and knows every origin kind', () => {
+    assert.equal(caller.fields.find((f) => f.name === 'ip')?.rule.pii, true);
+    assert.equal(caller.fields.find((f) => f.name === 'userId')?.rule.pii, true);
+    testMatch.same(OriginKindItems, ['known', 'forbidden', 'dev', 'other']);
   });
 });
 
 describe('[1.5] LruCache', () => {
-  it('[1.5.1] computes once and forgets the least recently used entry', () => {
+  test('[1.5.1] computes once and forgets the least recently used entry', () => {
     const cache = new LruCache<string, number>(2);
     let computed = 0;
     const compute = (key: string): number => {
@@ -155,24 +157,24 @@ describe('[1.5] LruCache', () => {
     cache.get('bb', compute);
     cache.get('a', compute);
     cache.get('ccc', compute);
-    expect(computed).toBe(3);
-    expect(cache.size).toBe(2);
+    assert.equal(computed, 3);
+    assert.equal(cache.size, 2);
     cache.get('bb', compute);
-    expect(computed).toBe(4);
+    assert.equal(computed, 4);
     cache.clear();
-    expect(cache.size).toBe(0);
+    assert.equal(cache.size, 0);
   });
 
-  it('[1.5.2] counts the entries it evicts; a cache of no size keeps one', () => {
+  test('[1.5.2] counts the entries it evicts; a cache of no size keeps one', () => {
     const cache = new LruCache<string, number>(2);
     for (const key of ['a', 'b', 'c', 'd', 'a']) {
       cache.get(key, () => 1);
     }
-    expect(cache.size).toBe(2);
-    expect(cache.evicted).toBe(3);
+    assert.equal(cache.size, 2);
+    assert.equal(cache.evicted, 3);
     const tiny = new LruCache<string, number>(0);
     tiny.get('a', () => 1);
     tiny.get('b', () => 1);
-    expect(tiny.size).toBe(1);
+    assert.equal(tiny.size, 1);
   });
 });

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { OriginKindItems } from '@leyyo/caller';
 
 const en = JSON.parse(
@@ -7,10 +8,10 @@ const en = JSON.parse(
 ) as Record<string, Record<string, unknown>>;
 
 describe('[3.1] en texts', () => {
-  it('[3.1.1] every OriginKind value has a text', () => {
+  test('[3.1.1] every OriginKind value has a text', () => {
     const texts = en['leyyo.caller.OriginKind'] ?? {};
     for (const value of OriginKindItems) {
-      expect(typeof texts[value] === 'string' && texts[value] !== '', value).toBe(true);
+      assert.equal(typeof texts[value] === 'string' && texts[value] !== '', true, value);
     }
   });
 });

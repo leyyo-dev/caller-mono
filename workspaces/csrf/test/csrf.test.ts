@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { config, Field, Input, provider, registry } from '@leyyo/core';
 import { contract, Get, HttpApi, Post, Status } from '@leyyo/common-http';
 import {
@@ -44,38 +45,38 @@ afterEach(() => {
 });
 
 describe('[1.1] the double-submit token', () => {
-  it('[1.1.1] a call that changes something passes only with the token of its cookie', async () => {
+  test('[1.1.1] a call that changes something passes only with the token of its cookie', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     let token = '';
     const page = await call('GET', {}, (ctx) => {
       token = csrfGuard.token(ctx);
     });
     const cookie = page.set[0] ?? '';
-    expect(page.error).toBeUndefined();
-    expect((await call('POST', { cookie, 'csrf-token': token })).error).toBeUndefined();
-    expect((await call('POST', { cookie })).error).toBeInstanceOf(CsrfTokenError);
-    expect((await call('POST', { cookie, 'csrf-token': 'other' })).error).toBeInstanceOf(
-      CsrfTokenError,
+    assert.equal(page.error, undefined);
+    assert.equal((await call('POST', { cookie, 'csrf-token': token })).error, undefined);
+    assert.ok((await call('POST', { cookie })).error instanceof CsrfTokenError);
+    assert.ok(
+      (await call('POST', { cookie, 'csrf-token': 'other' })).error instanceof CsrfTokenError,
     );
-    expect((await call('DELETE', { 'csrf-token': token })).error).toBeInstanceOf(CsrfTokenError);
+    assert.ok((await call('DELETE', { 'csrf-token': token })).error instanceof CsrfTokenError);
   });
 
-  it('[1.1.2] the token of a cookie is answered again; safe methods and CALLER_CSRF=off pass', async () => {
+  test('[1.1.2] the token of a cookie is answered again; safe methods and CALLER_CSRF=off pass', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     let first = '';
     const page = await call('GET', {}, (ctx) => {
       first = csrfGuard.token(ctx);
     });
     await call('GET', { cookie: page.set[0] ?? '' }, (ctx) => {
-      expect(csrfGuard.token(ctx)).toBe(first);
+      assert.equal(csrfGuard.token(ctx), first);
     });
-    expect((await call('GET', {})).error).toBeUndefined();
+    assert.equal((await call('GET', {})).error, undefined);
     config.$testReset();
     config.load({ sources: [testTool.source({ CALLER_CSRF: 'off' })] });
-    expect((await call('POST', {})).error).toBeUndefined();
+    assert.equal((await call('POST', {})).error, undefined);
   });
 
-  it('[1.1.3] the cookie is __Host-csrf with Path=/ while Secure applies without a Domain', async () => {
+  test('[1.1.3] the cookie is __Host-csrf with Path=/ while Secure applies without a Domain', async () => {
     const options: unknown[] = [];
     const named = async (): Promise<string> => {
       const page = await call('GET', {}, (ctx) => {
@@ -94,26 +95,26 @@ describe('[1.1] the double-submit token', () => {
       return (page.set[0] ?? '').split('=')[0] ?? '';
     };
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
-    expect(await named()).toBe('__Host-csrf');
-    expect(options[0]).toMatchObject({ path: '/', secure: true });
-    expect(options[0]).not.toHaveProperty('domain');
+    assert.equal(await named(), '__Host-csrf');
+    testMatch.like(options[0], { path: '/', secure: true });
+    assert.ok(!('domain' in (options[0] as object)));
     config.$testReset();
     config.load({
       sources: [
         testTool.source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_DOMAIN: 'leyyo.net' }),
       ],
     });
-    expect(await named()).toBe('csrf');
+    assert.equal(await named(), 'csrf');
     config.$testReset();
     config.load({
       sources: [
         testTool.source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_IS_SECURE: 'false' }),
       ],
     });
-    expect(await named()).toBe('csrf');
+    assert.equal(await named(), 'csrf');
   });
 
-  it('[1.1.4] with a session the token is bound to it: the pair of another session is refused', async () => {
+  test('[1.1.4] with a session the token is bound to it: the pair of another session is refused', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     const pageOf = async (
       sessionId: string | undefined,
@@ -134,20 +135,20 @@ describe('[1.1] the double-submit token', () => {
         })
       ).error;
     const mine = await pageOf('s1');
-    expect(mine.token).toContain('.');
-    expect(await post('s1', mine.cookie, mine.token)).toBeUndefined();
+    assert.ok(mine.token.includes('.'));
+    assert.equal(await post('s1', mine.cookie, mine.token), undefined);
     // An attacker's own valid pair, planted in the victim's browser, does not fit her session.
     const attacker = await pageOf('s2');
-    expect(await post('s1', attacker.cookie, attacker.token)).toBeInstanceOf(CsrfTokenError);
+    assert.ok((await post('s1', attacker.cookie, attacker.token)) instanceof CsrfTokenError);
     const unbound = await pageOf(undefined);
-    expect(await post('s1', unbound.cookie, unbound.token)).toBeInstanceOf(CsrfTokenError);
+    assert.ok((await post('s1', unbound.cookie, unbound.token)) instanceof CsrfTokenError);
     // A page of the session replaces a token that does not fit it.
     let replaced = '';
     await call('GET', { cookie: unbound.cookie }, (ctx) => {
       caller.set('sessionId', 's1');
       replaced = csrfGuard.token(ctx);
     });
-    expect(replaced).not.toBe(unbound.token);
+    assert.notEqual(replaced, unbound.token);
   });
 });
 
@@ -203,16 +204,16 @@ describe('[1.2] forms', () => {
     const server = MemoryHttpProvider.create().attach();
     httpServer.mount({ controllers: [FormController] });
     const page = await server.inject({ method: 'GET', path: '/forms' });
-    expect(page.status).toBe(200);
+    assert.equal(page.status, 200);
     const token = /value="([^"]+)"/.exec(String(page.body))?.[1] ?? '';
     const set = page.headers['Set-Cookie'];
     const cookie = (typeof set === 'string' ? set : (set?.[0] ?? '')).split(';')[0] ?? '';
-    expect(token).not.toBe('');
-    expect(cookie).toMatch(/^__Host-csrf=/);
+    assert.notEqual(token, '');
+    assert.match(cookie, /^__Host-csrf=/);
     return { server, cookie, token };
   }
 
-  it('[1.2.1] a page gets the token in the context; a url-encoded form sends it back in _csrf', async () => {
+  test('[1.2.1] a page gets the token in the context; a url-encoded form sends it back in _csrf', async () => {
     const { server, cookie, token } = await open();
     const form = 'application/x-www-form-urlencoded';
     const saved = await server.inject({
@@ -221,15 +222,15 @@ describe('[1.2] forms', () => {
       headers: { cookie, 'content-type': form },
       body: { title: 'a', _csrf: token },
     });
-    expect(saved.status).toBe(200);
-    expect(saved.body).toEqual({ title: 'a', token });
+    assert.equal(saved.status, 200);
+    testMatch.same(saved.body, { title: 'a', token });
     const wrong = await server.inject({
       method: 'POST',
       path: '/forms',
       headers: { cookie, 'content-type': form },
       body: { title: 'a', _csrf: 'other' },
     });
-    expect(wrong.status).toBe(403);
+    assert.equal(wrong.status, 403);
     // A JSON body never carries the token in a field: only forms do.
     const json = await server.inject({
       method: 'POST',
@@ -237,10 +238,10 @@ describe('[1.2] forms', () => {
       headers: { cookie, 'content-type': 'application/json' },
       body: { title: 'a', _csrf: token },
     });
-    expect(json.status).toBe(403);
+    assert.equal(json.status, 403);
   });
 
-  it('[1.2.2] a multipart form sends it in _csrf too; the header wins when both are there', async () => {
+  test('[1.2.2] a multipart form sends it in _csrf too; the header wins when both are there', async () => {
     const { server, cookie, token } = await open();
     const multipart = 'multipart/form-data; boundary=x';
     const saved = await server.inject({
@@ -249,24 +250,24 @@ describe('[1.2] forms', () => {
       headers: { cookie, 'content-type': multipart },
       body: { title: 'b', _csrf: token },
     });
-    expect(saved.status).toBe(200);
+    assert.equal(saved.status, 200);
     const headerWrong = await server.inject({
       method: 'POST',
       path: '/forms',
       headers: { cookie, 'content-type': multipart, 'csrf-token': 'other' },
       body: { title: 'b', _csrf: token },
     });
-    expect(headerWrong.status).toBe(403);
+    assert.equal(headerWrong.status, 403);
     const headerRight = await server.inject({
       method: 'POST',
       path: '/forms',
       headers: { cookie, 'content-type': multipart, 'csrf-token': token },
       body: { title: 'b', _csrf: 'other' },
     });
-    expect(headerRight.status).toBe(200);
+    assert.equal(headerRight.status, 200);
   });
 
-  it('[1.2.3] the field takes its name from CALLER_CSRF_FIELD_NAME; the token is answered again', async () => {
+  test('[1.2.3] the field takes its name from CALLER_CSRF_FIELD_NAME; the token is answered again', async () => {
     const { server, cookie, token } = await open();
     config.$testReset();
     config.load({
@@ -281,9 +282,9 @@ describe('[1.2] forms', () => {
       headers: { cookie, 'content-type': form },
       body: { title: 'c', csrfToken: token },
     });
-    expect(renamed.status).toBe(200);
+    assert.equal(renamed.status, 200);
     const again = await server.inject({ method: 'GET', path: '/forms', headers: { cookie } });
-    expect(String(again.body)).toContain(`value="${token}"`);
-    expect(again.headers['Set-Cookie']).toBeUndefined();
+    assert.ok(String(again.body).includes(`value="${token}"`));
+    assert.equal(again.headers['Set-Cookie'], undefined);
   });
 });
