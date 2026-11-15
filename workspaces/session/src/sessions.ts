@@ -4,6 +4,7 @@ import {
   CommonConfig,
   config,
   DeveloperError,
+  lifecycleExtensions,
   logger,
   testResets,
   token,
@@ -122,7 +123,8 @@ export interface Sessions {
    */
   useStore(store: SessionStore): void;
   /**
-   * Stops the sweep of ended sessions, e.g. at shutdown; it does not start again. Its timer is
+   * Stops the sweep of ended sessions; it does not start again. The lifecycle calls it after the
+   * drain of the application, so no sweep runs on a store closed at shutdown. Its timer is
    * `unref`'d, so it never keeps the process alive without this call either.
    */
   close(): void;
@@ -389,4 +391,12 @@ export const sessions: Sessions = new SessionsImpl();
 // Back to the start in a test: testResets.$testRun() of @leyyo/core.
 testResets.register('leyyo.caller.sessions', () => {
   sessions.$testReset();
+});
+
+// After the drain the sweep stops, before the stores close at shutdown (the leyyo `prv.2.8` rule).
+lifecycleExtensions.add({
+  name: 'leyyo.caller.sessions',
+  attach: () => () => {
+    sessions.close();
+  },
 });

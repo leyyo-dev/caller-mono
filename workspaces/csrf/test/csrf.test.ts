@@ -150,6 +150,40 @@ describe('[1.1] the double-submit token', () => {
     });
     assert.notEqual(replaced, unbound.token);
   });
+  test('[1.1.5] a sign-in in a call that changes something renews the token for the new session', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    let anonymous = '';
+    const page = await call('GET', {}, (ctx) => {
+      anonymous = csrfGuard.token(ctx);
+    });
+    const cookie = page.set[0] ?? '';
+    // POST /login: passes with the anonymous pair, then the session starts and the token renews.
+    let renewed = '';
+    const login = await inCall(
+      { method: 'POST', headers: { cookie, 'csrf-token': anonymous } },
+      async (ctx) => {
+        const passes = await registry.get(CallerCsrf).invoke(ctx, undefined);
+        caller.set('sessionId', 's9');
+        renewed = csrfGuard.renew(ctx);
+        assert.equal(csrfContext.token, renewed);
+        return passes;
+      },
+    );
+    assert.equal(login.result, true);
+    const renewedCookie = login.answer.cookies.map(
+      (c) => `${c.name}=${encodeURIComponent(c.value)}`,
+    );
+    assert.ok(renewed.includes('.'));
+    const post = async (headers: Record<string, string>): Promise<unknown> =>
+      (
+        await call('POST', headers, () => {
+          caller.set('sessionId', 's9');
+        })
+      ).error;
+    // The anonymous pair no longer fits the session; the renewed one does.
+    assert.ok((await post({ cookie, 'csrf-token': anonymous })) instanceof CsrfTokenError);
+    assert.equal(await post({ cookie: renewedCookie[0] ?? '', 'csrf-token': renewed }), undefined);
+  });
 });
 
 class FormDto {

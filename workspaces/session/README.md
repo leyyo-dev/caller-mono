@@ -52,7 +52,8 @@ session.destroy(); // sign-out: the store forgets it, the cookie is deleted
   Outside a local run (`IS_LOCAL` not `true`) it is warned about once: other instances do not see
   its sessions and a restart loses them.
 - Ended sessions are deleted by a sweep every `CALLER_SESSION_SWEEP_INTERVAL_MS` (one minute; an
-  `unref`'d timer started by the first call, stopped by `sessions.close()`): the memory store
+  `unref`'d timer started by the first call, stopped by `sessions.close()`, which the lifecycle
+  calls after the drain): the memory store
   deletes all of them, the document store at most `CALLER_SESSION_SWEEP_BATCH` (1,000) per sweep,
   found with `find` (`expiresAt` less than now) and removed one by one. `@leyyo/document` has no
   expiry of its own, so the sweep is what keeps the collection from growing; give the collection an

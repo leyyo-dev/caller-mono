@@ -29,6 +29,16 @@ export interface CsrfGuard {
    */
   token(ctx: HandlerContext): string;
   /**
+   * A new token for the call, bound to its session as it is now, set in the signed cookie and
+   * kept in the context (`csrfContext.token`), whatever token the call had. Call it right after a
+   * sign-in, `session.regenerate()` or `session.destroy()` in a call that changes something (a
+   * `POST /login` by XHR): the token the call came with is bound to no or the old session, so the
+   * next call that changes something would be refused (403) until a safe call gave a new one.
+   * Answer the returned token in the body, as a page does.
+   * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without `CALLER_COOKIE_SECRETS`.
+   */
+  renew(ctx: HandlerContext): string;
+  /**
    * Whether the call of `ctx` may pass: a safe method, or the token sent back equal to the
    * cookie's and, when the call has a session (`caller.sessionId`), bound to that session. The token comes in the `Csrf-Token` header, or in the field `_csrf` of a form
    * (url-encoded or multipart), which a plain HTML form can send; the header wins when both are
@@ -53,6 +63,20 @@ class CsrfGuardImpl implements CsrfGuard {
       this._keep(known);
       return known;
     }
+    return this._issue(ctx, cookie, sessionId);
+  }
+
+  renew(ctx: HandlerContext): string {
+    const settings = this.settings.current ?? new CallerCsrfConfig();
+    return this._issue(ctx, this._cookie(settings.cookieName), this._sessionId());
+  }
+
+  /** A new token, bound to the session when there is one, set in the cookie and the context. */
+  private _issue(
+    ctx: HandlerContext,
+    cookie: { name: string; options: CookieOptions | undefined },
+    sessionId: string | undefined,
+  ): string {
     const random = randomBytes(24).toString('base64url');
     const secret = cookieJar.settings.current?.secrets[0];
     const token =

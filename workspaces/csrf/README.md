@@ -65,6 +65,19 @@ to it; the default (`strip`) drops it.
   `<random>.<HMAC-SHA256 of the session id and the random part>`, made with the first cookie
   secret. A call of the session refuses a token of another session or of none, and a page of the
   session replaces such a token. A call without a session takes any token of its cookie.
+- A sign-in changes the session, so the token the sign-in call came with (bound to no or the old
+  session) no longer fits: the next call that changes something would be refused (403) until a
+  safe call gave the page a new one. A call that signs in, or calls `session.regenerate()` or
+  `session.destroy()`, calls `csrfGuard.renew(ctx)` after it: a new token bound to the session as
+  it is now, in the cookie and `csrfContext.token`; answer it in the body, as a page does.
+  ```ts
+  @Post('/login')
+  @CallerCsrf()
+  async login(input: LoginDto, ctx: HandlerContext): Promise<{ csrfToken: string }> {
+    await signIn(input, ctx); // sessions.of(ctx).regenerate(), ...
+    return { csrfToken: csrfGuard.renew(ctx) };
+  }
+  ```
 - `GET`, `HEAD` and `OPTIONS` are never checked (`CALLER_CSRF_SAFE_METHODS`).
 - Calls of other services (no browser, no cookie) need no CSRF protection; keep it on the routes
   browsers call.

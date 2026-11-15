@@ -2,7 +2,15 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { config, DeveloperError, logger, NotFoundError, registry } from '@leyyo/core';
+import {
+  config,
+  Container,
+  DeveloperError,
+  lifecycleExtensions,
+  logger,
+  NotFoundError,
+  registry,
+} from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import {
@@ -370,5 +378,23 @@ describe('[1.1] sessions', () => {
     }
     const cannot = lines.filter((l) => l.message === 'session store cannot delete ended sessions');
     assert.equal(cannot.length, 1);
+  });
+
+  test('[1.1.15] the lifecycle stops the sweep after the drain', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const store = sessionStores.memory();
+    sessions.useStore(store);
+    sessions.settings.configure({ ttlMs: 10_000, sweepIntervalMs: 60_000 });
+    const detach = lifecycleExtensions
+      .list()
+      .find((e) => e.name === 'leyyo.caller.sessions')
+      ?.attach(new Container({ classes: [] }));
+    assert.ok(detach);
+    await call(undefined, (ctx) => {
+      sessions.of(ctx).set('n', 1);
+    });
+    detach();
+    await vi.advanceTimersByTimeAsync(600_000);
+    assert.equal(store.size, 1);
   });
 });
