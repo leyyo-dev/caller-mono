@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-language",
-  "version": "4.1.29",
+  "version": "2.0.0",
   "description": "Caller middleware of the Leyyo platform: the language of the caller from Accept-Language",
   "keywords": [
     "leyyo",
@@ -57,13 +57,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.220",
-    "@leyyo/caller": "^4.1.0"
+    "@leyyo/core": "^2.0.0",
+    "@leyyo/caller": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.223",
+    "@leyyo/core": "^2.0.0",
     "@leyyo/caller": "*",
-    "@leyyo/common-i18n": "^4.1.220",
-    "@leyyo/i18n-locale": "^0.1.18"
+    "@leyyo/common-i18n": "^2.0.0",
+    "@leyyo/i18n-locale": "^2.0.0"
   }
 }
