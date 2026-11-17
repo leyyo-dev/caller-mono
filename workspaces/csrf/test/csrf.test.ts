@@ -187,7 +187,7 @@ describe('[1.1] the double-submit token', () => {
 });
 
 class FormDto {
-  @Field('text') title!: string;
+  @Field('leyyo.core.PlainText') title!: string;
 }
 
 @HttpApi('/forms')

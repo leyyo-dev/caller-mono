@@ -39,7 +39,8 @@ describe('[1.2] the tag of a caller', () => {
     locales.attach();
     assert.equal(languageReader.resolve('tr-TR,en;q=0.8'), 'tr');
     assert.equal(languageReader.resolve('pt-PT'), 'pt-BR');
-    assert.equal(languageReader.resolve('de-DE'), 'en');
+    // No allowed locale is close: no tag; the call keeps the default language (the enricher).
+    assert.equal(languageReader.resolve('de-DE'), undefined);
   });
 
   test('[1.2.3] an alias of @leyyo/i18n-locale leads to its registered locale', () => {

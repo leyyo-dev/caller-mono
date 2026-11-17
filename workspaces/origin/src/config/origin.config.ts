@@ -7,11 +7,11 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.caller.CallerOriginConfig', { prefix: 'CALLER_ORIGIN', switchable: true })
 export class CallerOriginConfig {
   /** Hosts of our own: `known`. */
-  @Field('List<text>') known: string[] = [];
+  @Field('List<leyyo.core.PlainText>') known: string[] = [];
   /** Hosts that must not call us: `forbidden`; wins over the other lists. */
-  @Field('List<text>') forbidden: string[] = [];
+  @Field('List<leyyo.core.PlainText>') forbidden: string[] = [];
   /** Hosts of developer machines: `dev`. */
-  @Field('List<text>') dev: string[] = ['localhost', '127.0.0.1', '[::1]'];
+  @Field('List<leyyo.core.PlainText>') dev: string[] = ['localhost', '127.0.0.1', '[::1]'];
   /**
    * `@CallerOriginCheck()` refuses a call from a `forbidden` host, and an HTTP call that changes
    * something without a host (no `Origin` and no `Referer`, or `Origin: null`); off: it lets
@@ -19,5 +19,5 @@ export class CallerOriginConfig {
    */
   @Field('boolean') shouldRefuse = false;
   /** HTTP methods that change nothing: the check lets them pass without a host. */
-  @Field('List<text>') safeMethods: string[] = ['GET', 'HEAD', 'OPTIONS'];
+  @Field('List<leyyo.core.PlainText>') safeMethods: string[] = ['GET', 'HEAD', 'OPTIONS'];
 }

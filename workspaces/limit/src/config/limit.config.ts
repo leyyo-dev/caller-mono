@@ -40,9 +40,9 @@ import { RateLimitFieldItems, type RateLimitField } from '../rate-limit-field.ts
 })
 export class CallerLimitConfig {
   /** Calls a caller may make in a window. */
-  @Field('integer') points = 100;
+  @Field('leyyo.core.Integer') points = 100;
   /** The window in milliseconds. */
-  @Field('integer') windowMs = 60_000;
+  @Field('leyyo.core.Integer') windowMs = 60_000;
   /**
    * Who counts as one caller: `ip` (default), `user`, `client` or `session`. Calls whose field is
    * not set (no user on a login route, no `@CallerIp()` before) follow `anonymous`.
@@ -58,11 +58,11 @@ export class CallerLimitConfig {
    */
   @Field('leyyo.caller.RateLimitAnonymous') anonymous: RateLimitAnonymous = 'by-ip';
   /** Slowing down: calls after this many in a window wait; none by default. */
-  @Field('integer | undefined') delayAfter: number | undefined;
+  @Field('leyyo.core.Integer | undefined') delayAfter: number | undefined;
   /** How long each call over `delayAfter` waits more, in milliseconds. */
-  @Field('integer') delayMs = 100;
+  @Field('leyyo.core.Integer') delayMs = 100;
   /** The longest wait of a slowed call, in milliseconds. */
-  @Field('integer') maxDelayMs = 5_000;
+  @Field('leyyo.core.Integer') maxDelayMs = 5_000;
   /** Writes `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` on every answer. */
   @Field('boolean') hasHeaders = true;
 }

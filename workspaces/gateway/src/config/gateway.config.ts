@@ -47,7 +47,7 @@ const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 })
 export class CallerGatewayConfig {
   /** The header the gateway writes and the app reads. */
-  @Field('text') header = 'Caller';
+  @Field('leyyo.core.PlainText') header = 'Caller';
   /**
    * The gateways whose header is believed: addresses and ranges separated by `;`
    * (`10.0.12.0/24;loopback`, as `CALLER_IP_TRUSTED_PROXIES`), matched against the address of the
@@ -55,5 +55,5 @@ export class CallerGatewayConfig {
    * ignored and the caller middleware read their own headers. Empty (the default): the header is
    * never believed.
    */
-  @Field('List<text>') trustedProxies: string[] = [];
+  @Field('List<leyyo.core.PlainText>') trustedProxies: string[] = [];
 }

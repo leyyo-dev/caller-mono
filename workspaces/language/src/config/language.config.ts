@@ -8,5 +8,5 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.caller.CallerLanguageConfig', { prefix: 'CALLER_LANGUAGE', switchable: true })
 export class CallerLanguageConfig {
   /** The header read. */
-  @Field('text') header = 'Accept-Language';
+  @Field('leyyo.core.PlainText') header = 'Accept-Language';
 }

@@ -13,5 +13,5 @@ export interface CsrfFields {
 
 /** The CSRF token of the running call, read anywhere below the handler: `csrfContext.token`. */
 export const csrfContext: AslRuleSet<CsrfFields> = defineAslRules<CsrfFields>('leyyo.caller.Csrf', {
-  token: { type: 'text', render: true },
+  token: { type: 'leyyo.core.PlainText', render: true },
 });

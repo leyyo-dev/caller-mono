@@ -11,11 +11,11 @@ export class CallerCsrfConfig {
    * The cookie that holds the signed token; written as `__Host-<name>` when the cookie defaults
    * are `Secure` without a `Domain` (`CALLER_COOKIE_IS_SECURE`, `CALLER_COOKIE_DOMAIN`).
    */
-  @Field('text') cookieName = 'csrf';
+  @Field('leyyo.core.PlainText') cookieName = 'csrf';
   /** The header the page sends the token back in; it wins over the form field. */
-  @Field('text') headerName = 'Csrf-Token';
+  @Field('leyyo.core.PlainText') headerName = 'Csrf-Token';
   /** The field of a form (url-encoded or multipart) a plain HTML form sends the token back in. */
-  @Field('text') fieldName = '_csrf';
+  @Field('leyyo.core.PlainText') fieldName = '_csrf';
   /** Methods that change nothing and are never checked. */
-  @Field('List<text>') safeMethods: string[] = ['GET', 'HEAD', 'OPTIONS'];
+  @Field('List<leyyo.core.PlainText>') safeMethods: string[] = ['GET', 'HEAD', 'OPTIONS'];
 }

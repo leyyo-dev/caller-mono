@@ -4,5 +4,5 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.caller.CallerAgentConfig', { prefix: 'CALLER_AGENT', switchable: true })
 export class CallerAgentConfig {
   /** The header read. */
-  @Field('text') header = 'User-Agent';
+  @Field('leyyo.core.PlainText') header = 'User-Agent';
 }

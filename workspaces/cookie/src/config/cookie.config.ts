@@ -16,12 +16,12 @@ export class CallerCookieConfig {
   /** `SameSite`: `lax` (default), `strict` or `none` (`none` needs `Secure`). */
   @Field('leyyo.caller.CookieSameSite') sameSite: CookieSameSite = 'lax';
   /** `Path` of a cookie that gives none. */
-  @Field('text') path = '/';
+  @Field('leyyo.core.PlainText') path = '/';
   /** `Domain` of a cookie that gives none; none by default (the host of the answer). */
-  @Field('text | undefined') domain: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') domain: string | undefined;
   /**
    * The secrets of signed cookies, newest first: the first signs, every one verifies, so a secret
    * is rotated by putting the new one in front.
    */
-  @Field('List<text>') @Secret() secrets: string[] = [];
+  @Field('List<leyyo.core.PlainText>') @Secret() secrets: string[] = [];
 }
