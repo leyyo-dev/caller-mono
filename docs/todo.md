@@ -14,3 +14,11 @@
   turns a finished call into a 5xx (audit 3, 1.8, 1.9, 2.4).
 - [7][low] Put the **session store** behind a cache-aside layer with a negative cache
   (`session/src/store.ts` near 99; g:cas.1.1, the user, 2026-11-17).
+
+## Docs out of date (user, 2026-11-17)
+
+Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
+
+- [8][mid] `workspaces/geo/README.md` still writes `@Field('text')` / `@Field('integer')`.
+- [9][mid] Say in the README of `@leyyo/caller-geo` that its `IsCountry` (`leyyo.caller.IsCountry`)
+  is not the one of `@leyyo/rule-format` (`leyyo.rule.IsCountry`), and when to use which.
