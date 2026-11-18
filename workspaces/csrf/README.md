@@ -56,14 +56,17 @@ wins when both are there. Every call `@CallerCsrf()` lets through has its token 
 A DTO that refuses unknown fields (`@Dto({ extra: 'reject' })`) declares `_csrf` when a form posts
 to it; the default (`strip`) drops it.
 
-- The cookie is signed with `CALLER_COOKIE_SECRETS` of `@leyyo/caller-cookie`, which must be set
-  (a safe call through `@CallerCsrf()` needs it too, to give its page a token).
+- The cookie is written with `cookieJar.setSigned` of `@leyyo/caller-cookie`: encrypted with the
+  key ring of `@leyyo/protect` when it is set up, else signed with `CALLER_COOKIE_SECRETS`; one of
+  them must be there (a safe call through `@CallerCsrf()` needs it too, to give its page a token).
 - The cookie is `__Host-csrf` (`Path=/`, no `Domain`) while the cookie defaults are `Secure`
   without a `Domain`, so a sibling subdomain cannot plant one; else `csrf`.
 - When the call has a session (`caller.sessionId`: the `sid` of a token, or the session of
   `@leyyo/caller-session` with `@CallerSessionId()` on the call), the token is bound to it:
-  `<random>.<HMAC-SHA256 of the session id and the random part>`, made with the first cookie
-  secret. A call of the session refuses a token of another session or of none, and a page of the
+  `<random>.<binding>`, the binding being the session id and the random part protected by the
+  key ring for the purpose `caller.csrf` when `@leyyo/protect` is set up (the session id is not
+  readable in the token), else their HMAC-SHA256 made with the first cookie secret; a binding of
+  the secrets is still accepted while they are set. A call of the session refuses a token of another session or of none, and a page of the
   session replaces such a token. A call without a session takes any token of its cookie.
 - A sign-in changes the session, so the token the sign-in call came with (bound to no or the old
   session) no longer fits: the next call that changes something would be refused (403) until a

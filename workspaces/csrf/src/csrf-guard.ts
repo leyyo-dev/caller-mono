@@ -13,6 +13,9 @@ const FORM_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data'];
 /** The prefix of a cookie the browser keeps to this host only, sent only over HTTPS. */
 const HOST_PREFIX = '__Host-';
 
+/** The purpose of the session binding of a token, with the key ring of `@leyyo/protect`. */
+const PURPOSE = 'caller.csrf';
+
 /** Gives a page its CSRF token and checks the token of a call that changes something. */
 export interface CsrfGuard {
   /** Settings in code, over `CALLER_CSRF_*`. */
@@ -22,10 +25,14 @@ export interface CsrfGuard {
    * cookie; kept in the context (`csrfContext.token`). The page sends it back in the `Csrf-Token`
    * header, or the `_csrf` field of a form, of every call that changes something (answer it in a
    * body or a page the browser loads). When the call has a session (`caller.sessionId`), the
-   * token is bound to it (`<random>.<HMAC of the session id and the random part>`, made with the
-   * first cookie secret); a known token bound to no or another session is replaced. The cookie is
-   * `__Host-csrf` when the cookie defaults are `Secure` without a `Domain`, else `csrf`.
-   * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without `CALLER_COOKIE_SECRETS`.
+   * token is bound to it: `<random>.<binding>`, the binding being the session id and the random
+   * part protected by the key ring of `@leyyo/protect` for the purpose `caller.csrf` when it is set
+   * up (`cookieJar.protection`), else their HMAC made with the first cookie secret; a known token
+   * bound to no or another session is replaced. The cookie (protected or signed by
+   * `cookieJar.setSigned`) is `__Host-csrf` when the cookie defaults are `Secure` without a
+   * `Domain`, else `csrf`.
+   * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without protection and
+   * `CALLER_COOKIE_SECRETS`.
    */
   token(ctx: HandlerContext): string;
   /**
@@ -35,7 +42,8 @@ export interface CsrfGuard {
    * `POST /login` by XHR): the token the call came with is bound to no or the old session, so the
    * next call that changes something would be refused (403) until a safe call gave a new one.
    * Answer the returned token in the body, as a page does.
-   * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without `CALLER_COOKIE_SECRETS`.
+   * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without protection and
+   * `CALLER_COOKIE_SECRETS`.
    */
   renew(ctx: HandlerContext): string;
   /**
@@ -44,8 +52,8 @@ export interface CsrfGuard {
    * (url-encoded or multipart), which a plain HTML form can send; the header wins when both are
    * there. A call that passes has its token in the context (`csrfContext.token`), a safe one gets
    * one (`token`), so its page can write it into a form.
-   * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` for a safe call without
-   * `CALLER_COOKIE_SECRETS`.
+   * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` for a safe call without protection
+   * and `CALLER_COOKIE_SECRETS`.
    */
   verify(ctx: HandlerContext): boolean;
 }
@@ -78,11 +86,8 @@ class CsrfGuardImpl implements CsrfGuard {
     sessionId: string | undefined,
   ): string {
     const random = randomBytes(24).toString('base64url');
-    const secret = cookieJar.settings.current?.secrets[0];
-    const token =
-      sessionId === undefined || secret === undefined
-        ? random
-        : `${random}.${this._mac(secret, sessionId, random)}`;
+    const binding = sessionId === undefined ? undefined : this._bind(sessionId, random);
+    const token = binding === undefined ? random : `${random}.${binding}`;
     cookieJar.setSigned(ctx, cookie.name, token, cookie.options);
     this._keep(token);
     return token;
@@ -129,8 +134,23 @@ class CsrfGuardImpl implements CsrfGuard {
   }
 
   /**
-   * Whether `token` belongs to the session: always without one; with one, its MAC part is the
-   * HMAC of the session id and its random part by one of the cookie secrets.
+   * The binding of a token's random part to a session: the session id and the random part
+   * protected by the key ring (purpose `caller.csrf`) when `@leyyo/protect` is set up, else their
+   * HMAC with the first cookie secret; `undefined` without either (the token stays unbound).
+   */
+  private _bind(sessionId: string, random: string): string | undefined {
+    const protection = cookieJar.protection;
+    if (protection !== undefined) {
+      return protection.forPurpose(PURPOSE).protect(`${sessionId}.${random}`);
+    }
+    const secret = cookieJar.settings.current?.secrets[0];
+    return secret === undefined ? undefined : this._mac(secret, sessionId, random);
+  }
+
+  /**
+   * Whether `token` belongs to the session: always without one; with one, its binding part is
+   * the session id and its random part protected by the key ring, or their HMAC by one of the
+   * cookie secrets (a token made before the key ring was set up keeps working).
    */
   private _isBound(token: string, sessionId: string | undefined): boolean {
     if (sessionId === undefined) {
@@ -142,6 +162,17 @@ class CsrfGuardImpl implements CsrfGuard {
     }
     const random = token.slice(0, dot);
     const mac = token.slice(dot + 1);
+    const protection = cookieJar.protection;
+    if (protection !== undefined) {
+      try {
+        const bound = protection.forPurpose(PURPOSE).unprotect(mac);
+        if (this._isEqual(bound, `${sessionId}.${random}`)) {
+          return true;
+        }
+      } catch {
+        // Not a binding of the key ring (changed, or an HMAC of the secrets): check the secrets.
+      }
+    }
     const secrets = cookieJar.settings.current?.secrets ?? [];
     return secrets.some((secret) => this._isEqual(this._mac(secret, sessionId, random), mac));
   }

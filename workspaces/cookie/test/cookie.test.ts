@@ -11,6 +11,9 @@ import {
   HTTP_COOKIES,
   type RequestCookies,
 } from '@leyyo/caller-cookie';
+import { dataProtection, keyRing } from '@leyyo/protect';
+import { MemoryKeyStore } from '@leyyo/protect/testing';
+import { randomBytes } from 'node:crypto';
 import { sign } from 'cookie-signature';
 import { handlerContext, inCall, type SetCookie } from '../../../test/support.ts';
 
@@ -129,5 +132,73 @@ describe('[1.3] writing and deleting', () => {
     );
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SAME_SITE: 'strict' })] });
     assert.equal(config.get(CallerCookieConfig).sameSite, 'strict');
+  });
+});
+
+/** Sets up `@leyyo/protect` on a memory store with a master key and the given config values. */
+async function useProtection(values: Record<string, string> = {}): Promise<void> {
+  config.load({
+    sources: [
+      testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64'), ...values }),
+    ],
+  });
+  dataProtection.configure({ store: new MemoryKeyStore() });
+  await keyRing.refresh();
+}
+
+describe('[1.4] protected by the key ring of @leyyo/protect', () => {
+  afterEach(() => {
+    dataProtection.$testReset();
+  });
+
+  test('[1.4.1] setSigned encrypts the value; it is read back in signed, unreadable in the header', async () => {
+    await useProtection();
+    assert.equal(cookieJar.protection, dataProtection);
+    const { set } = await call(undefined, (ctx) => {
+      cookieJar.setSigned(ctx, 'session', 'user-42');
+    });
+    const value = set[0]?.value ?? '';
+    assert.ok(value.startsWith('p:'));
+    assert.equal(value.includes('user-42'), false);
+    const { cookies } = await call(`session=${encodeURIComponent(value)}`);
+    testMatch.same(cookies?.signed, { session: 'user-42' });
+  });
+
+  test('[1.4.2] a changed value, or one moved to another cookie, is left out', async () => {
+    await useProtection();
+    const { set } = await call(undefined, (ctx) => {
+      cookieJar.setSigned(ctx, 'session', 'user-42');
+    });
+    const value = set[0]?.value ?? '';
+    const changed = `${value.slice(0, -2)}${value.endsWith('AA') ? 'BB' : 'AA'}`;
+    const { cookies } = await call(
+      `session=${encodeURIComponent(changed)}; admin=${encodeURIComponent(value)}; junk=p%3Axyz`,
+    );
+    testMatch.same(cookies?.signed, {});
+    assert.equal(cookies?.plain['admin'], value);
+  });
+
+  test('[1.4.3] legacy cookies signed with the secrets are still read', async () => {
+    await useProtection({ CALLER_COOKIE_SECRETS: 'new;old' });
+    const legacy = `s:${sign('u1', 'old')}`;
+    const { cookies } = await call(`session=${encodeURIComponent(legacy)}`);
+    testMatch.same(cookies?.signed, { session: 'u1' });
+  });
+
+  test('[1.4.4] without a loaded key ring a protected cookie is not read and secrets sign', async () => {
+    await useProtection({ CALLER_COOKIE_SECRETS: 'new' });
+    const { set } = await call(undefined, (ctx) => {
+      cookieJar.setSigned(ctx, 'session', 'u1');
+    });
+    dataProtection.$testReset();
+    assert.equal(cookieJar.protection, undefined);
+    const { cookies, set: signed } = await call(
+      `session=${encodeURIComponent(set[0]?.value ?? '')}`,
+      (ctx) => {
+        cookieJar.setSigned(ctx, 'other', 'u2');
+      },
+    );
+    testMatch.same(cookies?.signed, {});
+    assert.equal(signed[0]?.value, `s:${sign('u2', 'new')}`);
   });
 });

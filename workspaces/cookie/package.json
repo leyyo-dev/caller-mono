@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-cookie",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Caller middleware of the Leyyo platform: cookies read and signed, and the secure defaults of the cookies an answer sets",
   "keywords": [
     "leyyo",
@@ -57,16 +57,23 @@
   "peerDependencies": {
     "@leyyo/core": "^2.0.0",
     "@leyyo/server": "^2.0.0",
-    "@leyyo/caller": "^2.0.0"
+    "@leyyo/caller": "^2.0.0",
+    "@leyyo/protect": "^2.0.0"
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.0",
     "@leyyo/server": "^2.0.0",
     "@leyyo/caller": "*",
-    "@types/cookie-signature": "^1.1.2"
+    "@types/cookie-signature": "^1.1.2",
+    "@leyyo/protect": "^2.0.0"
   },
   "dependencies": {
     "cookie": "^2.0.2",
     "cookie-signature": "^1.2.2"
+  },
+  "peerDependenciesMeta": {
+    "@leyyo/protect": {
+      "optional": true
+    }
   }
 }

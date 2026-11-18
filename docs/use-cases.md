@@ -297,6 +297,38 @@ create(input: NewOrderDto): Promise<OrderDto> { ... }
 - Forms and scripts work the same way; the header wins when both are sent.
 - No package depends on the template engine: the token is a context field marked `render`.
 
+## Cookies and CSRF tokens on a key ring that rotates (2026-11-18)
+
+**Situation.** A session cookie signed with a secret is readable by the browser (and by whatever
+reads its storage), and the secret is one value that someone has to rotate by hand. A team wants
+the cookie unreadable and its keys rotated on their own, without logging everyone out.
+
+**In NestJS.** cookie-parser signs with secrets; encryption means express-session's store or a
+hand-written cipher around `res.cookie`, and the key rotation is the team's own work. ASP.NET Core
+does it with its Data Protection API.
+
+**What Leyyo offers.** When `@leyyo/protect` is set up (an optional peer: imported by the
+application, a key store, `PROTECT_MASTER_KEYS`), `cookieJar.setSigned` encrypts the value with
+the key ring for the purpose `caller.cookie` and the cookie's name (`p:<payload>`), and the CSRF
+token is bound to its session through the purpose `caller.csrf`. Nothing else changes in the code.
+
+```ts
+import { dataProtection } from '@leyyo/protect';
+import { EntityKeyStore } from '@leyyo/protect-entity';
+
+dataProtection.configure({ store: new EntityKeyStore() });
+cookieJar.setSigned(ctx, 'sid', sessionId); // p:<AES-256-GCM payload>, unreadable in the browser
+```
+
+**What it brings.**
+
+- The browser sees no session id, user id or cart in a cookie, and a value cannot be moved from
+  one cookie to another.
+- Keys rotate every 90 days on their own; old cookies keep working until their key is revoked.
+- Moving from secrets to the key ring logs nobody out: `s:` cookies and HMAC-bound CSRF tokens of
+  `CALLER_COOKIE_SECRETS` are still read while the secrets stay set.
+- Without `@leyyo/protect` nothing is loaded and the secrets work as before.
+
 ## Rate limits on every transport (2026-11-14)
 
 **Situation.** A login route allows five attempts a minute per IP; the whole API allows a hundred

@@ -1,6 +1,7 @@
 import { CALL_REQUEST, DeveloperError, token, type HandlerContext } from '@leyyo/core';
 import { CallerSettings } from '@leyyo/caller';
 import { HTTP_RESPONSE, type CookieOptions, type HttpResponseControl } from '@leyyo/server';
+import type { DataProtection } from '@leyyo/protect';
 import { parseCookie } from 'cookie';
 import { sign, unsign } from 'cookie-signature';
 import { CallerCookieConfig } from './config/cookie.config.ts';
@@ -9,7 +10,11 @@ import { CallerCookieConfig } from './config/cookie.config.ts';
 export interface RequestCookies {
   /** Every cookie of the `Cookie` header, as sent (a signed one with its signature). */
   readonly plain: Readonly<Record<string, string>>;
-  /** The signed cookies whose signature one of the secrets verifies, without the signature. */
+  /**
+   * The cookies whose integrity holds, without their prefix: those protected by the key ring
+   * (`p:`, encrypted, when `@leyyo/protect` is set up) and those signed with one of the secrets
+   * (`s:`). A cookie that fails either check is left out, never thrown.
+   */
   readonly signed: Readonly<Record<string, string>>;
 }
 
@@ -19,10 +24,29 @@ export const HTTP_COOKIES = token<RequestCookies>('leyyo.caller.HttpCookies');
 /** What a signed cookie starts with, as `cookie-parser` writes it. */
 const SIGNED = 's:';
 
+/** What a cookie protected by the key ring of `@leyyo/protect` starts with. */
+const PROTECTED = 'p:';
+
+/** The purpose of the cookies protected by the key ring; the cookie's name is a nested purpose. */
+const PURPOSE = 'caller.cookie';
+
+/**
+ * The key under which `@leyyo/protect` keeps its `dataProtection` on `globalThis`
+ * (`DATA_PROTECTION_KEY`); read there, so the package is an optional peer that is never imported.
+ */
+const DATA_PROTECTION = Symbol.for('@leyyo/protect/protection');
+
 /** Reads the cookies of a call and sets the cookies of its answer with the defaults. */
 export interface CookieJar {
   /** Settings in code, over `CALLER_COOKIE_*`. */
   readonly settings: CallerSettings<CallerCookieConfig>;
+  /**
+   * The data protection of `@leyyo/protect` when it is set up (installed, imported by the
+   * application and its key ring loaded); `undefined` otherwise. With it, `setSigned` encrypts
+   * with the key ring instead of signing with the secrets, and CSRF tokens are bound to their
+   * session through it.
+   */
+  readonly protection: DataProtection | undefined;
   /**
    * The cookies of the request of `ctx` (`CALL_REQUEST`; of the upgrade request for a WebSocket
    * message): plain and verified signed ones; empty without a request.
@@ -52,8 +76,12 @@ export interface CookieJar {
    */
   clear(ctx: HandlerContext, name: string, options?: Pick<CookieOptions, 'path' | 'domain'>): void;
   /**
-   * Sets a signed cookie in the answer of `ctx`, signed with the first secret.
-   * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without secrets,
+   * Sets a cookie whose value the client cannot change unseen. With `@leyyo/protect` set up
+   * (`protection`), the value is encrypted and authenticated with the key ring, for the purpose
+   * `caller.cookie` and the cookie's name (`p:<payload>`), so the browser cannot read it either and
+   * a value cannot be moved to another cookie; else it is signed with the first secret
+   * (`s:<value>.<HMAC>`, readable by the browser). Both kinds are read back in `signed`.
+   * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without protection and secrets,
    * `leyyo.caller.cookie.no-answer` outside an HTTP call.
    */
   setSigned(ctx: HandlerContext, name: string, value: string, options?: CookieOptions): void;
@@ -74,16 +102,25 @@ class CookieJarImpl implements CookieJar {
       }
     }
     const secrets = this.settings.current?.secrets ?? [];
+    const protection = this.protection;
     const signed: Record<string, string> = {};
     for (const [name, value] of Object.entries(plain)) {
-      if (value.startsWith(SIGNED)) {
-        const verified = this._unsign(value.slice(SIGNED.length), secrets);
-        if (verified !== undefined) {
-          signed[name] = verified;
-        }
+      const verified = value.startsWith(SIGNED)
+        ? this._unsign(value.slice(SIGNED.length), secrets)
+        : value.startsWith(PROTECTED) && protection !== undefined
+          ? this._unprotect(protection, name, value.slice(PROTECTED.length))
+          : undefined;
+      if (verified !== undefined) {
+        signed[name] = verified;
       }
     }
     return { plain, signed };
+  }
+
+  get protection(): DataProtection | undefined {
+    const found = (globalThis as Record<symbol, unknown>)[DATA_PROTECTION] as
+      DataProtection | undefined;
+    return found?.isReady === true ? found : undefined;
   }
 
   get defaults(): CookieOptions {
@@ -108,15 +145,21 @@ class CookieJarImpl implements CookieJar {
   }
 
   setSigned(ctx: HandlerContext, name: string, value: string, options?: CookieOptions): void {
+    const protection = this.protection;
+    if (protection !== undefined) {
+      const payload = protection.forPurpose(PURPOSE).forPurpose(name).protect(value);
+      this.set(ctx, name, PROTECTED + payload, options);
+      return;
+    }
     const secret = this.settings.current?.secrets[0];
     if (secret === undefined) {
       throw new DeveloperError(
         'leyyo.caller.cookie.no-secret',
-        'A signed cookie needs a secret: CALLER_COOKIE_SECRETS',
+        'A signed cookie needs the key ring of @leyyo/protect or a secret: CALLER_COOKIE_SECRETS',
         {
           name,
-          hint: 'A signed cookie carries an HMAC of its value made with the newest secret; without one it cannot be signed or checked later.',
-          fix: `Set CALLER_COOKIE_SECRETS (newest first, separated by ;), or set the cookie unsigned: cookieJar.set(ctx, '${name}', value).`,
+          hint: 'A signed cookie is encrypted with the key ring of @leyyo/protect when it is set up, else it carries an HMAC of its value made with the newest secret; without either it cannot be protected or checked later.',
+          fix: `Set up @leyyo/protect (import it, dataProtection.configure({ store }), PROTECT_MASTER_KEYS), or set CALLER_COOKIE_SECRETS (newest first, separated by ;), or set the cookie unsigned: cookieJar.set(ctx, '${name}', value).`,
         },
       );
     }
@@ -158,6 +201,22 @@ class CookieJarImpl implements CookieJar {
       path: settings.path,
       ...(settings.domain === undefined ? {} : { domain: settings.domain }),
     };
+  }
+
+  /**
+   * The value of a cookie protected by the key ring; `undefined` when it fails (changed, of
+   * another cookie, expired, of a revoked or unknown key): such a cookie counts as missing.
+   */
+  private _unprotect(
+    protection: DataProtection,
+    name: string,
+    payload: string,
+  ): string | undefined {
+    try {
+      return protection.forPurpose(PURPOSE).forPurpose(name).unprotect(payload);
+    } catch {
+      return undefined;
+    }
   }
 
   private _unsign(value: string, secrets: readonly string[]): string | undefined {

@@ -2,8 +2,10 @@ import { Config, Field } from '@leyyo/core';
 
 /**
  * CSRF protection by a double-submit token: `CALLER_CSRF=off` lets every call pass. The token is
- * signed in a cookie with the secrets of `@leyyo/caller-cookie` (`CALLER_COOKIE_SECRETS`) and,
- * when the call has a session (`caller.sessionId`), bound to it by an HMAC.
+ * kept in a cookie of `cookieJar.setSigned` and, when the call has a session (`caller.sessionId`),
+ * bound to it: with the key ring of `@leyyo/protect` when it is set up (the cookie encrypted, the
+ * binding protected for the purpose `caller.csrf`), else with the secrets of
+ * `@leyyo/caller-cookie` (`CALLER_COOKIE_SECRETS`: the cookie signed, the binding an HMAC).
  */
 @Config('leyyo.caller.CallerCsrfConfig', { prefix: 'CALLER_CSRF', switchable: true })
 export class CallerCsrfConfig {

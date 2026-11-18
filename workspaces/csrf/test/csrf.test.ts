@@ -14,6 +14,9 @@ import {
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerCsrf, csrfContext, csrfGuard, CsrfTokenError } from '@leyyo/caller-csrf';
+import { dataProtection, keyRing } from '@leyyo/protect';
+import { MemoryKeyStore } from '@leyyo/protect/testing';
+import { randomBytes } from 'node:crypto';
 import { inCall } from '../../../test/support.ts';
 
 type HttpMethod = HttpRequest['method'];
@@ -320,5 +323,67 @@ describe('[1.2] forms', () => {
     const again = await server.inject({ method: 'GET', path: '/forms', headers: { cookie } });
     assert.ok(String(again.body).includes(`value="${token}"`));
     assert.equal(again.headers['Set-Cookie'], undefined);
+  });
+});
+
+/** Sets up `@leyyo/protect` on a memory store, with the given config values besides the master key. */
+async function useProtection(values: Record<string, string> = {}): Promise<void> {
+  config.$testReset();
+  config.load({
+    sources: [
+      testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64'), ...values }),
+    ],
+  });
+  dataProtection.configure({ store: new MemoryKeyStore() });
+  await keyRing.refresh();
+}
+
+/** A page of the session: its cookie and its token. */
+async function pageOf(sessionId: string | undefined): Promise<{ cookie: string; token: string }> {
+  let token = '';
+  const page = await call('GET', {}, (ctx) => {
+    if (sessionId !== undefined) {
+      caller.set('sessionId', sessionId);
+    }
+    token = csrfGuard.token(ctx);
+  });
+  return { cookie: page.set[0] ?? '', token };
+}
+
+/** A POST of the session with a cookie and a token; answers its error. */
+async function postOf(sessionId: string, cookie: string, token: string): Promise<unknown> {
+  return (
+    await call('POST', { cookie, 'csrf-token': token }, () => {
+      caller.set('sessionId', sessionId);
+    })
+  ).error;
+}
+
+describe('[1.3] with the key ring of @leyyo/protect', () => {
+  afterEach(() => {
+    dataProtection.$testReset();
+  });
+
+  test('[1.3.1] the cookie is encrypted and the token bound to the session by the key ring, without secrets', async () => {
+    await useProtection();
+    const mine = await pageOf('s1');
+    assert.ok(decodeURIComponent(mine.cookie.split('=')[1] ?? '').startsWith('p:'));
+    assert.ok(mine.token.includes('.'));
+    assert.equal(mine.token.includes('s1'), false);
+    assert.equal(await postOf('s1', mine.cookie, mine.token), undefined);
+    const attacker = await pageOf('s2');
+    assert.ok((await postOf('s1', attacker.cookie, attacker.token)) instanceof CsrfTokenError);
+    const unbound = await pageOf(undefined);
+    assert.ok((await postOf('s1', unbound.cookie, unbound.token)) instanceof CsrfTokenError);
+  });
+
+  test('[1.3.2] a pair made with the secrets before the key ring was set up keeps working', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    const before = await pageOf('s1');
+    await useProtection({ CALLER_COOKIE_SECRETS: 'secret' });
+    assert.equal(await postOf('s1', before.cookie, before.token), undefined);
+    const after = await pageOf('s1');
+    assert.notEqual(after.token, before.token);
+    assert.equal(await postOf('s1', after.cookie, after.token), undefined);
   });
 });

@@ -35,13 +35,20 @@ pipeline.use(registry.get(CallerCookie)); // every call; or @CallerCookie() on a
 // In a handler (`ctx` is its HandlerContext):
 const { plain, signed } = ctx.find(HTTP_COOKIES) ?? cookieJar.read(ctx);
 cookieJar.set(ctx, 'theme', 'dark', { maxAge: 86_400 }); // with the defaults
-cookieJar.setSigned(ctx, 'session', sessionId); // `s:` + signature of the first secret
+cookieJar.setSigned(ctx, 'session', sessionId); // `p:` encrypted with @leyyo/protect, else `s:` signed
 cookieJar.clear(ctx, 'theme');
 ```
 
 - `@CallerCookie()` reads the `Cookie` header into `HTTP_COOKIES`: `plain` holds every cookie,
   `signed` the ones whose signature a secret verifies (without the signature). It also gives the
   answer's `setCookie` the defaults, so `ctx.find(HTTP_RESPONSE).setCookie(...)` gets them too.
+- With `@leyyo/protect` set up (an optional peer: imported by the application, its key ring
+  loaded; `cookieJar.protection`), `setSigned` encrypts the value with the key ring for the
+  purpose `caller.cookie` and the cookie's name: `p:<payload>`, unreadable in the browser and not
+  movable to another cookie. `signed` holds the `p:` cookies that the ring reads and the `s:`
+  cookies that a secret verifies, so a move from secrets to the key ring logs nobody out; a `p:`
+  cookie that fails (changed, expired, revoked key) is left out. Without it, the secrets sign as
+  before, and `setSigned` without either is `leyyo.caller.cookie.no-secret`.
 - `cookieJar.set`, `clear` and `setSigned` write with the defaults also on a route without the
   middleware; outside an HTTP call they are a developer error (`leyyo.caller.cookie.no-answer`).
 - The defaults fill only what a cookie does not give itself. With `CALLER_COOKIE=off` the
