@@ -20,6 +20,16 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 caller
+🟩 middleware
+🟩 session
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/caller-session
 
 Sessions of HTTP calls: the session id travels in a cookie (signed with the secrets of

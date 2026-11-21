@@ -20,6 +20,16 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 caller
+🟩 middleware
+🟩 csrf
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/caller-csrf
 
 CSRF protection for routes that browsers call with cookies: a double-submit token. The page gets

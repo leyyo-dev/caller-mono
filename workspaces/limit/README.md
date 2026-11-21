@@ -12,6 +12,18 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 caller
+🟩 middleware
+🟩 rate-limit
+🟩 throttle
+🟩 slow-down
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/caller-limit
 
 Rate limiting of HTTP, GraphQL, WebSocket and gRPC calls: each caller (by IP, user, client,

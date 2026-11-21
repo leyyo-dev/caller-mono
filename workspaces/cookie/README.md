@@ -20,6 +20,16 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 caller
+🟩 middleware
+🟩 cookie
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/caller-cookie
 
 Cookies of an HTTP call: the cookies of the request, read and the signed ones verified, and the
