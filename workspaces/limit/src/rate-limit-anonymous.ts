@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['by-ip', 'skip', 'shared'] as const;
 /**
  * What the rate limiter does with a call whose caller it cannot tell apart (the `by` field is not

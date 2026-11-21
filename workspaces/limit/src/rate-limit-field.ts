@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['ip', 'user', 'client', 'session'] as const;
 /** The field of `caller` a caller is counted by: `ip`, `user`, `client` or `session`. */
 export type RateLimitField = (typeof ITEMS)[number];

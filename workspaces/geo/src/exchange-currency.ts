@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['try', 'usd', 'eur', 'inr'] as const;
 /**
  * The currencies every amount of an exchange portion is stored in (`@Exchange` of `@leyyo/entity`),

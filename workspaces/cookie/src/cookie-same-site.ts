@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['lax', 'strict', 'none'] as const;
 /** The `SameSite` attribute of a cookie: `lax`, `strict` or `none` (`none` needs `Secure`). */
 export type CookieSameSite = (typeof ITEMS)[number];
