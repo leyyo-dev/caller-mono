@@ -105,7 +105,12 @@ class IpResolverImpl implements IpResolver {
   }
 
   async locate(ip: string): Promise<IpLocation | undefined> {
-    this._geoip ??= import('geoip-lite');
+    // geoip-lite is CommonJS: under Node.js its functions come as `default` of the module, under
+    // Vitest also as named exports; take them where they are.
+    this._geoip ??= import('geoip-lite').then((m) => {
+      const loaded = m as unknown as typeof geoipLite & { default?: typeof geoipLite };
+      return loaded.default ?? loaded;
+    });
     const geoip = await this._geoip;
     return this._locations.get(ip, (address) => {
       const found = geoip.lookup(address);
