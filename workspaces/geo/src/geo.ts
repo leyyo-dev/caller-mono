@@ -1,7 +1,7 @@
 import ct from 'countries-and-timezones';
 import countryToCurrency from 'country-to-currency';
 import * as currencyCodes from 'currency-codes';
-import * as isoCountries from 'i18n-iso-countries';
+import isoCountries from 'i18n-iso-countries';
 import type { Country, Currency, Geo, TimeZone } from './types.ts';
 
 const currencyOf: Readonly<Record<string, string>> = countryToCurrency;

@@ -9,4 +9,4 @@ export { IsCountry, IsCurrency, IsTimeZone } from './rules.ts';
 export { default as countriesAndTimezones } from 'countries-and-timezones';
 export { default as countryToCurrency } from 'country-to-currency';
 export * as currencyCodes from 'currency-codes';
-export * as isoCountries from 'i18n-iso-countries';
+export { default as isoCountries } from 'i18n-iso-countries';
