@@ -7,7 +7,7 @@ reader, the shared parts) lives in `workspaces/base`; every other package lives 
 `workspaces/{role}` and is published as `@leyyo/caller-{role}` (`workspaces/ip` is
 `@leyyo/caller-ip`). The root `workspaces` field lists them in build order. Versions, commits,
 banners and publishing come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI
-runs needs it. The decisions are in `docs/design.md`, open work in `docs/todo.md`.
+runs needs it. The decisions are in `docs/design.md`, open work in `docs/todo.md` of leyyo/common-mono.
 
 ## Dependencies
 

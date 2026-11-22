@@ -1,7 +1,7 @@
 # Design
 
 The decisions of the caller middleware that are not obvious from the code. The rules of the
-repository are in `CONTRIBUTING.md`; open work is in `docs/todo.md`.
+repository are in `CONTRIBUTING.md`; open work is in `docs/todo.md` of leyyo/common-mono.
 
 ## 1. Forwarded headers (`@leyyo/caller-ip`)
 

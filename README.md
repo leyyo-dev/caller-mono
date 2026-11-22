@@ -59,4 +59,4 @@ currencies and time zones.
 | `leyyo publish`            | pushes, tests, builds and publishes to Verdaccio what it lacks |
 
 See `CONTRIBUTING.md` for the rules of the repository, `docs/design.md` for the decisions and
-`docs/todo.md` for what comes next.
+`docs/todo.md` of leyyo/common-mono for what comes next.
