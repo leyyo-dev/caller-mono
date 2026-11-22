@@ -31,8 +31,8 @@ function passes(rule: FieldDecorator, value: unknown): boolean {
   }
 }
 
-describe('[1.1] countries', () => {
-  test('[1.1.1] finds a country by alpha-2, alpha-3 or numeric code, in any case', () => {
+describe('countries', () => {
+  test('[caller-t116] finds a country by alpha-2, alpha-3 or numeric code, in any case', () => {
     const turkey = geo.findCountry('tr');
     testMatch.like(turkey, { code: 'TR', alpha3: 'TUR', numeric: '792', currency: 'TRY' });
     assert.ok(turkey?.timeZones.includes('Europe/Istanbul'));
@@ -41,7 +41,7 @@ describe('[1.1] countries', () => {
     assert.equal(geo.findCountry('XX'), undefined);
   });
 
-  test('[1.1.2] lists every country and names it in a language', () => {
+  test('[caller-t117] lists every country and names it in a language', () => {
     assert.ok(geo.countries().length > 240);
     assert.equal(geo.countryName('DE', 'tr'), 'Almanya');
     assert.equal(geo.countryName('DE', 'en'), 'Germany');
@@ -49,8 +49,8 @@ describe('[1.1] countries', () => {
   });
 });
 
-describe('[1.2] currencies', () => {
-  test('[1.2.1] finds a currency by alpha or numeric code with the countries that use it', () => {
+describe('currencies', () => {
+  test('[caller-t118] finds a currency by alpha or numeric code with the countries that use it', () => {
     const euro = geo.findCurrency('eur');
     testMatch.like(euro, { code: 'EUR', numeric: '978', digits: 2, name: 'Euro' });
     assert.ok(euro?.countries.includes('DE'));
@@ -60,8 +60,8 @@ describe('[1.2] currencies', () => {
   });
 });
 
-describe('[1.3] time zones', () => {
-  test('[1.3.1] finds a time zone with its offsets and countries, aliases included', () => {
+describe('time zones', () => {
+  test('[caller-t119] finds a time zone with its offsets and countries, aliases included', () => {
     testMatch.like(geo.findTimeZone('Europe/Istanbul'), {
       countries: ['TR'],
       utcOffsetMinutes: 180,
@@ -74,28 +74,28 @@ describe('[1.3] time zones', () => {
   });
 });
 
-describe('[1.4] validators', () => {
-  test('[1.4.1] IsCountry takes upper-case alpha-2 codes only', () => {
+describe('validators', () => {
+  test('[caller-t120] IsCountry takes upper-case alpha-2 codes only', () => {
     assert.equal(passes(IsCountry(), 'TR'), true);
     assert.equal(passes(IsCountry(), 'tr'), false);
     assert.equal(passes(IsCountry(), 'TUR'), false);
     assert.equal(passes(IsCountry(), 'XX'), false);
   });
 
-  test('[1.4.2] IsCurrency takes upper-case alpha codes only', () => {
+  test('[caller-t121] IsCurrency takes upper-case alpha codes only', () => {
     assert.equal(passes(IsCurrency(), 'TRY'), true);
     assert.equal(passes(IsCurrency(), 'try'), false);
     assert.equal(passes(IsCurrency(), 949), false);
   });
 
-  test('[1.4.3] IsTimeZone takes IANA names', () => {
+  test('[caller-t122] IsTimeZone takes IANA names', () => {
     assert.equal(passes(IsTimeZone(), 'Europe/Istanbul'), true);
     assert.equal(passes(IsTimeZone(), 'GMT+3'), false);
   });
 });
 
-describe('[1.5] libraries', () => {
-  test('[1.5.1] re-exports the wrapped libraries', () => {
+describe('libraries', () => {
+  test('[caller-t123] re-exports the wrapped libraries', () => {
     assert.equal(isoCountries.alpha2ToAlpha3('TR'), 'TUR');
     assert.equal(currencyCodes.code('TRY')?.digits, 2);
     assert.equal(countryToCurrency.TR, 'TRY');

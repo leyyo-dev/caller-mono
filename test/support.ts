@@ -130,19 +130,18 @@ export async function runCheck(
 }
 
 /**
- * The guard tests of a package (`src/guard.ts`, the first import of its entry point), as the
- * suite `[file.1]`: it is registered under its shared symbol, and loading a second copy fails
+ * The guard tests of a package (`src/guard.ts`, the first import of its entry point): it is
+ * registered under its shared symbol, and loading a second copy fails
  * with `leyyo.core.package.duplicate`. `resets` are the packages forgotten before loading again.
  */
 export function guardSuite(
-  file: number,
+  _file: number,
   packageName: string,
   load: () => Promise<unknown>,
   resets: readonly string[],
 ): void {
-  const id = String(file);
-  describe(`[${id}.1] one copy per process`, () => {
-    test(`[${id}.1.1] the key is set on globalThis under the shared symbol`, async () => {
+  describe(`one copy per process`, () => {
+    test(`[caller-t29] the key is set on globalThis under the shared symbol`, async () => {
       await load();
       assert.equal(
         (globalThis as Record<symbol, unknown>)[Symbol.for(`${packageName}/registry`)],
@@ -151,7 +150,7 @@ export function guardSuite(
       assert.equal(packageGuard.has(packageName), true);
     });
 
-    test(`[${id}.1.2] importing the package again throws a duplicate-package error with its name`, async () => {
+    test(`[caller-t30] importing the package again throws a duplicate-package error with its name`, async () => {
       await load();
       vi.resetModules();
       for (const name of resets) {

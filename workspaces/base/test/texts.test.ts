@@ -7,8 +7,8 @@ const en = JSON.parse(
   readFileSync(new URL('../src/assets/i18n/en.json', import.meta.url), 'utf8'),
 ) as Record<string, Record<string, unknown>>;
 
-describe('[3.1] en texts', () => {
-  test('[3.1.1] every OriginKind value has a text', () => {
+describe('en texts', () => {
+  test('[caller-t68] every OriginKind value has a text', () => {
     const texts = en['leyyo.caller.OriginKind'] ?? {};
     for (const value of OriginKindItems) {
       assert.equal(typeof texts[value] === 'string' && texts[value] !== '', true, value);

@@ -41,6 +41,8 @@ caller.ip; // personal data: masked in logs
 - The fields travel on to the services this call calls, in W3C `baggage`, when they trust it.
 - An own enricher is `defineCallerEnricher(fqn, (ctx) => ...)`; enrichers never end a call.
 
+**caller-u11**
+
 ## The real client address behind proxies (2026-11-13)
 
 **Situation.** Behind a load balancer and an ingress, the connection's address is the proxy's.
@@ -71,6 +73,8 @@ CALLER_IP_FORWARDED_HEADERS='Forwarded'
 the operator knows which one the proxies write, and a precedence would let a client send the
 other.
 
+**caller-u12**
+
 ## Country, time zone and VPN flag of the address
 
 **Situation.** A shop shows prices in the caller's currency, a fraud rule flags VPN traffic, an
@@ -86,6 +90,8 @@ internal route trusts the office's addresses.
 
 - Country and time zone without a service call.
 - Office and VPN ranges are settings, not code.
+
+**caller-u13**
 
 ## Refusing outdated mobile apps (2026-11-13)
 
@@ -114,6 +120,8 @@ pipeline.use(registry.get(CallerAppCheck));
 **Why it is shaped this way.** Not 426 Upgrade Required: RFC 9110 keeps it for a switch of
 protocol, and a newer app is not one.
 
+**caller-u14**
+
 ## Where a call comes from, and refusing forbidden hosts (2026-11-13)
 
 **Situation.** A service wants to know whether a call comes from its own front end, a developer
@@ -138,6 +146,8 @@ pipeline.use(registry.get(CallerOriginCheck));
 - The check classifies the call itself, so a missing enricher can never make it pass silently.
 - Off by default, like the app check.
 
+**caller-u15**
+
 ## Headers in the query, but never the dangerous ones (2026-11-15)
 
 **Situation.** Some clients cannot send headers: a browser's WebSocket upgrade, a link. They put
@@ -160,6 +170,8 @@ strings (`?access_token=`) are common.
 
 **Why it is shaped this way.** The list has no setting: a switch would make the rule "off by
 default" instead of "never". A WebSocket client authenticates with its first message instead.
+
+**caller-u16**
 
 ## The caller fields from the gateway in one header (2026-11-15)
 
@@ -198,6 +210,8 @@ callerGateway.write(headers); // removes a Caller the client sent, writes its ow
 **Why it is shaped this way.** The header has no signature because no security decision rests on
 it: refusals happen at the gateway, and the check packages keep reading their own headers.
 
+**caller-u17**
+
 ## The caller's language for the whole call
 
 **Situation.** Errors, texts and outgoing calls must use the caller's language, picked from
@@ -215,6 +229,8 @@ the language policy of `@leyyo/core` and sets the call's language (`callLanguage
   pass it on.
 - Regions, scripts and custom locales (`pt-BR`, `en-x-foo-bar`) once `@leyyo/i18n-locale` is
   attached, decided in one place.
+
+**caller-u18**
 
 ## Signed cookies with secure defaults
 
@@ -238,6 +254,8 @@ cookieJar.setSigned(ctx, 'session', sessionId);
   `CALLER_COOKIE=off`.
 - Secrets rotate without logging everyone out.
 - A WebSocket message reads the cookies of its upgrade request.
+
+**caller-u19**
 
 ## Sessions kept in the database, safely (2026-11-14)
 
@@ -268,6 +286,8 @@ session.destroy(); // sign-out
 - With `CALLER_COOKIE=off` sessions refuse every call, instead of trusting unsigned ids.
 - `caller.sessionId` follows `regenerate()` and `destroy()`; a token's session id wins.
 
+**caller-u20**
+
 ## CSRF tokens bound to the session (2026-11-13)
 
 **Situation.** Routes called by browsers with cookies need CSRF protection, also for plain HTML
@@ -296,6 +316,8 @@ create(input: NewOrderDto): Promise<OrderDto> { ... }
 - A token of another session is refused; the `__Host-` cookie cannot be set from a subdomain.
 - Forms and scripts work the same way; the header wins when both are sent.
 - No package depends on the template engine: the token is a context field marked `render`.
+
+**caller-u21**
 
 ## Cookies and CSRF tokens on a key ring that rotates (2026-11-18)
 
@@ -328,6 +350,8 @@ cookieJar.setSigned(ctx, 'sid', sessionId); // p:<AES-256-GCM payload>, unreadab
 - Moving from secrets to the key ring logs nobody out: `s:` cookies and HMAC-bound CSRF tokens of
   `CALLER_COOKIE_SECRETS` are still read while the secrets stay set.
 - Without `@leyyo/protect` nothing is loaded and the secrets work as before.
+
+**caller-u22**
 
 ## Rate limits on every transport (2026-11-14)
 
@@ -362,6 +386,8 @@ rateLimiter.useRedis({ client: redis }); // ioredis; isNodeRedis: true for node-
   client cannot use up the limit of every anonymous caller.
 - A wrong setting fails the config load, not a call.
 
+**caller-u23**
+
 ## Renewing the CSRF token after a sign-in on its own (planned, todo [5])
 
 **Situation.** A sign-in changes the session, so the CSRF token the page holds no longer fits;
@@ -370,17 +396,23 @@ today the sign-in handler calls `csrfGuard.renew(ctx)` itself.
 **What Leyyo plans.** `@leyyo/caller-csrf` follows the session changes of `@leyyo/caller-session`
 (`regenerate()`, `destroy()`) and renews the token itself, so applications no longer call it.
 
+**caller-u24**
+
 ## Time limits on session and limit stores (planned, todo [6])
 
 **What Leyyo plans.** A time limit on the session sweep and on the Redis calls of the rate
 limiter, and a catch around saving the session after the handler, so a hanging store can neither
 stop the sweep for good nor turn a finished call into a 5xx.
 
+**caller-u25**
+
 ## Sessions behind a cache (planned, todo [7])
 
 **What Leyyo plans.** The session store behind the platform's cache-aside layer with a negative
 cache, so a busy service reads its sessions from the cache and an unknown session id does not
 reach the database again and again.
+
+**caller-u26**
 
 ## At parity with NestJS
 
@@ -389,3 +421,5 @@ countries, currencies and time zones (`@leyyo/caller-geo` wraps `i18n-iso-countr
 `currency-codes`, `country-to-currency` and `countries-and-timezones`, with `IsCountry`,
 `IsCurrency` and `IsTimeZone` validators): a Nest team uses the same libraries directly. Leyyo's
 gain there is the shared `caller` context and one copy of each library per process.
+
+**caller-u27**

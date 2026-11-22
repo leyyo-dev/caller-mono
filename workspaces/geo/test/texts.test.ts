@@ -10,22 +10,22 @@ const en = JSON.parse(
 /** Every value ever published; the list may grow, never shrink. Add new values here too. */
 const PUBLISHED = ['try', 'usd', 'eur', 'inr'];
 
-describe('[3.1] exchange currencies', () => {
-  test('[3.1.1] every ExchangeCurrency value has a text', () => {
+describe('exchange currencies', () => {
+  test('[caller-t125] every ExchangeCurrency value has a text', () => {
     const texts = en['leyyo.caller.ExchangeCurrency'] ?? {};
     for (const value of ExchangeCurrencyItems) {
       assert.equal(typeof texts[value] === 'string' && texts[value] !== '', true, value);
     }
   });
 
-  test('[3.1.2] no published value was removed', () => {
+  test('[caller-t126] no published value was removed', () => {
     const items: readonly string[] = ExchangeCurrencyItems;
     for (const value of PUBLISHED) {
       assert.equal(items.includes(value), true, value);
     }
   });
 
-  test('[3.1.3] values are lower-case ISO 4217 codes', () => {
+  test('[caller-t127] values are lower-case ISO 4217 codes', () => {
     for (const value of ExchangeCurrencyItems) {
       assert.equal(/^[a-z]{3}$/.test(value), true, value);
     }

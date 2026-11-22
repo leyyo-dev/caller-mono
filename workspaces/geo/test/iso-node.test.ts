@@ -10,8 +10,8 @@ vi.mock('i18n-iso-countries', async () => {
   return { default: actual.default };
 });
 
-describe('[4.1] i18n-iso-countries loaded as Node.js loads it', () => {
-  test('[4.1.1] alpha-3 and numeric codes and names find the functions under default', () => {
+describe('i18n-iso-countries loaded as Node.js loads it', () => {
+  test('[caller-t124] alpha-3 and numeric codes and names find the functions under default', () => {
     assert.equal(geo.findCountry('tur')?.code, 'TR');
     assert.equal(geo.findCountry('792')?.code, 'TR');
     assert.equal(geo.countryName('DE', 'tr'), 'Almanya');

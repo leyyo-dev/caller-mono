@@ -38,8 +38,8 @@ afterEach(() => {
   cookieJar.settings.$testReset();
 });
 
-describe('[1.1] reading cookies', () => {
-  test('[1.1.1] reads the plain cookies; a signed one counts only when a secret verifies it', async () => {
+describe('reading cookies', () => {
+  test('[caller-t69] reads the plain cookies; a signed one counts only when a secret verifies it', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'new;old' })] });
     const good = `s:${sign('u1', 'old')}`;
     const bad = `s:${sign('u2', 'other')}`;
@@ -50,15 +50,15 @@ describe('[1.1] reading cookies', () => {
     testMatch.same(cookies.signed, { session: 'u1' });
   });
 
-  test('[1.1.2] a request without cookies gives empty lists; CALLER_COOKIE=off reads nothing', async () => {
+  test('[caller-t70] a request without cookies gives empty lists; CALLER_COOKIE=off reads nothing', async () => {
     testMatch.same((await call(undefined)).cookies, { plain: {}, signed: {} });
     config.load({ sources: [testTool.source({ CALLER_COOKIE: 'off' })] });
     assert.equal((await call('a=1')).cookies, undefined);
   });
 });
 
-describe('[1.2] setting cookies', () => {
-  test('[1.2.1] the answer sets cookies with the secure defaults; a cookie wins with its own', async () => {
+describe('setting cookies', () => {
+  test('[caller-t71] the answer sets cookies with the secure defaults; a cookie wins with its own', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_DOMAIN: 'leyyo.net' })] });
     const { set } = await call(undefined, (ctx) => {
       const control = ctx.find(HTTP_RESPONSE);
@@ -75,7 +75,7 @@ describe('[1.2] setting cookies', () => {
     testMatch.like(set[1]?.options, { httpOnly: false, sameSite: 'strict', secure: true });
   });
 
-  test('[1.2.2] setSigned signs with the first secret; without one it is a developer error', async () => {
+  test('[caller-t72] setSigned signs with the first secret; without one it is a developer error', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'new;old' })] });
     const { set } = await call(undefined, (ctx) => {
       cookieJar.setSigned(ctx, 'session', 'u1');
@@ -91,8 +91,8 @@ describe('[1.2] setting cookies', () => {
   });
 });
 
-describe('[1.3] writing and deleting', () => {
-  test('[1.3.1] set writes with the defaults also without the middleware; clear deletes', async () => {
+describe('writing and deleting', () => {
+  test('[caller-t73] set writes with the defaults also without the middleware; clear deletes', async () => {
     const { answer } = await inCall(undefined, (ctx) => {
       cookieJar.set(ctx, 'cart', '3', { maxAge: 3600 });
       cookieJar.clear(ctx, 'cart');
@@ -106,7 +106,7 @@ describe('[1.3] writing and deleting', () => {
     testMatch.like(set[1]?.options, { maxAge: 0, path: '/' });
   });
 
-  test('[1.3.2] outside an HTTP call writing is a developer error', () => {
+  test('[caller-t74] outside an HTTP call writing is a developer error', () => {
     const ctx = handlerContext();
     assert.throws(
       () => {
@@ -116,7 +116,7 @@ describe('[1.3] writing and deleting', () => {
     );
   });
 
-  test('[1.3.3] with CALLER_COOKIE=off a cookie still gets the secure defaults', async () => {
+  test('[caller-t75] with CALLER_COOKIE=off a cookie still gets the secure defaults', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE: 'off' })] });
     const { answer } = await inCall(undefined, (ctx) => {
       cookieJar.set(ctx, 'sid', 'x');
@@ -125,7 +125,7 @@ describe('[1.3] writing and deleting', () => {
     testMatch.same(set[0]?.options, { secure: true, httpOnly: true, sameSite: 'lax', path: '/' });
   });
 
-  test('[1.3.4] an unknown CALLER_COOKIE_SAME_SITE fails the config load', () => {
+  test('[caller-t76] an unknown CALLER_COOKIE_SAME_SITE fails the config load', () => {
     assert.throws(
       () => config.load({ sources: [testTool.source({ CALLER_COOKIE_SAME_SITE: 'loose' })] }),
       ConfigLoadError,
@@ -146,12 +146,12 @@ async function useProtection(values: Record<string, string> = {}): Promise<void>
   await keyRing.refresh();
 }
 
-describe('[1.4] protected by the key ring of @leyyo/protect', () => {
+describe('protected by the key ring of @leyyo/protect', () => {
   afterEach(() => {
     dataProtection.$testReset();
   });
 
-  test('[1.4.1] setSigned encrypts the value; it is read back in signed, unreadable in the header', async () => {
+  test('[caller-t77] setSigned encrypts the value; it is read back in signed, unreadable in the header', async () => {
     await useProtection();
     assert.equal(cookieJar.protection, dataProtection);
     const { set } = await call(undefined, (ctx) => {
@@ -164,7 +164,7 @@ describe('[1.4] protected by the key ring of @leyyo/protect', () => {
     testMatch.same(cookies?.signed, { session: 'user-42' });
   });
 
-  test('[1.4.2] a changed value, or one moved to another cookie, is left out', async () => {
+  test('[caller-t78] a changed value, or one moved to another cookie, is left out', async () => {
     await useProtection();
     const { set } = await call(undefined, (ctx) => {
       cookieJar.setSigned(ctx, 'session', 'user-42');
@@ -178,14 +178,14 @@ describe('[1.4] protected by the key ring of @leyyo/protect', () => {
     assert.equal(cookies?.plain['admin'], value);
   });
 
-  test('[1.4.3] legacy cookies signed with the secrets are still read', async () => {
+  test('[caller-t79] legacy cookies signed with the secrets are still read', async () => {
     await useProtection({ CALLER_COOKIE_SECRETS: 'new;old' });
     const legacy = `s:${sign('u1', 'old')}`;
     const { cookies } = await call(`session=${encodeURIComponent(legacy)}`);
     testMatch.same(cookies?.signed, { session: 'u1' });
   });
 
-  test('[1.4.4] without a loaded key ring a protected cookie is not read and secrets sign', async () => {
+  test('[caller-t80] without a loaded key ring a protected cookie is not read and secrets sign', async () => {
     await useProtection({ CALLER_COOKIE_SECRETS: 'new' });
     const { set } = await call(undefined, (ctx) => {
       cookieJar.setSigned(ctx, 'session', 'u1');

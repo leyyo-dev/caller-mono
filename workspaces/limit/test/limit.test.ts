@@ -43,8 +43,8 @@ afterEach(() => {
   rateLimiter.$testReset();
 });
 
-describe('[1.1] limits', () => {
-  test('[1.1.1] counts the calls of a caller, writes the headers, refuses the one over with 429', async () => {
+describe('limits', () => {
+  test('[caller-t159] counts the calls of a caller, writes the headers, refuses the one over with 429', async () => {
     const options = { points: 2, windowMs: 60_000 };
     testMatch.like((await call(options)).headers, {
       'RateLimit-Limit': '2',
@@ -58,7 +58,7 @@ describe('[1.1] limits', () => {
     assert.equal(over.headers['RateLimit-Remaining'], '0');
   });
 
-  test('[1.1.2] callers are counted apart; with anonymous shared, unknown callers share one counter', async () => {
+  test('[caller-t160] callers are counted apart; with anonymous shared, unknown callers share one counter', async () => {
     const options = { points: 1, windowMs: 60_000, anonymous: 'shared' as const };
     assert.equal((await call(options, { ip: '10.0.0.1' })).error, undefined);
     assert.equal((await call(options, { ip: '10.0.0.2' })).error, undefined);
@@ -66,7 +66,7 @@ describe('[1.1] limits', () => {
     assert.ok((await call(options, {})).error instanceof TooManyRequestsError);
   });
 
-  test('[1.1.3] by user counts the user; the settings give the app-wide limits', async () => {
+  test('[caller-t161] by user counts the user; the settings give the app-wide limits', async () => {
     config.load({
       sources: [testTool.source({ CALLER_LIMIT_POINTS: '1', CALLER_LIMIT_BY: 'user' })],
     });
@@ -75,7 +75,7 @@ describe('[1.1] limits', () => {
     assert.equal((await call(undefined, { userId: 'u2' })).error, undefined);
   });
 
-  test('[1.1.4] delayAfter slows the calls after it; CALLER_LIMIT=off lets every call pass', async () => {
+  test('[caller-t162] delayAfter slows the calls after it; CALLER_LIMIT=off lets every call pass', async () => {
     const options = { points: 10, windowMs: 60_000, delayAfter: 1, delayMs: 40 };
     await call(options);
     assert.ok((await call(options)).ms >= 35);
@@ -84,7 +84,7 @@ describe('[1.1] limits', () => {
     await call(off);
     assert.equal((await call(off)).error, undefined);
   });
-  test('[1.1.5] counts WebSocket messages too; the error carries the wait without a header', async () => {
+  test('[caller-t163] counts WebSocket messages too; the error carries the wait without a header', async () => {
     const options = { points: 1, windowMs: 60_000 };
     assert.equal((await call(options, { ip: '10.0.0.9' }, 'ws')).error, undefined);
     const over = await call(options, { ip: '10.0.0.9' }, 'ws');
@@ -93,7 +93,7 @@ describe('[1.1] limits', () => {
     testMatch.same(over.headers, {});
   });
 
-  test('[1.1.6] by user with anonymous shared, the anonymous calls of a login route are counted together', async () => {
+  test('[caller-t164] by user with anonymous shared, the anonymous calls of a login route are counted together', async () => {
     const options = {
       points: 2,
       windowMs: 60_000,
@@ -106,7 +106,7 @@ describe('[1.1] limits', () => {
     assert.equal((await call(options, { userId: 'u1' })).error, undefined);
   });
 
-  test('[1.1.7] a route without points counts in its own bucket, not in the app one', async () => {
+  test('[caller-t165] a route without points counts in its own bucket, not in the app one', async () => {
     config.load({ sources: [testTool.source({ CALLER_LIMIT_POINTS: '1' })] });
     // The limiter of every call (no options) and the route's (@RateLimit() gives {}).
     assert.equal((await call(undefined)).error, undefined);
@@ -115,7 +115,7 @@ describe('[1.1] limits', () => {
     assert.ok((await call(undefined)).error instanceof TooManyRequestsError);
   });
 
-  test('[1.1.8] windows of one bucket keep their own counters in Redis', async () => {
+  test('[caller-t166] windows of one bucket keep their own counters in Redis', async () => {
     const counts = new Map<string, number>();
     rateLimiter.useRedis({
       client: {
@@ -137,7 +137,7 @@ describe('[1.1] limits', () => {
     assert.equal(counts.size, 2);
   });
 
-  test('[1.1.9] an unknown CALLER_LIMIT_BY fails the load and configure', () => {
+  test('[caller-t167] an unknown CALLER_LIMIT_BY fails the load and configure', () => {
     assert.throws(
       () => config.load({ sources: [testTool.source({ CALLER_LIMIT_BY: 'usr' })] }),
       ConfigLoadError,
@@ -153,7 +153,7 @@ describe('[1.1] limits', () => {
     );
   });
 
-  test('[1.1.10] by default an unknown caller is counted by its IP, never in a counter shared by all', async () => {
+  test('[caller-t168] by default an unknown caller is counted by its IP, never in a counter shared by all', async () => {
     const options = { points: 1, windowMs: 60_000, by: 'user' as const };
     assert.equal((await call(options, { ip: '10.0.0.1' })).error, undefined);
     assert.equal((await call(options, { ip: '10.0.0.2' })).error, undefined);
@@ -161,7 +161,7 @@ describe('[1.1] limits', () => {
     assert.equal((await call(options, { userId: 'u1' })).error, undefined);
   });
 
-  test('[1.1.11] a caller without any key passes uncounted, warned at most once a minute', async () => {
+  test('[caller-t169] a caller without any key passes uncounted, warned at most once a minute', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const lines = logger.$testCapture();
     const options = { points: 1, windowMs: 60_000 };
@@ -189,7 +189,7 @@ describe('[1.1] limits', () => {
     );
   });
 
-  test('[1.1.12] CALLER_LIMIT_ANONYMOUS=shared counts unknown callers together; an unknown value fails', async () => {
+  test('[caller-t170] CALLER_LIMIT_ANONYMOUS=shared counts unknown callers together; an unknown value fails', async () => {
     config.load({
       sources: [testTool.source({ CALLER_LIMIT_POINTS: '1', CALLER_LIMIT_ANONYMOUS: 'shared' })],
     });

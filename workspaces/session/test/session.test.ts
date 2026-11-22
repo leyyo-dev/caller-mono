@@ -48,8 +48,8 @@ afterEach(() => {
   sessions.$testReset();
 });
 
-describe('[1.1] sessions', () => {
-  test('[1.1.1] a value set in one call is there in the next one, through the cookie', async () => {
+describe('sessions', () => {
+  test('[caller-t185] a value set in one call is there in the next one, through the cookie', async () => {
     const first = await call(undefined, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, true);
       sessions.of(ctx).set('cart', [1, 2]);
@@ -63,7 +63,7 @@ describe('[1.1] sessions', () => {
     });
   });
 
-  test('[1.1.2] a call that keeps nothing sets no cookie; a failed call writes nothing', async () => {
+  test('[caller-t186] a call that keeps nothing sets no cookie; a failed call writes nothing', async () => {
     testMatch.same((await call(undefined, () => undefined)).set, []);
     const failed = await call(undefined, (ctx) => {
       sessions.of(ctx).set('cart', [1]);
@@ -73,7 +73,7 @@ describe('[1.1] sessions', () => {
     testMatch.same(failed.set, []);
   });
 
-  test('[1.1.3] with cookie secrets the id is signed, and an unsigned id is not taken', async () => {
+  test('[caller-t187] with cookie secrets the id is signed, and an unsigned id is not taken', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
@@ -89,7 +89,7 @@ describe('[1.1] sessions', () => {
     });
   });
 
-  test('[1.1.4] regenerate gives a new id for the same values; destroy deletes the cookie', async () => {
+  test('[caller-t188] regenerate gives a new id for the same values; destroy deletes the cookie', async () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
@@ -109,7 +109,7 @@ describe('[1.1] sessions', () => {
     testMatch.like(destroyed.set[0]?.options, { maxAge: 0 });
   });
 
-  test('[1.1.5] the document store keeps sessions in a collection', async () => {
+  test('[caller-t189] the document store keeps sessions in a collection', async () => {
     const rows = new Map<string, unknown>();
     const collection: SessionCollection = {
       get: (key) => Promise.resolve(rows.has(key) ? { value: rows.get(key) } : undefined),
@@ -136,7 +136,7 @@ describe('[1.1] sessions', () => {
     });
   });
 
-  test('[1.1.6] a rolling call never brings back a session another call ended', async () => {
+  test('[caller-t190] a rolling call never brings back a session another call ended', async () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
@@ -154,7 +154,7 @@ describe('[1.1] sessions', () => {
     });
   });
 
-  test('[1.1.7] an ended session is deleted when it is met; the document store updates by replace', async () => {
+  test('[caller-t191] an ended session is deleted when it is met; the document store updates by replace', async () => {
     const rows = new Map<string, unknown>();
     const collection: SessionCollection = {
       get: (key) => Promise.resolve(rows.has(key) ? { value: rows.get(key) } : undefined),
@@ -195,7 +195,7 @@ describe('[1.1] sessions', () => {
     assert.equal(rows.size, 0);
   });
 
-  test('[1.1.8] with CALLER_COOKIE=off sessions refuse instead of taking unsigned ids', async () => {
+  test('[caller-t192] with CALLER_COOKIE=off sessions refuse instead of taking unsigned ids', async () => {
     config.load({
       sources: [testTool.source({ CALLER_COOKIE: 'off', CALLER_COOKIE_SECRETS: 'secret' })],
     });
@@ -204,7 +204,7 @@ describe('[1.1] sessions', () => {
     testMatch.like(error, { code: 'leyyo.caller.session.cookie-off' });
   });
 
-  test('[1.1.9] the session id is caller.sessionId: after load, regenerate and destroy', async () => {
+  test('[caller-t193] the session id is caller.sessionId: after load, regenerate and destroy', async () => {
     const first = await call(undefined, (ctx) => {
       assert.equal(caller.sessionId, sessions.of(ctx).id);
       sessions.of(ctx).set('user', 'u1');
@@ -220,7 +220,7 @@ describe('[1.1] sessions', () => {
     });
   });
 
-  test('[1.1.10] @CallerSessionId writes the cookie id before the checks; a token id wins', async () => {
+  test('[caller-t194] @CallerSessionId writes the cookie id before the checks; a token id wins', async () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
@@ -248,7 +248,7 @@ describe('[1.1] sessions', () => {
     testMatch.same(await run('jwt-sid'), ['jwt-sid', 'jwt-sid', 'jwt-sid']);
   });
 
-  test('[1.1.11] the memory store deletes ended sessions every sweep, without waiting for their id', async () => {
+  test('[caller-t195] the memory store deletes ended sessions every sweep, without waiting for their id', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     const store = sessionStores.memory();
     sessions.useStore(store);
@@ -271,7 +271,7 @@ describe('[1.1] sessions', () => {
     assert.equal(store.size, 1);
   });
 
-  test('[1.1.12] a full memory store evicts the session that ends first, counted and logged', async () => {
+  test('[caller-t196] a full memory store evicts the session that ends first, counted and logged', async () => {
     const lines = logger.$testCapture();
     const store = sessionStores.memory({ maxRecords: 3 });
     sessions.useStore(store);
@@ -295,7 +295,7 @@ describe('[1.1] sessions', () => {
     testMatch.like(full[0]?.fields, { maxRecords: 3 });
   });
 
-  test('[1.1.13] the memory store warns once outside a local run; never on a developer machine', async () => {
+  test('[caller-t197] the memory store warns once outside a local run; never on a developer machine', async () => {
     const lines = logger.$testCapture();
     const warned = (): number =>
       lines.filter((l) => l.message === 'sessions are kept in the memory of the process').length;
@@ -315,7 +315,7 @@ describe('[1.1] sessions', () => {
     assert.equal(warned(), 1);
   });
 
-  test('[1.1.14] the document store deletes ended sessions in batches; without find it warns once', async () => {
+  test('[caller-t198] the document store deletes ended sessions in batches; without find it warns once', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     const lines = logger.$testCapture();
     const rows = new Map<string, { expiresAt: number }>();
@@ -380,7 +380,7 @@ describe('[1.1] sessions', () => {
     assert.equal(cannot.length, 1);
   });
 
-  test('[1.1.15] the lifecycle stops the sweep after the drain', async () => {
+  test('[caller-t199] the lifecycle stops the sweep after the drain', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     const store = sessionStores.memory();
     sessions.useStore(store);

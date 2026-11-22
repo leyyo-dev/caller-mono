@@ -11,8 +11,8 @@ vi.mock('geoip-lite', () => ({
   },
 }));
 
-describe('[3.1] geoip-lite loaded as Node.js loads it', () => {
-  test('[3.1.1] locate finds the functions under default', async () => {
+describe('geoip-lite loaded as Node.js loads it', () => {
+  test('[caller-t128] locate finds the functions under default', async () => {
     testMatch.same(await ipResolver.locate('8.8.8.8'), {
       country: 'US',
       timeZone: 'America/Chicago',

@@ -11,8 +11,8 @@ afterEach(() => {
   appParser.settings.$testReset();
 });
 
-describe('[1.1] appParser', () => {
-  test('[1.1.1] reads the name and a cleaned version', () => {
+describe('appParser', () => {
+  test('[caller-t37] reads the name and a cleaned version', () => {
     testMatch.like(appParser.parse('sales-mobile/v2.4'), {
       name: 'sales-mobile',
       version: '2.4.0',
@@ -24,7 +24,7 @@ describe('[1.1] appParser', () => {
     assert.equal(appParser.parse('/1.0.0'), undefined);
   });
 
-  test('[1.1.2] knows the known apps and an app older than its minimum', () => {
+  test('[caller-t38] knows the known apps and an app older than its minimum', () => {
     appParser.settings.configure({ known: ['sales-mobile'], minimum: { 'sales-mobile': '2.0.0' } });
     testMatch.like(appParser.parse('sales-mobile/1.9.9'), {
       isKnown: true,
@@ -36,7 +36,7 @@ describe('[1.1] appParser', () => {
     testMatch.like(appParser.parse('other/0.0.1'), { isKnown: false, isOutdated: false });
   });
 
-  test('[1.1.3] takes its settings from CALLER_APP_*', () => {
+  test('[caller-t39] takes its settings from CALLER_APP_*', () => {
     config.load({
       sources: [testTool.source({ CALLER_APP_KNOWN: 'a;b', CALLER_APP_MINIMUM: 'a=3.0.0' })],
     });
@@ -44,8 +44,8 @@ describe('[1.1] appParser', () => {
   });
 });
 
-describe('[1.2] @CallerApp', () => {
-  test('[1.2.1] writes the app and tells an outdated app the version it needs', async () => {
+describe('@CallerApp', () => {
+  test('[caller-t40] writes the app and tells an outdated app the version it needs', async () => {
     appParser.settings.configure({ minimum: { 'sales-mobile': '2.0.0' } });
     const { fields, answer } = await enrich(CallerApp, { headers: { app: 'sales-mobile/1.0.0' } });
     testMatch.same(fields, {
@@ -57,26 +57,26 @@ describe('[1.2] @CallerApp', () => {
     testMatch.same(answer, { 'App-Expected-Version': '2.0.0' });
   });
 
-  test('[1.2.2] an up-to-date app gets no answer header; an empty answer header turns it off', async () => {
+  test('[caller-t41] an up-to-date app gets no answer header; an empty answer header turns it off', async () => {
     appParser.settings.configure({ minimum: { web: '1.0.0' } });
     testMatch.same((await enrich(CallerApp, { headers: { app: 'web/1.2.0' } })).answer, {});
     appParser.settings.configure({ answerHeader: '' });
     testMatch.same((await enrich(CallerApp, { headers: { app: 'web/0.1.0' } })).answer, {});
   });
 
-  test('[1.2.3] re-exports semver', () => {
+  test('[caller-t42] re-exports semver', () => {
     assert.equal(semver.lt('1.0.0', '2.0.0'), true);
   });
 });
 
-describe('[1.3] @CallerAppCheck', () => {
-  test('[1.3.1] lets every call pass while CALLER_APP_SHOULD_REFUSE is off', async () => {
+describe('@CallerAppCheck', () => {
+  test('[caller-t43] lets every call pass while CALLER_APP_SHOULD_REFUSE is off', async () => {
     appParser.settings.configure({ minimum: { 'sales-mobile': '2.0.0' } });
     const { result } = await runCheck(CallerAppCheck, { headers: { app: 'sales-mobile/1.0.0' } });
     assert.equal(result, true);
   });
 
-  test('[1.3.2] refuses an outdated app with OutdatedAppError (403) and the version it needs', async () => {
+  test('[caller-t44] refuses an outdated app with OutdatedAppError (403) and the version it needs', async () => {
     appParser.settings.configure({ minimum: { 'sales-mobile': '2.0.0' }, shouldRefuse: true });
     const { result, answer } = await runCheck(CallerAppCheck, {
       headers: { app: 'sales-mobile/1.4' },
@@ -94,7 +94,7 @@ describe('[1.3] @CallerAppCheck', () => {
     assert.equal(unversioned.result.params['version'], undefined);
   });
 
-  test('[1.3.3] lets up-to-date apps, apps without a minimum and calls without the header pass', async () => {
+  test('[caller-t45] lets up-to-date apps, apps without a minimum and calls without the header pass', async () => {
     appParser.settings.configure({ minimum: { 'sales-mobile': '2.0.0' }, shouldRefuse: true });
     const pass = async (given: Partial<HttpRequest> | undefined): Promise<unknown> =>
       (await runCheck(CallerAppCheck, given)).result;
@@ -106,7 +106,7 @@ describe('[1.3] @CallerAppCheck', () => {
     assert.equal(await pass({ headers: { app: 'sales-mobile/1.0.0' } }), true);
   });
 
-  test('[1.3.4] takes CALLER_APP_SHOULD_REFUSE from the environment', async () => {
+  test('[caller-t46] takes CALLER_APP_SHOULD_REFUSE from the environment', async () => {
     config.load({
       sources: [
         testTool.source({ CALLER_APP_MINIMUM: 'web=2.0.0', CALLER_APP_SHOULD_REFUSE: 'true' }),

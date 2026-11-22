@@ -15,8 +15,8 @@ afterEach(() => {
   agentParser.settings.$testReset();
 });
 
-describe('[1.1] agentParser', () => {
-  test('[1.1.1] reads browser, OS, device and engine', () => {
+describe('agentParser', () => {
+  test('[caller-t31] reads browser, OS, device and engine', () => {
     testMatch.like(agentParser.parse(IPHONE), {
       browser: 'Mobile Safari',
       os: 'iOS',
@@ -28,7 +28,7 @@ describe('[1.1] agentParser', () => {
     });
   });
 
-  test('[1.1.2] a desktop has no device type; the CPU comes when the agent says it', () => {
+  test('[caller-t32] a desktop has no device type; the CPU comes when the agent says it', () => {
     testMatch.like(agentParser.parse(DESKTOP), {
       browser: 'Chrome',
       browserVersion: '130.0.0.0',
@@ -39,25 +39,25 @@ describe('[1.1] agentParser', () => {
     });
   });
 
-  test('[1.1.3] gives the same result again from its cache', () => {
+  test('[caller-t33] gives the same result again from its cache', () => {
     assert.equal(agentParser.parse(IPHONE), agentParser.parse(IPHONE));
   });
 });
 
-describe('[1.2] @CallerAgent', () => {
-  test('[1.2.1] writes the fields the agent says', async () => {
+describe('@CallerAgent', () => {
+  test('[caller-t34] writes the fields the agent says', async () => {
     const { fields } = await enrich(CallerAgent, { headers: { 'user-agent': IPHONE } });
     testMatch.like(fields, { browser: 'Mobile Safari', deviceType: 'mobile', os: 'iOS' });
     assert.ok(!('cpu' in fields));
   });
 
-  test('[1.2.2] writes nothing without the header or when CALLER_AGENT=off', async () => {
+  test('[caller-t35] writes nothing without the header or when CALLER_AGENT=off', async () => {
     testMatch.same((await enrich(CallerAgent, {})).fields, {});
     config.load({ sources: [testTool.source({ CALLER_AGENT: 'off' })] });
     testMatch.same((await enrich(CallerAgent, { headers: { 'user-agent': IPHONE } })).fields, {});
   });
 
-  test('[1.2.3] re-exports the parser of the library', () => {
+  test('[caller-t36] re-exports the parser of the library', () => {
     assert.equal(new UAParser(DESKTOP).getBrowser().name, 'Chrome');
   });
 });

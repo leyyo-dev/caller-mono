@@ -47,8 +47,8 @@ afterEach(() => {
   cookieJar.settings.$testReset();
 });
 
-describe('[1.1] the double-submit token', () => {
-  test('[1.1.1] a call that changes something passes only with the token of its cookie', async () => {
+describe('the double-submit token', () => {
+  test('[caller-t82] a call that changes something passes only with the token of its cookie', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     let token = '';
     const page = await call('GET', {}, (ctx) => {
@@ -64,7 +64,7 @@ describe('[1.1] the double-submit token', () => {
     assert.ok((await call('DELETE', { 'csrf-token': token })).error instanceof CsrfTokenError);
   });
 
-  test('[1.1.2] the token of a cookie is answered again; safe methods and CALLER_CSRF=off pass', async () => {
+  test('[caller-t83] the token of a cookie is answered again; safe methods and CALLER_CSRF=off pass', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     let first = '';
     const page = await call('GET', {}, (ctx) => {
@@ -79,7 +79,7 @@ describe('[1.1] the double-submit token', () => {
     assert.equal((await call('POST', {})).error, undefined);
   });
 
-  test('[1.1.3] the cookie is __Host-csrf with Path=/ while Secure applies without a Domain', async () => {
+  test('[caller-t84] the cookie is __Host-csrf with Path=/ while Secure applies without a Domain', async () => {
     const options: unknown[] = [];
     const named = async (): Promise<string> => {
       const page = await call('GET', {}, (ctx) => {
@@ -117,7 +117,7 @@ describe('[1.1] the double-submit token', () => {
     assert.equal(await named(), 'csrf');
   });
 
-  test('[1.1.4] with a session the token is bound to it: the pair of another session is refused', async () => {
+  test('[caller-t85] with a session the token is bound to it: the pair of another session is refused', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     const pageOf = async (
       sessionId: string | undefined,
@@ -153,7 +153,7 @@ describe('[1.1] the double-submit token', () => {
     });
     assert.notEqual(replaced, unbound.token);
   });
-  test('[1.1.5] a sign-in in a call that changes something renews the token for the new session', async () => {
+  test('[caller-t86] a sign-in in a call that changes something renews the token for the new session', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     let anonymous = '';
     const page = await call('GET', {}, (ctx) => {
@@ -224,7 +224,7 @@ class FormController extends FormApi {
   }
 }
 
-describe('[1.2] forms', () => {
+describe('forms', () => {
   afterEach(async () => {
     await httpServer.close();
     httpServer.$testReset();
@@ -250,7 +250,7 @@ describe('[1.2] forms', () => {
     return { server, cookie, token };
   }
 
-  test('[1.2.1] a page gets the token in the context; a url-encoded form sends it back in _csrf', async () => {
+  test('[caller-t87] a page gets the token in the context; a url-encoded form sends it back in _csrf', async () => {
     const { server, cookie, token } = await open();
     const form = 'application/x-www-form-urlencoded';
     const saved = await server.inject({
@@ -278,7 +278,7 @@ describe('[1.2] forms', () => {
     assert.equal(json.status, 403);
   });
 
-  test('[1.2.2] a multipart form sends it in _csrf too; the header wins when both are there', async () => {
+  test('[caller-t88] a multipart form sends it in _csrf too; the header wins when both are there', async () => {
     const { server, cookie, token } = await open();
     const multipart = 'multipart/form-data; boundary=x';
     const saved = await server.inject({
@@ -304,7 +304,7 @@ describe('[1.2] forms', () => {
     assert.equal(headerRight.status, 200);
   });
 
-  test('[1.2.3] the field takes its name from CALLER_CSRF_FIELD_NAME; the token is answered again', async () => {
+  test('[caller-t89] the field takes its name from CALLER_CSRF_FIELD_NAME; the token is answered again', async () => {
     const { server, cookie, token } = await open();
     config.$testReset();
     config.load({
@@ -359,12 +359,12 @@ async function postOf(sessionId: string, cookie: string, token: string): Promise
   ).error;
 }
 
-describe('[1.3] with the key ring of @leyyo/protect', () => {
+describe('with the key ring of @leyyo/protect', () => {
   afterEach(() => {
     dataProtection.$testReset();
   });
 
-  test('[1.3.1] the cookie is encrypted and the token bound to the session by the key ring, without secrets', async () => {
+  test('[caller-t90] the cookie is encrypted and the token bound to the session by the key ring, without secrets', async () => {
     await useProtection();
     const mine = await pageOf('s1');
     assert.ok(decodeURIComponent(mine.cookie.split('=')[1] ?? '').startsWith('p:'));
@@ -377,7 +377,7 @@ describe('[1.3] with the key ring of @leyyo/protect', () => {
     assert.ok((await postOf('s1', unbound.cookie, unbound.token)) instanceof CsrfTokenError);
   });
 
-  test('[1.3.2] a pair made with the secrets before the key ring was set up keeps working', async () => {
+  test('[caller-t91] a pair made with the secrets before the key ring was set up keeps working', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     const before = await pageOf('s1');
     await useProtection({ CALLER_COOKIE_SECRETS: 'secret' });

@@ -20,21 +20,21 @@ afterEach(async () => {
   await testResets.$testRun();
 });
 
-describe('[1.1] languageReader.resolve', () => {
-  test('[1.1.1] negotiates through the language policy: by q, then by order, ISO 639-1 by default', () => {
+describe('languageReader.resolve', () => {
+  test('[caller-t148] negotiates through the language policy: by q, then by order, ISO 639-1 by default', () => {
     assert.equal(languageReader.resolve('en;q=0.5, tr-tr, de;q=0.8, *, x_y, fr;q=0'), 'tr');
     assert.equal(languageReader.resolve('fil, de;q=0.8'), 'de');
   });
 });
 
-describe('[1.2] the tag of a caller', () => {
-  test('[1.2.1] nothing sent or nothing accepted gives no tag', () => {
+describe('the tag of a caller', () => {
+  test('[caller-t149] nothing sent or nothing accepted gives no tag', () => {
     assert.equal(languageReader.resolve(undefined), undefined);
     assert.equal(languageReader.resolve(' '), undefined);
     assert.equal(languageReader.resolve('fil, *'), undefined);
   });
 
-  test('[1.2.2] the allowed locales of @leyyo/i18n-locale are matched, the closest one first', () => {
+  test('[caller-t150] the allowed locales of @leyyo/i18n-locale are matched, the closest one first', () => {
     locales.configure({ allowed: ['en', 'tr', 'pt-BR'] });
     locales.attach();
     assert.equal(languageReader.resolve('tr-TR,en;q=0.8'), 'tr');
@@ -43,13 +43,13 @@ describe('[1.2] the tag of a caller', () => {
     assert.equal(languageReader.resolve('de-DE'), undefined);
   });
 
-  test('[1.2.3] an alias of @leyyo/i18n-locale leads to its registered locale', () => {
+  test('[caller-t151] an alias of @leyyo/i18n-locale leads to its registered locale', () => {
     locales.register('en-x-foo-bar', { parent: 'en', aliases: ['en-Foo-Bar'] });
     locales.attach();
     assert.equal(languageReader.resolve('en-Foo-Bar'), 'en-x-foo-bar');
   });
 
-  test('[1.2.4] takes its settings from CALLER_LANGUAGE_*; off gives nothing', async () => {
+  test('[caller-t152] takes its settings from CALLER_LANGUAGE_*; off gives nothing', async () => {
     config.load({ sources: [testTool.source({ CALLER_LANGUAGE_HEADER: 'Language' })] });
     assert.equal(languageReader.settings.current?.header, 'Language');
     const byOwnHeader = await enrich(CallerLanguage, { headers: { language: 'de' } });
@@ -60,15 +60,15 @@ describe('[1.2] the tag of a caller', () => {
   });
 });
 
-describe('[1.3] @CallerLanguage', () => {
-  test('[1.3.1] writes caller.language and caller.locale from Accept-Language or its query stand-in', async () => {
+describe('@CallerLanguage', () => {
+  test('[caller-t153] writes caller.language and caller.locale from Accept-Language or its query stand-in', async () => {
     const byHeader = await enrich(CallerLanguage, { headers: { 'accept-language': 'tr-TR' } });
     testMatch.same(byHeader.fields, { language: 'tr', locale: 'tr' });
     const byQuery = await enrich(CallerLanguage, { query: { '--accept-language': 'de' } });
     testMatch.same(byQuery.fields, { language: 'de', locale: 'de' });
   });
 
-  test('[1.3.2] writes nothing when it is off', async () => {
+  test('[caller-t154] writes nothing when it is off', async () => {
     languageReader.settings.configure({ isEnabled: false });
     testMatch.same(
       (await enrich(CallerLanguage, { headers: { 'accept-language': 'tr' } })).fields,
@@ -76,13 +76,13 @@ describe('[1.3] @CallerLanguage', () => {
     );
   });
 
-  test('[1.3.3] a caller asking for nothing accepted gets the default language', async () => {
+  test('[caller-t155] a caller asking for nothing accepted gets the default language', async () => {
     callLanguage.setDefault('de');
     const { fields } = await enrich(CallerLanguage, { headers: { 'accept-language': 'fil' } });
     testMatch.same(fields, { language: 'de', locale: 'de' });
   });
 
-  test('[1.3.4] writes the language of the call of leyyo/core', async () => {
+  test('[caller-t156] writes the language of the call of leyyo/core', async () => {
     const { result: given } = await inCall(
       { headers: { 'accept-language': 'tr-tr' } },
       async (ctx) => {
@@ -94,13 +94,13 @@ describe('[1.3] @CallerLanguage', () => {
   });
 });
 
-describe('[1.4] locales end to end', () => {
+describe('locales end to end', () => {
   /** The caller fields and the call's language for an Accept-Language value. */
   async function call(header: string): Promise<Record<string, unknown>> {
     return (await enrich(CallerLanguage, { headers: { 'accept-language': header } })).fields;
   }
 
-  test('[1.4.1] without @leyyo/i18n-locale a call carries two-letter languages only', async () => {
+  test('[caller-t157] without @leyyo/i18n-locale a call carries two-letter languages only', async () => {
     assert.equal(languagePolicy.isUsed, false);
     testMatch.same(await call('pt-BR'), { language: 'pt', locale: 'pt' });
     testMatch.same(await call('zh-Hant-TW'), { language: 'zh', locale: 'zh' });
@@ -113,7 +113,7 @@ describe('[1.4] locales end to end', () => {
     });
   });
 
-  test('[1.4.2] with it regions, scripts, custom locales and aliases reach the call', async () => {
+  test('[caller-t158] with it regions, scripts, custom locales and aliases reach the call', async () => {
     locales.register('en-x-foo-bar', { parent: 'en', aliases: ['en-Foo-Bar'] });
     locales.attach();
     testMatch.same(await call('pt-br'), { language: 'pt', locale: 'pt-BR' });

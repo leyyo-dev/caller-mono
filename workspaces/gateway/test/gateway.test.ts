@@ -61,8 +61,8 @@ afterEach(() => {
   ipResolver.settings.$testReset();
 });
 
-describe('[1.1] structuredFieldFormat', () => {
-  test('[1.1.1] writes a dictionary with kebab-case keys, tokens bare where they fit', () => {
+describe('structuredFieldFormat', () => {
+  test('[caller-t93] writes a dictionary with kebab-case keys, tokens bare where they fit', () => {
     assert.equal(structuredFieldFormat.format(EXAMPLE), HEADER);
     assert.equal(
       structuredFieldFormat.format({ isKnownIp: true, browser: 'Mobile Safari', os: 'Mac OS' }),
@@ -70,7 +70,7 @@ describe('[1.1] structuredFieldFormat', () => {
     );
   });
 
-  test('[1.1.2] leaves out empty fields and texts that are not printable ASCII', () => {
+  test('[caller-t94] leaves out empty fields and texts that are not printable ASCII', () => {
     assert.equal(structuredFieldFormat.format({}), '');
     assert.equal(
       structuredFieldFormat.format({ language: '', deviceModel: 'Ğ-phone', cpu: 'arm64' }),
@@ -78,7 +78,7 @@ describe('[1.1] structuredFieldFormat', () => {
     );
   });
 
-  test('[1.1.3] reads what it writes, with escapes', () => {
+  test('[caller-t95] reads what it writes, with escapes', () => {
     const fields: Partial<CallerGatewayFields> = {
       ...EXAMPLE,
       deviceModel: 'say "hi" \\ there',
@@ -87,7 +87,7 @@ describe('[1.1] structuredFieldFormat', () => {
     testMatch.same(structuredFieldFormat.parse(structuredFieldFormat.format(fields)), fields);
   });
 
-  test('[1.1.4] reads tokens and strings alike, ignores parameters and unknown keys', () => {
+  test('[caller-t96] reads tokens and strings alike, ignores parameters and unknown keys', () => {
     testMatch.same(
       structuredFieldFormat.parse(
         'country="TR";x=1, is-vpn;y, future=(a b), size=12, raw=:AQID:, origin-kind=dev',
@@ -97,7 +97,7 @@ describe('[1.1] structuredFieldFormat', () => {
     testMatch.same(structuredFieldFormat.parse(''), {});
   });
 
-  test('[1.1.5] gives numbers, lists, bytes, display strings and dates as no value, so the check refuses them', () => {
+  test('[caller-t97] gives numbers, lists, bytes, display strings and dates as no value, so the check refuses them', () => {
     testMatch.same(
       structuredFieldFormat.parse('app-version=2, os=(a), cpu=:AQ==:, browser=%"x", engine=@1'),
       {
@@ -110,7 +110,7 @@ describe('[1.1] structuredFieldFormat', () => {
     );
   });
 
-  test('[1.1.6] throws a developer error for a value that is not a dictionary', () => {
+  test('[caller-t98] throws a developer error for a value that is not a dictionary', () => {
     for (const broken of [
       'language=tr,',
       'Language=tr',
@@ -126,8 +126,8 @@ describe('[1.1] structuredFieldFormat', () => {
   });
 });
 
-describe('[1.2] callerGateway', () => {
-  test('[1.2.1] reads the fields and leaves out values of the wrong type, with a warning', () => {
+describe('callerGateway', () => {
+  test('[caller-t99] reads the fields and leaves out values of the wrong type, with a warning', () => {
     const lines = logger.$testCapture();
     testMatch.same(
       callerGateway.read('country=TR, is-vpn="no", origin-kind=nowhere, app-version=2, cpu=x'),
@@ -138,7 +138,7 @@ describe('[1.2] callerGateway', () => {
     assert.equal(lines[0].message, 'the caller header of the gateway has values of the wrong type');
   });
 
-  test('[1.2.2] a missing header gives no fields and a debug line, a broken one a warning', () => {
+  test('[caller-t100] a missing header gives no fields and a debug line, a broken one a warning', () => {
     config.load({ sources: [testTool.source({ LOG_LEVEL: 'debug' })] });
     const lines = logger.$testCapture();
     testMatch.same(callerGateway.read(undefined), {});
@@ -152,7 +152,7 @@ describe('[1.2] callerGateway', () => {
     );
   });
 
-  test('[1.2.3] reads and writes through the format given in code', () => {
+  test('[caller-t101] reads and writes through the format given in code', () => {
     callerGateway.useFormat({
       parse: (value) => JSON.parse(value) as Record<string, unknown>,
       format: (fields) => JSON.stringify(fields),
@@ -160,7 +160,7 @@ describe('[1.2] callerGateway', () => {
     testMatch.same(callerGateway.read('{"country":"TR","isVpn":1}'), { country: 'TR' });
   });
 
-  test('[1.2.4] writes the header of the current caller over any the client sent', async () => {
+  test('[caller-t102] writes the header of the current caller over any the client sent', async () => {
     const { result } = await inCall({}, () => {
       for (const [name, value] of Object.entries(EXAMPLE)) {
         caller.set(name as keyof CallerGatewayFields, value);
@@ -174,7 +174,7 @@ describe('[1.2] callerGateway', () => {
     testMatch.same(result, { accept: '*/*', Caller: HEADER });
   });
 
-  test('[1.2.5] only removes the header when the caller has no fields; the name is a setting', async () => {
+  test('[caller-t103] only removes the header when the caller has no fields; the name is a setting', async () => {
     config.load({ sources: [testTool.source({ CALLER_GATEWAY_HEADER: 'X-Caller' })] });
     const { result } = await inCall({}, () => {
       const headers: Record<string, string> = { 'x-caller': 'language=en' };
@@ -184,7 +184,7 @@ describe('[1.2] callerGateway', () => {
     testMatch.same(result, [{}, undefined]);
   });
 
-  test('[1.2.6] refuses a header name that is not a token', () => {
+  test('[caller-t104] refuses a header name that is not a token', () => {
     const error = testTool.errorOf(() =>
       config.load({ sources: [testTool.source({ CALLER_GATEWAY_HEADER: 'Caller Info' })] }),
     );
@@ -197,8 +197,8 @@ describe('[1.2] callerGateway', () => {
   });
 });
 
-describe('[1.3] @CallerFromGateway', () => {
-  test('[1.3.1] writes the fields of the header and the language of the call', async () => {
+describe('@CallerFromGateway', () => {
+  test('[caller-t105] writes the fields of the header and the language of the call', async () => {
     const { result } = await inCall({ headers: { caller: HEADER }, ip: GATEWAY }, async (ctx) => {
       await registry.get(CallerFromGateway).invoke(ctx, undefined);
       return [caller.country, caller.isVpn, caller.originKind, caller.locale, callLanguage.value];
@@ -206,7 +206,7 @@ describe('[1.3] @CallerFromGateway', () => {
     testMatch.same(result, ['TR', false, 'known', 'tr', 'tr']);
   });
 
-  test('[1.3.2] the agent enricher reads nothing and the IP enricher only the address, whatever their place in the pipeline', async () => {
+  test('[caller-t106] the agent enricher reads nothing and the IP enricher only the address, whatever their place in the pipeline', async () => {
     pipeline.use(registry.get(CallerAgent)).use(registry.get(CallerFromGateway));
     ipResolver.settings.configure({ geo: false, vpn: ['203.0.113.0/24'] });
     callerGateway.settings.configure({ trustedProxies: ['203.0.113.0/24'] });
@@ -225,7 +225,7 @@ describe('[1.3] @CallerFromGateway', () => {
     testMatch.same(result, [undefined, '203.0.113.7', false, 'TR']);
   });
 
-  test('[1.3.3] on a route it turns the header enrichers off after it in the call', async () => {
+  test('[caller-t107] on a route it turns the header enrichers off after it in the call', async () => {
     const { result } = await inCall(
       { headers: { caller: 'cpu=arm64', 'user-agent': IPHONE }, ip: GATEWAY },
       async (ctx) => {
@@ -237,7 +237,7 @@ describe('[1.3] @CallerFromGateway', () => {
     testMatch.same(result, ['arm64', undefined]);
   });
 
-  test('[1.3.4] CALLER_GATEWAY=off reads nothing and lets the header enrichers read again', async () => {
+  test('[caller-t108] CALLER_GATEWAY=off reads nothing and lets the header enrichers read again', async () => {
     config.load({ sources: [testTool.source({ CALLER_GATEWAY: 'off' })] });
     pipeline.use(registry.get(CallerFromGateway));
     const { result } = await inCall(
@@ -251,7 +251,7 @@ describe('[1.3] @CallerFromGateway', () => {
     testMatch.same(result, [undefined, 'iPhone']);
   });
 
-  test('[1.3.5] never takes the header from the query, and a call without it goes on', async () => {
+  test('[caller-t109] never takes the header from the query, and a call without it goes on', async () => {
     config.load({ sources: [testTool.source({ LOG_LEVEL: 'debug' })] });
     const lines = logger.$testCapture();
     const { fields } = await enrich(CallerFromGateway, {
@@ -263,7 +263,7 @@ describe('[1.3] @CallerFromGateway', () => {
     assert.equal(lines[0].message, 'the call has no caller header of the gateway');
   });
 
-  test('[1.3.6] a language the policy refuses is left out, the other fields stay', async () => {
+  test('[caller-t110] a language the policy refuses is left out, the other fields stay', async () => {
     const { fields } = await enrich(CallerFromGateway, {
       headers: { caller: 'language="12", country=TR' },
       ip: GATEWAY,
@@ -272,8 +272,8 @@ describe('[1.3] @CallerFromGateway', () => {
   });
 });
 
-describe('[1.4] baggage', () => {
-  test('[1.4.1] the fields from the gateway travel on in baggage, the address does not', async () => {
+describe('baggage', () => {
+  test('[caller-t111] the fields from the gateway travel on in baggage, the address does not', async () => {
     const { result } = await inCall(
       { headers: { caller: 'country=TR, app-name=sales-mobile' }, ip: GATEWAY },
       async (ctx) => {
@@ -290,8 +290,8 @@ describe('[1.4] baggage', () => {
   });
 });
 
-describe('[1.5] trusted gateways', () => {
-  test('[1.5.1] a header from a peer outside CALLER_GATEWAY_TRUSTED_PROXIES is ignored, with a warning', async () => {
+describe('trusted gateways', () => {
+  test('[caller-t112] a header from a peer outside CALLER_GATEWAY_TRUSTED_PROXIES is ignored, with a warning', async () => {
     const lines = logger.$testCapture();
     const { fields } = await enrich(CallerFromGateway, {
       headers: { caller: 'country=TR, is-known-ip, origin-kind=known' },
@@ -305,7 +305,7 @@ describe('[1.5] trusted gateways', () => {
     );
   });
 
-  test('[1.5.2] without a trusted list, or without a peer, the header is never believed', async () => {
+  test('[caller-t113] without a trusted list, or without a peer, the header is never believed', async () => {
     callerGateway.settings.configure({ trustedProxies: [] });
     const { fields } = await enrich(CallerFromGateway, {
       headers: { caller: 'country=TR' },
@@ -321,7 +321,7 @@ describe('[1.5] trusted gateways', () => {
     assert.equal(callerGateway.isTrusted('not an address'), false);
   });
 
-  test('[1.5.3] a call from an untrusted peer lets the header enrichers and the address lists read again', async () => {
+  test('[caller-t114] a call from an untrusted peer lets the header enrichers and the address lists read again', async () => {
     pipeline.use(registry.get(CallerFromGateway));
     ipResolver.settings.configure({ geo: false, vpn: ['198.51.100.0/24'] });
     const { result } = await inCall(
@@ -339,7 +339,7 @@ describe('[1.5] trusted gateways', () => {
     testMatch.same(result, [undefined, 'iPhone', true]);
   });
 
-  test('[1.5.4] a malformed trusted list fails the load and configure', () => {
+  test('[caller-t115] a malformed trusted list fails the load and configure', () => {
     const error = testTool.errorOf(() =>
       config.load({
         sources: [testTool.source({ CALLER_GATEWAY_TRUSTED_PROXIES: '10.0.0.0/99' })],

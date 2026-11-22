@@ -17,8 +17,8 @@ afterEach(() => {
   originClassifier.settings.$testReset();
 });
 
-describe('[1.1] originClassifier', () => {
-  test('[1.1.1] takes the host of Origin, else of Referer; not a URL gives nothing', () => {
+describe('originClassifier', () => {
+  test('[caller-t173] takes the host of Origin, else of Referer; not a URL gives nothing', () => {
     assert.equal(
       originClassifier.classify('https://App.Leyyo.net:8443', 'https://other.com/x')?.host,
       'app.leyyo.net',
@@ -30,7 +30,7 @@ describe('[1.1] originClassifier', () => {
     assert.equal(originClassifier.classify('null', undefined), undefined);
   });
 
-  test('[1.1.2] sorts hosts: forbidden wins, then known, then dev, else other', () => {
+  test('[caller-t174] sorts hosts: forbidden wins, then known, then dev, else other', () => {
     originClassifier.settings.configure({ known: ['*.leyyo.net'], forbidden: ['bad.leyyo.net'] });
     assert.equal(originClassifier.classify('https://app.leyyo.net', undefined)?.kind, 'known');
     assert.equal(originClassifier.classify('https://leyyo.net', undefined)?.kind, 'known');
@@ -40,19 +40,19 @@ describe('[1.1] originClassifier', () => {
     assert.equal(originClassifier.classify('https://example.com', undefined)?.kind, 'other');
   });
 
-  test('[1.1.3] takes its lists from CALLER_ORIGIN_*', () => {
+  test('[caller-t175] takes its lists from CALLER_ORIGIN_*', () => {
     config.load({ sources: [testTool.source({ CALLER_ORIGIN_KNOWN: 'a.com;b.com' })] });
     assert.equal(originClassifier.classify('https://b.com', undefined)?.kind, 'known');
   });
 });
 
-describe('[1.2] @CallerOrigin', () => {
-  test('[1.2.1] writes caller.originHost and caller.originKind', async () => {
+describe('@CallerOrigin', () => {
+  test('[caller-t176] writes caller.originHost and caller.originKind', async () => {
     const { fields } = await enrich(CallerOrigin, { headers: { origin: 'http://localhost:4200' } });
     testMatch.same(fields, { originHost: 'localhost', originKind: 'dev' });
   });
 
-  test('[1.2.2] writes nothing without the headers or when it is off', async () => {
+  test('[caller-t177] writes nothing without the headers or when it is off', async () => {
     testMatch.same((await enrich(CallerOrigin, {})).fields, {});
     originClassifier.settings.configure({ isEnabled: false });
     testMatch.same(
@@ -62,8 +62,8 @@ describe('[1.2] @CallerOrigin', () => {
   });
 });
 
-describe('[1.3] @CallerOriginCheck', () => {
-  test('[1.3.1] lets every call pass while CALLER_ORIGIN_SHOULD_REFUSE is off', async () => {
+describe('@CallerOriginCheck', () => {
+  test('[caller-t178] lets every call pass while CALLER_ORIGIN_SHOULD_REFUSE is off', async () => {
     originClassifier.settings.configure({ forbidden: ['evil.example'] });
     const { result } = await runCheck(CallerOriginCheck, {
       headers: { origin: 'https://evil.example' },
@@ -71,7 +71,7 @@ describe('[1.3] @CallerOriginCheck', () => {
     assert.equal(result, true);
   });
 
-  test('[1.3.2] refuses a forbidden host with ForbiddenOriginError (403) and its host', async () => {
+  test('[caller-t179] refuses a forbidden host with ForbiddenOriginError (403) and its host', async () => {
     originClassifier.settings.configure({ forbidden: ['*.evil.example'], shouldRefuse: true });
     const { result } = await runCheck(CallerOriginCheck, {
       headers: { referer: 'https://app.evil.example/page' },
@@ -81,7 +81,7 @@ describe('[1.3] @CallerOriginCheck', () => {
     testMatch.like(result.params, { host: 'app.evil.example' });
   });
 
-  test('[1.3.3] lets other hosts, calls without the headers and calls without a request pass', async () => {
+  test('[caller-t180] lets other hosts, calls without the headers and calls without a request pass', async () => {
     originClassifier.settings.configure({ forbidden: ['evil.example'], shouldRefuse: true });
     const pass = async (given: Partial<HttpRequest> | undefined): Promise<unknown> =>
       (await runCheck(CallerOriginCheck, given)).result;
@@ -92,7 +92,7 @@ describe('[1.3] @CallerOriginCheck', () => {
     assert.equal(await pass({ headers: { origin: 'https://evil.example' } }), true);
   });
 
-  test('[1.3.4] takes CALLER_ORIGIN_SHOULD_REFUSE from the environment', async () => {
+  test('[caller-t181] takes CALLER_ORIGIN_SHOULD_REFUSE from the environment', async () => {
     config.load({
       sources: [
         testTool.source({
@@ -107,7 +107,7 @@ describe('[1.3] @CallerOriginCheck', () => {
     assert.ok(result instanceof ForbiddenOriginError);
   });
 
-  test('[1.3.5] a query stand-in of Origin never passes a forbidden Referer', async () => {
+  test('[caller-t182] a query stand-in of Origin never passes a forbidden Referer', async () => {
     originClassifier.settings.configure({ forbidden: ['evil.example'], shouldRefuse: true });
     const { result } = await runCheck(CallerOriginCheck, {
       method: 'POST',
@@ -117,7 +117,7 @@ describe('[1.3] @CallerOriginCheck', () => {
     assert.ok(result instanceof ForbiddenOriginError);
   });
 
-  test('[1.3.6] refuses a call that changes something without a host; safe calls pass', async () => {
+  test('[caller-t183] refuses a call that changes something without a host; safe calls pass', async () => {
     originClassifier.settings.configure({ shouldRefuse: true });
     const run = async (given: Partial<HttpRequest>): Promise<unknown> =>
       (await runCheck(CallerOriginCheck, given)).result;
