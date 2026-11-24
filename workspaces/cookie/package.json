@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-cookie",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "Caller middleware of the Leyyo platform: cookies read and signed, and the secure defaults of the cookies an answer sets",
   "keywords": [
     "leyyo",
@@ -11,13 +11,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/caller-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/caller-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/caller-mono/issues"
+    "url": "https://github.com/leyyo-dev/caller-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/caller-mono.git",
+    "url": "git+https://github.com/leyyo-dev/caller-mono.git",
     "directory": "workspaces/cookie"
   },
   "license": "ISC",

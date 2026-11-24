@@ -136,7 +136,7 @@ refuses a forbidden host (`ForbiddenOriginError`, 403) and a write without any h
 (`MissingOriginError`, 403), since a browser always sends `Origin` with such a call.
 
 ```ts
-originClassifier.settings.configure({ known: ['*.leyyo.net'], forbidden: ['evil.example'] });
+originClassifier.settings.configure({ known: ['*.leyyo.dev'], forbidden: ['evil.example'] });
 pipeline.use(registry.get(CallerOriginCheck));
 ```
 

@@ -33,7 +33,7 @@ const EXAMPLE: Partial<CallerGatewayFields> = {
   browserVersion: '17.5',
   appName: 'sales-mobile',
   appVersion: '2.4.1',
-  originHost: 'sales.leyyo.net',
+  originHost: 'sales.leyyo.dev',
   originKind: 'known',
 };
 
@@ -43,7 +43,7 @@ const IPHONE =
 const HEADER =
   'language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-type=mobile, ' +
   'browser=Safari, browser-version="17.5", app-name=sales-mobile, app-version="2.4.1", ' +
-  'origin-host="sales.leyyo.net", origin-kind=known';
+  'origin-host="sales.leyyo.dev", origin-kind=known';
 
 /** The address of the gateway in front of the app, as the connection gives it. */
 const GATEWAY = '10.0.12.5';

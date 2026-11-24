@@ -20,8 +20,8 @@ afterEach(() => {
 describe('originClassifier', () => {
   test('[caller-t173] takes the host of Origin, else of Referer; not a URL gives nothing', () => {
     assert.equal(
-      originClassifier.classify('https://App.Leyyo.net:8443', 'https://other.com/x')?.host,
-      'app.leyyo.net',
+      originClassifier.classify('https://App.Leyyo.dev:8443', 'https://other.com/x')?.host,
+      'app.leyyo.dev',
     );
     assert.equal(
       originClassifier.classify(undefined, 'https://other.com/page?q=1')?.host,
@@ -31,10 +31,10 @@ describe('originClassifier', () => {
   });
 
   test('[caller-t174] sorts hosts: forbidden wins, then known, then dev, else other', () => {
-    originClassifier.settings.configure({ known: ['*.leyyo.net'], forbidden: ['bad.leyyo.net'] });
-    assert.equal(originClassifier.classify('https://app.leyyo.net', undefined)?.kind, 'known');
-    assert.equal(originClassifier.classify('https://leyyo.net', undefined)?.kind, 'known');
-    assert.equal(originClassifier.classify('https://bad.leyyo.net', undefined)?.kind, 'forbidden');
+    originClassifier.settings.configure({ known: ['*.leyyo.dev'], forbidden: ['bad.leyyo.dev'] });
+    assert.equal(originClassifier.classify('https://app.leyyo.dev', undefined)?.kind, 'known');
+    assert.equal(originClassifier.classify('https://leyyo.dev', undefined)?.kind, 'known');
+    assert.equal(originClassifier.classify('https://bad.leyyo.dev', undefined)?.kind, 'forbidden');
     assert.equal(originClassifier.classify('http://localhost:4200', undefined)?.kind, 'dev');
     assert.equal(originClassifier.classify('http://[::1]:4200', undefined)?.kind, 'dev');
     assert.equal(originClassifier.classify('https://example.com', undefined)?.kind, 'other');

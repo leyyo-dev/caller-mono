@@ -60,7 +60,7 @@ Services read `caller`, never the headers:
 ```ts
 import { caller } from '@leyyo/caller';
 
-caller.originHost; // 'app.leyyo.net'
+caller.originHost; // 'app.leyyo.dev'
 caller.originKind; // 'known'
 ```
 
@@ -71,7 +71,7 @@ enricher reads nothing while `@CallerFromGateway` is on; the fields come from th
 
 ## Settings
 
-Hosts are separated by `;`; `*.leyyo.net` stands for `leyyo.net` and every subdomain of it.
+Hosts are separated by `;`; `*.leyyo.dev` stands for `leyyo.dev` and every subdomain of it.
 A forbidden host wins over the other lists.
 
 | Key                           | Default                     | What                                           |
@@ -83,7 +83,7 @@ A forbidden host wins over the other lists.
 | `CALLER_ORIGIN_SHOULD_REFUSE` | `false`                     | `@CallerOriginCheck()` refuses forbidden hosts |
 | `CALLER_ORIGIN_SAFE_METHODS`  | `GET;HEAD;OPTIONS`          | HTTP methods that pass without a host          |
 
-In code: `originClassifier.settings.configure({ known: ['*.leyyo.net'] })`; code wins over the
+In code: `originClassifier.settings.configure({ known: ['*.leyyo.dev'] })`; code wins over the
 environment.
 
 ## Refusing forbidden hosts

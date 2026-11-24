@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-limit",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "Caller middleware of the Leyyo platform: rate limiting and slowing down by IP, user, client or session, in memory or in Redis",
   "keywords": [
     "leyyo",
@@ -13,13 +13,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/caller-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/caller-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/caller-mono/issues"
+    "url": "https://github.com/leyyo-dev/caller-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/caller-mono.git",
+    "url": "git+https://github.com/leyyo-dev/caller-mono.git",
     "directory": "workspaces/limit"
   },
   "license": "ISC",

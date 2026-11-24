@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-gateway",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "Caller middleware of the Leyyo platform: the caller fields a gateway works out once and sends in one header (Caller), written on the gateway and read in the apps behind it",
   "keywords": [
     "leyyo",
@@ -13,13 +13,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/caller-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/caller-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/caller-mono/issues"
+    "url": "https://github.com/leyyo-dev/caller-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/caller-mono.git",
+    "url": "git+https://github.com/leyyo-dev/caller-mono.git",
     "directory": "workspaces/gateway"
   },
   "license": "ISC",

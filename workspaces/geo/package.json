@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-geo",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "Countries, currencies and time zones for the Leyyo platform on Node.js, with validators; wraps i18n-iso-countries, currency-codes, country-to-currency and countries-and-timezones",
   "keywords": [
     "leyyo",
@@ -12,13 +12,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/caller-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/caller-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/caller-mono/issues"
+    "url": "https://github.com/leyyo-dev/caller-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/caller-mono.git",
+    "url": "git+https://github.com/leyyo-dev/caller-mono.git",
     "directory": "workspaces/geo"
   },
   "license": "ISC",

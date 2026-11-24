@@ -3,7 +3,7 @@ import { CallerOriginConfig } from './config/origin.config.ts';
 
 /** The host a call comes from and its kind. */
 export interface OriginInfo {
-  /** Host name in lower case, without the port: `app.leyyo.net`. */
+  /** Host name in lower case, without the port: `app.leyyo.dev`. */
   readonly host: string;
   readonly kind: OriginKind;
 }

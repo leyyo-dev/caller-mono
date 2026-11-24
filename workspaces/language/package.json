@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-language",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "Caller middleware of the Leyyo platform: the language of the caller from Accept-Language",
   "keywords": [
     "leyyo",
@@ -13,13 +13,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/caller-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/caller-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/caller-mono/issues"
+    "url": "https://github.com/leyyo-dev/caller-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/caller-mono.git",
+    "url": "git+https://github.com/leyyo-dev/caller-mono.git",
     "directory": "workspaces/language"
   },
   "license": "ISC",

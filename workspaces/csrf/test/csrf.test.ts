@@ -2,7 +2,7 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { config, Field, Input, provider, registry } from '@leyyo/core';
+import { config, Field, Input, NoInput, Output, provider, registry } from '@leyyo/core';
 import { contract, Get, HttpApi, Post, Status } from '@leyyo/common-http';
 import {
   Controller,
@@ -104,7 +104,7 @@ describe('the double-submit token', () => {
     config.$testReset();
     config.load({
       sources: [
-        testTool.source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_DOMAIN: 'leyyo.net' }),
+        testTool.source({ CALLER_COOKIE_SECRETS: 'secret', CALLER_COOKIE_DOMAIN: 'leyyo.dev' }),
       ],
     });
     assert.equal(await named(), 'csrf');
@@ -193,17 +193,26 @@ class FormDto {
   @Field('leyyo.core.PlainText') title!: string;
 }
 
+/** The answer of a saved form: its title and the token of the call. */
+class FormSavedDto {
+  @Field('leyyo.core.PlainText') title!: string;
+  @Field('string | undefined') token: string | undefined;
+}
+
 @HttpApi('/forms')
 class FormApi {
   @Get()
+  @NoInput()
+  @Output('string')
   page(): Promise<string> {
     return contract({});
   }
 
   @Post()
   @Input(FormDto)
+  @Output(FormSavedDto)
   @Status(200)
-  save(input: FormDto): Promise<{ title: string; token: string | undefined }> {
+  save(input: FormDto): Promise<FormSavedDto> {
     return contract(input);
   }
 }
@@ -212,14 +221,14 @@ class FormApi {
 @CallerCsrf()
 class FormController extends FormApi {
   /** The page of the form: the token the template writes into its hidden field. */
-  override page(_input?: unknown, ctx?: HandlerContext): Promise<string> {
+  override page(_input?: undefined, ctx?: HandlerContext): Promise<string> {
     ctx?.find(HTTP_RESPONSE)?.setContentType('text/html; charset=utf-8');
     return Promise.resolve(
       `<form method="post"><input type="hidden" name="_csrf" value="${csrfContext.token ?? ''}"></form>`,
     );
   }
 
-  override save(input: FormDto): Promise<{ title: string; token: string | undefined }> {
+  override save(input: FormDto): Promise<FormSavedDto> {
     return Promise.resolve({ title: input.title, token: csrfContext.token });
   }
 }

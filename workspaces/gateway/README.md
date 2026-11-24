@@ -42,7 +42,7 @@ read that header instead of each header one by one. The same package writes the 
 gateway and reads it in the app, so the format cannot drift between them.
 
 ```http
-Caller: language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-type=mobile, browser=Safari, browser-version="17.5", app-name=sales-mobile, app-version="2.4.1", origin-host="sales.leyyo.net", origin-kind=known
+Caller: language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-type=mobile, browser=Safari, browser-version="17.5", app-name=sales-mobile, app-version="2.4.1", origin-host="sales.leyyo.dev", origin-kind=known
 ```
 
 The default format is an RFC 8941 dictionary (Structured Field Values for HTTP, through the

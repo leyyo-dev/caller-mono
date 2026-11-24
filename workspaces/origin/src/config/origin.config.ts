@@ -2,7 +2,7 @@ import { Config, Field } from '@leyyo/core';
 
 /**
  * The host the call comes from: `CALLER_ORIGIN=off` turns it off. Hosts are separated by `;`;
- * `*.leyyo.net` stands for every subdomain of `leyyo.net` and for `leyyo.net` itself.
+ * `*.leyyo.dev` stands for every subdomain of `leyyo.dev` and for `leyyo.dev` itself.
  */
 @Config('leyyo.caller.CallerOriginConfig', { prefix: 'CALLER_ORIGIN', switchable: true })
 export class CallerOriginConfig {

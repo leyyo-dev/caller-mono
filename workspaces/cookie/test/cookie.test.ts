@@ -59,7 +59,7 @@ describe('reading cookies', () => {
 
 describe('setting cookies', () => {
   test('[caller-t71] the answer sets cookies with the secure defaults; a cookie wins with its own', async () => {
-    config.load({ sources: [testTool.source({ CALLER_COOKIE_DOMAIN: 'leyyo.net' })] });
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_DOMAIN: 'leyyo.dev' })] });
     const { set } = await call(undefined, (ctx) => {
       const control = ctx.find(HTTP_RESPONSE);
       control?.setCookie('theme', 'dark');
@@ -70,7 +70,7 @@ describe('setting cookies', () => {
       httpOnly: true,
       sameSite: 'lax',
       path: '/',
-      domain: 'leyyo.net',
+      domain: 'leyyo.dev',
     });
     testMatch.like(set[1]?.options, { httpOnly: false, sameSite: 'strict', secure: true });
   });
