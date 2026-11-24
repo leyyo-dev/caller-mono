@@ -422,7 +422,7 @@ async login(input: LoginDto, ctx: HandlerContext): Promise<{ csrfToken: string }
 - Without `CALLER_COOKIE_SECRETS` or `@leyyo/protect`, `regenerate()` fails at once with
   `leyyo.caller.cookie.no-secret`, instead of a sign-in whose next call is refused.
 
-**caller-u24** caller-t205
+**caller-u24** caller-t205, caller-t206
 
 ## Time limits on session and limit stores (2026-11-24)
 

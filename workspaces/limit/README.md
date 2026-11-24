@@ -65,7 +65,9 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
 - When Redis fails, the counters of the instance take over until it is back. A counter that
   Redis does not answer in `CALLER_LIMIT_REDIS_TIMEOUT_MS` (one second; `0` waits without a
   limit) is given up for that call: the counter of the instance counts it and a warning is logged,
-  so a Redis that hangs never holds the calls.
+  so a Redis that hangs never holds the calls. Redis still counts the call when its late answer
+  comes, so for that moment the call counts twice: a limit errs on the strict side, never the
+  loose one.
 
 | Key                             | Default | What                                                   |
 | ------------------------------- | ------- | ------------------------------------------------------ |
