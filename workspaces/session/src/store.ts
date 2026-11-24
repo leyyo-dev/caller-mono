@@ -8,10 +8,15 @@ const DEFAULT_MAX_RECORDS = 100_000;
 /** A full memory store warns at most this often, with the sessions evicted since. */
 const EVICT_WARN_INTERVAL_MS = 60_000;
 
-/** A session as a store keeps it: its values and when it ends (milliseconds since the epoch). */
+/**
+ * A session as a store keeps it: its values, when it ends and when it was made (milliseconds
+ * since the epoch). `createdAt` bounds its lifetime (`CALLER_SESSION_MAX_LIFETIME_MS`); a record
+ * written by an older version has none and counts from its next write.
+ */
 export interface SessionRecord {
   readonly data: Readonly<Record<string, unknown>>;
   readonly expiresAt: number;
+  readonly createdAt?: number;
 }
 
 /** Where sessions are kept; the middleware reads one per call and writes it when it changed. */
@@ -199,21 +204,26 @@ class DocumentSessionStore implements SessionStore {
 
   async get(id: string): Promise<SessionRecord | undefined> {
     const found = await this._collection.get(id);
-    const value = found?.value as { data?: unknown; expiresAt?: unknown } | undefined;
+    const value = found?.value as
+      { data?: unknown; expiresAt?: unknown; createdAt?: unknown } | undefined;
     if (value === undefined || typeof value.expiresAt !== 'number') {
       return undefined;
     }
     const data = typeof value.data === 'object' && value.data !== null ? value.data : {};
-    return { data: data as Record<string, unknown>, expiresAt: value.expiresAt };
+    return {
+      data: data as Record<string, unknown>,
+      expiresAt: value.expiresAt,
+      ...(typeof value.createdAt === 'number' ? { createdAt: value.createdAt } : {}),
+    };
   }
 
   async set(id: string, record: SessionRecord): Promise<void> {
-    await this._collection.upsert(id, { data: record.data, expiresAt: record.expiresAt });
+    await this._collection.upsert(id, this._documentOf(record));
   }
 
   async update(id: string, record: SessionRecord): Promise<boolean> {
     try {
-      await this._collection.replace(id, { data: record.data, expiresAt: record.expiresAt });
+      await this._collection.replace(id, this._documentOf(record));
       return true;
     } catch (e) {
       // DocumentMissingError of @leyyo/document is a NotFoundError: the session is gone.
@@ -242,6 +252,15 @@ class DocumentSessionStore implements SessionStore {
       await this._remove(key);
     }
     return ended.length;
+  }
+
+  /** The document of a session; `createdAt` only when the record has one. */
+  private _documentOf(record: SessionRecord): Record<string, unknown> {
+    return {
+      data: record.data,
+      expiresAt: record.expiresAt,
+      ...(record.createdAt === undefined ? {} : { createdAt: record.createdAt }),
+    };
   }
 
   /** Removes a document; one another instance removed first is gone already. */

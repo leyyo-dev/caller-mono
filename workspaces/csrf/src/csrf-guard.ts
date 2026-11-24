@@ -1,9 +1,9 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { asl, type HandlerContext } from '@leyyo/core';
-import { caller, CallerSettings } from '@leyyo/caller';
+import { caller, CallerSettings, sessionChanges } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import type { CookieOptions } from '@leyyo/server';
-import { HTTP_REQUEST } from '@leyyo/server';
+import { HTTP_REQUEST, HTTP_RESPONSE } from '@leyyo/server';
 import { CallerCsrfConfig } from './config/csrf.config.ts';
 import { csrfContext } from './csrf.ctx.ts';
 
@@ -37,11 +37,14 @@ export interface CsrfGuard {
   token(ctx: HandlerContext): string;
   /**
    * A new token for the call, bound to its session as it is now, set in the signed cookie and
-   * kept in the context (`csrfContext.token`), whatever token the call had. Call it right after a
-   * sign-in, `session.regenerate()` or `session.destroy()` in a call that changes something (a
-   * `POST /login` by XHR): the token the call came with is bound to no or the old session, so the
-   * next call that changes something would be refused (403) until a safe call gave a new one.
-   * Answer the returned token in the body, as a page does.
+   * kept in the context (`csrfContext.token`), whatever token the call had. `regenerate()` and
+   * `destroy()` of `@leyyo/caller-session` call it on their own (`sessionChanges` of
+   * `@leyyo/caller`), so after them read the token from `csrfContext.token`. Call it yourself
+   * after a sign-in that moves `caller.sessionId` another way (a token's session) in a call that
+   * changes something (a `POST /login` by XHR): the token the call came with is bound to no or
+   * the old session, so the next call that changes something would be refused (403) until a safe
+   * call gave a new one. Calling it again after the session package did is harmless (the last
+   * token wins). Answer the returned token in the body, as a page does.
    * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without protection and
    * `CALLER_COOKIE_SECRETS`.
    */
@@ -211,3 +214,16 @@ class CsrfGuardImpl implements CsrfGuard {
 
 /** CSRF protection of the caller middleware: `csrfGuard.token(ctx)`. */
 export const csrfGuard: CsrfGuard = new CsrfGuardImpl();
+
+// A session of @leyyo/caller-session that moves (`regenerate()`) or ends (`destroy()`) renews the
+// token for it, so a sign-in needs no `csrfGuard.renew(ctx)`. Only in an HTTP call with the
+// middleware on: the token lives in a cookie of the answer.
+sessionChanges.onChange((ctx) => {
+  if (
+    csrfGuard.settings.current !== undefined &&
+    ctx.find(HTTP_REQUEST) !== undefined &&
+    ctx.find(HTTP_RESPONSE) !== undefined
+  ) {
+    csrfGuard.renew(ctx);
+  }
+});

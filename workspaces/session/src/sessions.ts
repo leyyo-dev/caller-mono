@@ -10,7 +10,7 @@ import {
   token,
   type HandlerContext,
 } from '@leyyo/core';
-import { caller, CallerSettings } from '@leyyo/caller';
+import { caller, CallerSettings, sessionChanges } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerSessionConfig } from './config/session.config.ts';
 import { sessionStores, type SessionStore } from './store.ts';
@@ -21,6 +21,11 @@ export interface Session {
   readonly id: string;
   /** The session was made in this call (the request brought none, or an ended one). */
   readonly isNew: boolean;
+  /**
+   * When the session was made (milliseconds since the epoch); it ends `maxLifetimeMs` after it
+   * however often it is used. `regenerate()` keeps it.
+   */
+  readonly createdAt: number;
   /** A value of the session. */
   get(key: string): unknown;
   /** Sets a value; the session is written at the end of the call. */
@@ -29,9 +34,15 @@ export interface Session {
   delete(key: string): void;
   /** Every value. */
   readonly values: Readonly<Record<string, unknown>>;
-  /** A new id for the same values, e.g. right after a sign-in (session fixation). */
+  /**
+   * A new id for the same values, e.g. right after a sign-in (session fixation). The CSRF token of
+   * `@leyyo/caller-csrf` is renewed for the new id on its own (`sessionChanges`).
+   */
   regenerate(): void;
-  /** Ends the session: forgotten by the store and the cookie deleted at the end of the call. */
+  /**
+   * Ends the session: forgotten by the store and the cookie deleted at the end of the call. The
+   * CSRF token of `@leyyo/caller-csrf` is renewed, unbound, on its own (`sessionChanges`).
+   */
   destroy(): void;
 }
 
@@ -59,6 +70,7 @@ class SessionImpl implements Session {
   constructor(
     private _id: string,
     readonly isNew: boolean,
+    readonly createdAt: number,
     private readonly _values: Record<string, unknown>,
     /** Told the id the call has from now on: a new one, or `undefined` after `destroy()`. */
     private readonly _onId: (id: string | undefined) => void,
@@ -212,18 +224,24 @@ class SessionsImpl implements Sessions {
     const store = this._storeOf(settings);
     const id = this._cookieId(ctx, settings.cookieName);
     const record = id === undefined ? undefined : await store.get(id);
-    const isAlive = record !== undefined && record.expiresAt > Date.now();
+    const now = Date.now();
+    const isAlive =
+      record !== undefined &&
+      record.expiresAt > now &&
+      !this._isPastLifetime(record.createdAt, settings, now);
     if (id !== undefined && record !== undefined && !isAlive) {
       // An ended session is deleted when it is met too, not only by the sweep.
       await store.destroy(id);
     }
     const onId = (next: string | undefined): void => {
       this._publish(ctx, next);
+      // After caller.sessionId moved: a listener (the CSRF token) binds to the new id.
+      sessionChanges.notify(ctx, { sessionId: next });
     };
     const session =
       id !== undefined && isAlive
-        ? new SessionImpl(id, false, { ...record.data }, onId)
-        : new SessionImpl(newId(), true, {}, onId);
+        ? new SessionImpl(id, false, record.createdAt ?? now, { ...record.data }, onId)
+        : new SessionImpl(newId(), true, now, {}, onId);
     ctx.setLocal(HTTP_SESSION, session);
     this._publish(ctx, session.id);
     return { session, loadedId: isAlive ? id : undefined };
@@ -251,7 +269,17 @@ class SessionsImpl implements Sessions {
       // An empty new session is never stored: no cookie for calls that keep nothing.
       return;
     }
-    const record = { data: session.values, expiresAt: Date.now() + settings.ttlMs };
+    const now = Date.now();
+    const expiresAt = this._expiresAt(session.createdAt, settings, now);
+    if (expiresAt <= now) {
+      // Past its absolute lifetime while the call ran: never written again.
+      if (loadedId !== undefined) {
+        await store.destroy(loadedId);
+      }
+      cookieJar.clear(ctx, settings.cookieName);
+      return;
+    }
+    const record = { data: session.values, expiresAt, createdAt: session.createdAt };
     if (loadedId !== undefined && loadedId === session.id) {
       // The session the call loaded is only updated, never made again: a call that ends it (a
       // logout) at the same time wins, and a slower call cannot bring it back.
@@ -264,7 +292,7 @@ class SessionsImpl implements Sessions {
       }
       await store.set(session.id, record);
     }
-    const maxAge = Math.floor(settings.ttlMs / 1000);
+    const maxAge = Math.max(1, Math.floor((expiresAt - now) / 1000));
     if (this._cookieSecrets().length > 0) {
       cookieJar.setSigned(ctx, settings.cookieName, session.id, { maxAge });
     } else {
@@ -307,17 +335,64 @@ class SessionsImpl implements Sessions {
     return store;
   }
 
-  /** Deletes the ended sessions of the store in use; one sweep at a time. */
+  /**
+   * When a session made at `createdAt` ends if written `now`: `ttlMs` from now, never after
+   * `maxLifetimeMs` from its creation (`0` turns that limit off).
+   */
+  private _expiresAt(
+    createdAt: number,
+    settings: Readonly<CallerSessionConfig>,
+    now: number,
+  ): number {
+    const idle = now + settings.ttlMs;
+    return settings.maxLifetimeMs > 0 ? Math.min(idle, createdAt + settings.maxLifetimeMs) : idle;
+  }
+
+  /**
+   * Whether a stored session is past its absolute lifetime now (the setting may have shrunk since
+   * it was written). A record of an older version without `createdAt` counts from its next write.
+   */
+  private _isPastLifetime(
+    createdAt: number | undefined,
+    settings: Readonly<CallerSessionConfig>,
+    now: number,
+  ): boolean {
+    return (
+      createdAt !== undefined &&
+      settings.maxLifetimeMs > 0 &&
+      createdAt + settings.maxLifetimeMs <= now
+    );
+  }
+
+  /**
+   * Deletes the ended sessions of the store in use; one sweep at a time. A sweep that takes
+   * longer than `sweepTimeoutMs` is given up (logged): the next one may start, so a store that
+   * hangs once never stops the sweeps for good. Its late answer (or failure) is ignored.
+   */
   private async _sweep(): Promise<void> {
     const store = this._store;
     if (store?.sweep === undefined || this._isSweeping) {
       return;
     }
-    const batch = this.settings.current?.sweepBatch ?? 1_000;
+    const settings = this.settings.current;
+    const batch = settings?.sweepBatch ?? 1_000;
+    const timeoutMs = settings?.sweepTimeoutMs ?? 30_000;
     this._isSweeping = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const deleted = await store.sweep(Date.now(), batch);
-      if (deleted >= batch) {
+      const timedOut = new Promise<'timed-out'>((resolve) => {
+        timer = setTimeout(() => {
+          resolve('timed-out');
+        }, timeoutMs);
+        timer.unref();
+      });
+      const deleted = await Promise.race([store.sweep(Date.now(), batch), timedOut]);
+      if (deleted === 'timed-out') {
+        log.warn('session sweep timed out; the next sweep starts again', {
+          timeoutMs,
+          hint: 'The store did not answer the sweep in CALLER_SESSION_SWEEP_TIMEOUT_MS; check the database.',
+        });
+      } else if (deleted >= batch) {
         log.debug('session sweep reached its batch; the rest waits for the next sweep', {
           deleted,
         });
@@ -325,6 +400,7 @@ class SessionsImpl implements Sessions {
     } catch (e) {
       log.warn('session sweep failed', e);
     } finally {
+      clearTimeout(timer);
       this._isSweeping = false;
     }
   }

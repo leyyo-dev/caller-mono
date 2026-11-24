@@ -397,4 +397,87 @@ describe('sessions', () => {
     await vi.advanceTimersByTimeAsync(600_000);
     assert.equal(store.size, 1);
   });
+
+  test('[caller-t201] a sweep the store never answers is given up after sweepTimeoutMs; the next one runs', async () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
+    const lines = logger.$testCapture();
+    let sweeps = 0;
+    const store = sessionStores.memory();
+    sessions.useStore({
+      get: (id) => store.get(id),
+      set: (id, record) => store.set(id, record),
+      update: (id, record) => store.update(id, record),
+      destroy: (id) => store.destroy(id),
+      sweep: () => {
+        sweeps++;
+        // A database that never answers.
+        return new Promise<number>(() => undefined);
+      },
+    });
+    sessions.settings.configure({ sweepIntervalMs: 60_000, sweepTimeoutMs: 10_000 });
+    await call(undefined, (ctx) => {
+      sessions.of(ctx).set('n', 1);
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    assert.equal(sweeps, 1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    assert.equal(sweeps, 2);
+    const timedOut = lines.filter(
+      (l) => l.message === 'session sweep timed out; the next sweep starts again',
+    );
+    assert.ok(timedOut.length >= 1);
+    testMatch.like(timedOut[0]?.fields, { timeoutMs: 10_000 });
+  });
+
+  test('[caller-t203] a store that fails to save after the handler is logged; the call keeps its answer', async () => {
+    const lines = logger.$testCapture();
+    const store = sessionStores.memory();
+    sessions.useStore({
+      get: (id) => store.get(id),
+      set: () => Promise.reject(new Error('store down')),
+      update: () => Promise.reject(new Error('store down')),
+      destroy: (id) => store.destroy(id),
+    });
+    const { result } = await inCall({}, (ctx) =>
+      registry.get(CallerSession).invoke(ctx, undefined, () => {
+        sessions.of(ctx).set('user', 'u1');
+        return Promise.resolve('done');
+      }),
+    );
+    assert.equal(result, 'done');
+    const failed = lines.filter((l) => l.message === 'session could not be saved after the call');
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0]?.level, 'error');
+  });
+
+  test('[caller-t204] a rolling session ends maxLifetimeMs after its creation however often it is used', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    sessions.settings.configure({ ttlMs: 60_000, maxLifetimeMs: 150_000, sweepIntervalMs: 0 });
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('user', 'u1');
+    });
+    testMatch.like(first.set[0]?.options, { maxAge: 60 });
+    let cookie = `sid=${first.set[0]?.value ?? ''}`;
+    // Used every 50 seconds: the idle time never runs out.
+    for (const step of [1, 2]) {
+      vi.advanceTimersByTime(50_000);
+      const used = await call(cookie, (ctx) => {
+        assert.equal(sessions.of(ctx).isNew, false);
+        if (step === 2) {
+          // regenerate keeps the creation time.
+          sessions.of(ctx).regenerate();
+        }
+      });
+      cookie = `sid=${used.set[0]?.value ?? ''}`;
+      // The cookie never outlives the session: 100 s after creation 50 s are left.
+      testMatch.like(used.set[0]?.options, { maxAge: step === 1 ? 60 : 50 });
+    }
+    vi.advanceTimersByTime(50_000);
+    await call(cookie, (ctx) => {
+      assert.equal(sessions.of(ctx).isNew, true);
+      assert.equal(sessions.of(ctx).get('user'), undefined);
+    });
+  });
 });

@@ -1,6 +1,8 @@
-import { defineInterceptor } from '@leyyo/core';
+import { defineInterceptor, logger } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
 import { sessions } from './sessions.ts';
+
+const log = logger.named('leyyo.caller.CallerSession');
 
 const def = defineInterceptor({
   fqn: 'leyyo.caller.CallerSession',
@@ -15,7 +17,12 @@ def.setCallback(async (ctx, _options, call) => {
   const result: unknown = await call();
   // Written only after the handler succeeded; a failed call changes nothing.
   if (state !== undefined) {
-    await sessions.save(ctx, state);
+    try {
+      await sessions.save(ctx, state);
+    } catch (e) {
+      // The handler's work is done: a store that fails now is logged, never turned into a 5xx.
+      log.error('session could not be saved after the call', e);
+    }
   }
   return result;
 });

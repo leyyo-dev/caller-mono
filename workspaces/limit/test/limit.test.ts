@@ -137,6 +137,30 @@ describe('limits', () => {
     assert.equal(counts.size, 2);
   });
 
+  test('[caller-t202] a Redis that does not answer in redisTimeoutMs never holds the call; the instance counts it', async () => {
+    const lines = logger.$testCapture();
+    rateLimiter.settings.configure({ redisTimeoutMs: 20 });
+    rateLimiter.useRedis({
+      client: {
+        status: 'ready',
+        defineCommand: () => undefined,
+        // A Redis that never answers.
+        rlflxIncr: (): Promise<[number, number]> => new Promise(() => undefined),
+      },
+    });
+    const options = { bucket: 'hang', points: 1, windowMs: 60_000 };
+    const first = await call(options);
+    assert.equal(first.error, undefined);
+    assert.ok(first.ms < 1_000);
+    assert.equal(first.headers['RateLimit-Remaining'], '0');
+    assert.ok((await call(options)).error instanceof TooManyRequestsError);
+    const warned = lines.filter(
+      (l) => l.message === 'rate limit counter in Redis timed out; the instance counts the call',
+    );
+    assert.equal(warned.length, 2);
+    testMatch.like(warned[0]?.fields, { bucket: 'hang', timeoutMs: 20 });
+  });
+
   test('[caller-t167] an unknown CALLER_LIMIT_BY fails the load and configure', () => {
     assert.throws(
       () => config.load({ sources: [testTool.source({ CALLER_LIMIT_BY: 'usr' })] }),

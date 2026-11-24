@@ -19,6 +19,12 @@ const ANONYMOUS = 'anonymous';
 /** The calls let through uncounted are warned about at most this often. */
 const SKIP_WARN_INTERVAL_MS = 60_000;
 
+/** The counter of a bucket, and with Redis the counter of the instance it falls back to. */
+interface CallLimiter {
+  readonly main: RateLimiterAbstract;
+  readonly fallback?: RateLimiterAbstract;
+}
+
 /** Who counts as one caller: a field of `caller`, or a function of the call. */
 export type RateLimitBy = RateLimitField | ((ctx: HandlerContext) => string | undefined);
 
@@ -60,7 +66,8 @@ export interface RateLimiter {
   readonly settings: CallerSettings<CallerLimitConfig>;
   /**
    * Keeps the counters in Redis, so every instance of the service counts together; in memory
-   * (one instance) until it is called. When Redis fails, the counters of the instance take over.
+   * (one instance) until it is called. When Redis fails, or does not answer in `redisTimeoutMs`,
+   * the counters of the instance take over for that call.
    */
   useRedis(redis: RateLimitRedis): void;
   /**
@@ -78,7 +85,7 @@ export interface RateLimiter {
 
 class RateLimiterImpl implements RateLimiter {
   readonly settings = new CallerSettings(CallerLimitConfig);
-  private readonly _limiters = new Map<string, RateLimiterAbstract>();
+  private readonly _limiters = new Map<string, CallLimiter>();
   private _redis: RateLimitRedis | undefined;
   private _skipped = 0;
   private _skippedSinceWarn = 0;
@@ -114,7 +121,7 @@ class RateLimiterImpl implements RateLimiter {
     const control = ctx.find(HTTP_RESPONSE);
     let state: RateLimiterRes;
     try {
-      state = await limiter.consume(who);
+      state = await this._consume(limiter, who, bucket, settings.redisTimeoutMs);
     } catch (e) {
       if (!(e instanceof RateLimiterRes)) {
         throw e;
@@ -203,7 +210,43 @@ class RateLimiterImpl implements RateLimiter {
     }
   }
 
-  private _limiterOf(bucket: string, points: number, windowMs: number): RateLimiterAbstract {
+  /**
+   * Counts a call of `who`. A Redis counter that does not answer in `timeoutMs` is given up for
+   * this call: the counter of the instance (the insurance limiter) counts it instead, so a Redis
+   * that hangs never holds the calls. Rejects with a `RateLimiterRes` over the limit.
+   */
+  private async _consume(
+    limiter: CallLimiter,
+    who: string,
+    bucket: string,
+    timeoutMs: number,
+  ): Promise<RateLimiterRes> {
+    if (limiter.fallback === undefined || timeoutMs <= 0) {
+      return limiter.main.consume(who);
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<'timed-out'>((resolve) => {
+      timer = setTimeout(() => {
+        resolve('timed-out');
+      }, timeoutMs);
+    });
+    try {
+      const state = await Promise.race([limiter.main.consume(who), timedOut]);
+      if (state !== 'timed-out') {
+        return state;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    log.warn('rate limit counter in Redis timed out; the instance counts the call', {
+      bucket,
+      timeoutMs,
+      hint: 'Redis did not answer in CALLER_LIMIT_REDIS_TIMEOUT_MS; check the Redis client and the server.',
+    });
+    return limiter.fallback.consume(who);
+  }
+
+  private _limiterOf(bucket: string, points: number, windowMs: number): CallLimiter {
     const key = `${bucket}|${String(points)}|${String(windowMs)}`;
     let limiter = this._limiters.get(key);
     if (limiter === undefined) {
@@ -214,15 +257,20 @@ class RateLimiterImpl implements RateLimiter {
         duration: Math.max(1, Math.ceil(windowMs / 1000)),
       };
       const redis = this._redis;
-      limiter =
-        redis === undefined
-          ? new RateLimiterMemory(options)
-          : new RateLimiterRedis({
-              ...options,
-              storeClient: redis.client,
-              useRedisPackage: redis.isNodeRedis === true,
-              insuranceLimiter: new RateLimiterMemory(options),
-            });
+      if (redis === undefined) {
+        limiter = { main: new RateLimiterMemory(options) };
+      } else {
+        const fallback = new RateLimiterMemory(options);
+        limiter = {
+          main: new RateLimiterRedis({
+            ...options,
+            storeClient: redis.client,
+            useRedisPackage: redis.isNodeRedis === true,
+            insuranceLimiter: fallback,
+          }),
+          fallback,
+        };
+      }
       this._limiters.set(key, limiter);
     }
     return limiter;

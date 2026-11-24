@@ -13,10 +13,21 @@ export class CallerSessionConfig {
   /** Every call moves the end of the session forward (`ttlMs` from the call). */
   @Field('boolean') isRolling = true;
   /**
+   * The absolute lifetime of a session, in milliseconds from its creation: it ends then however
+   * often it is used (with `isRolling` a busy session would otherwise never end). Seven days by
+   * default; `0` turns the limit off. `regenerate()` keeps the creation time.
+   */
+  @Field('leyyo.core.Integer') maxLifetimeMs = 604_800_000;
+  /**
    * How often ended sessions are deleted from the store, in milliseconds; one minute by default,
    * `0` turns the sweep off. Read when the sweep starts (the first call with a session).
    */
   @Field('leyyo.core.Integer') sweepIntervalMs = 60_000;
+  /**
+   * How long one sweep may take, in milliseconds; 30 seconds by default. A sweep the store does
+   * not answer in time is given up and logged, so the next one may start.
+   */
+  @Field('leyyo.core.Integer') sweepTimeoutMs = 30_000;
   /** The most ended sessions one sweep deletes from a database store (one query, then removes). */
   @Field('leyyo.core.Integer') sweepBatch = 1_000;
   /**

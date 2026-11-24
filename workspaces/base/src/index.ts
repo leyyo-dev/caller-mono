@@ -10,3 +10,9 @@ export { CallerSettings, type CallerOptions } from './settings.ts';
 export { CALLER_CONTEXTS, defineCallerEnricher, type CallerEnricherOptions } from './enricher.ts';
 export { callerGatewaySwitch, type CallerGatewaySwitch } from './gateway-switch.ts';
 export { LruCache } from './lru-cache.ts';
+export {
+  sessionChanges,
+  type SessionChange,
+  type SessionChangeListener,
+  type SessionChanges,
+} from './session-changes.ts';

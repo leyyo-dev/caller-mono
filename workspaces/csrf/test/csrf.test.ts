@@ -14,6 +14,7 @@ import {
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerCsrf, csrfContext, csrfGuard, CsrfTokenError } from '@leyyo/caller-csrf';
+import { CallerSession, sessions } from '@leyyo/caller-session';
 import { dataProtection, keyRing } from '@leyyo/protect';
 import { MemoryKeyStore } from '@leyyo/protect/testing';
 import { randomBytes } from 'node:crypto';
@@ -186,6 +187,75 @@ describe('the double-submit token', () => {
     // The anonymous pair no longer fits the session; the renewed one does.
     assert.ok((await post({ cookie, 'csrf-token': anonymous })) instanceof CsrfTokenError);
     assert.equal(await post({ cookie: renewedCookie[0] ?? '', 'csrf-token': renewed }), undefined);
+  });
+
+  test('[caller-t205] regenerate and destroy of the session renew the token on their own', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    /** A call through the session middleware; `handler` stands for the route. */
+    const session = (
+      method: HttpMethod,
+      headers: Record<string, string>,
+      handler: (ctx: HandlerContext) => unknown,
+    ): Promise<{ cookies: Record<string, string> }> =>
+      inCall({ method, headers }, (ctx) =>
+        registry.get(CallerSession).invoke(ctx, undefined, () => Promise.resolve(handler(ctx))),
+      ).then(({ answer }) => ({
+        cookies: Object.fromEntries(
+          answer.cookies.map((c) => [c.name, `${c.name}=${encodeURIComponent(c.value)}`]),
+        ),
+      }));
+    try {
+      // GET /login page: an anonymous session and its token.
+      let anonymous = '';
+      const page = await session('GET', {}, (ctx) => {
+        sessions.of(ctx).set('step', 'login');
+        anonymous = csrfGuard.token(ctx);
+      });
+      const sid = page.cookies['sid'] ?? '';
+      const csrf = page.cookies['__Host-csrf'] ?? '';
+      // POST /login: no csrfGuard.renew(ctx); regenerate renews the token for the new id.
+      let renewed: string | undefined;
+      let newId = '';
+      const login = await session(
+        'POST',
+        { cookie: `${sid}; ${csrf}`, 'csrf-token': anonymous },
+        (ctx) => {
+          sessions.of(ctx).regenerate();
+          newId = sessions.of(ctx).id;
+          renewed = csrfContext.token;
+        },
+      );
+      assert.ok(renewed !== undefined && renewed !== anonymous);
+      const renewedCookie = login.cookies['__Host-csrf'] ?? '';
+      assert.notEqual(renewedCookie, '');
+      const post = async (cookie: string, token: string): Promise<unknown> =>
+        (
+          await call('POST', { cookie, 'csrf-token': token }, () => {
+            caller.set('sessionId', newId);
+          })
+        ).error;
+      assert.ok((await post(csrf, anonymous)) instanceof CsrfTokenError);
+      assert.equal(await post(renewedCookie, renewed), undefined);
+      // An explicit renew after it still works: the last token wins.
+      let explicit = '';
+      const both = await session('POST', { cookie: login.cookies['sid'] ?? '' }, (ctx) => {
+        sessions.of(ctx).regenerate();
+        newId = sessions.of(ctx).id;
+        explicit = csrfGuard.renew(ctx);
+        assert.equal(csrfContext.token, explicit);
+      });
+      assert.equal(await post(both.cookies['__Host-csrf'] ?? '', explicit), undefined);
+      // POST /logout: destroy renews it unbound.
+      let unbound: string | undefined;
+      await session('POST', { cookie: both.cookies['sid'] ?? '' }, (ctx) => {
+        sessions.of(ctx).destroy();
+        unbound = csrfContext.token;
+      });
+      assert.ok(unbound !== undefined && !unbound.includes('.'));
+    } finally {
+      sessions.$testReset();
+      sessions.settings.$testReset();
+    }
   });
 });
 

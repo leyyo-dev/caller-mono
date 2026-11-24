@@ -63,6 +63,11 @@ export class CallerLimitConfig {
   @Field('leyyo.core.Integer') delayMs = 100;
   /** The longest wait of a slowed call, in milliseconds. */
   @Field('leyyo.core.Integer') maxDelayMs = 5_000;
+  /**
+   * How long a counter in Redis may take, in milliseconds; one second by default, `0` waits
+   * without a limit. A call Redis does not answer in time is counted by the instance instead.
+   */
+  @Field('leyyo.core.Integer') redisTimeoutMs = 1_000;
   /** Writes `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` on every answer. */
   @Field('boolean') hasHeaders = true;
 }
