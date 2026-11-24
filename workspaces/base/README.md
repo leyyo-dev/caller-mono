@@ -70,6 +70,24 @@ marked `propagate`: it travels on to the services this call calls in the W3C `ba
 (`SERVER_IS_BAGGAGE_TRUSTED`), and only as a suggestion its own middleware may replace;
 `language` and `locale` go through the language policy first.
 
+## Session changes
+
+`sessionChanges` passes the session changes of a call between packages that do not import each
+other: `@leyyo/caller-session` tells it after `regenerate()` (the new id) and `destroy()` (none),
+once `caller.sessionId` moved, and `@leyyo/caller-csrf` listens to renew its token.
+
+```ts
+import { sessionChanges } from '@leyyo/caller';
+
+const off = sessionChanges.onChange((ctx, change) => {
+  change.sessionId; // the id the call has from now on; undefined after destroy()
+});
+off(); // removes the listener
+```
+
+A listener runs inside the call whose session changed; one that throws fails that call. Only
+`@leyyo/caller-session` calls `sessionChanges.notify(ctx, change)`.
+
 ## Own middleware
 
 `defineCallerEnricher(fqn, (ctx) => { ... })` defines a middleware like the packages do: it runs

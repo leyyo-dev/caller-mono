@@ -34,7 +34,7 @@ currencies and time zones.
 
 | Workspace             | Package                  | What                                                                                                                                |
 | --------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `workspaces/base`     | `@leyyo/caller`          | the `caller` context fields, the header reader (with the query stand-in), the shared parts                                          |
+| `workspaces/base`     | `@leyyo/caller`          | the `caller` context fields, the header reader (with the query stand-in), the session changes (`sessionChanges`), the shared parts  |
 | `workspaces/geo`      | `@leyyo/caller-geo`      | countries, currencies, time zones and their validators                                                                              |
 | `workspaces/language` | `@leyyo/caller-language` | `@CallerLanguage`: `Accept-Language`                                                                                                |
 | `workspaces/agent`    | `@leyyo/caller-agent`    | `@CallerAgent`: `User-Agent`                                                                                                        |

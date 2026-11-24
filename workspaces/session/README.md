@@ -50,6 +50,7 @@ session.set('cart', items);
 session.get('cart');
 session.regenerate(); // a new id after a sign-in
 session.destroy(); // sign-out: the store forgets it, the cookie is deleted
+session.createdAt; // when it was made (milliseconds since the epoch)
 ```
 
 - Stores: `sessionStores.memory()` (the default; tests and one instance) and
@@ -70,7 +71,20 @@ session.destroy(); // sign-out: the store forgets it, the cookie is deleted
   index on `expiresAt` (`collection.ensureIndex({ name: 'ix_sessions_expires_at', fields:
 ['expiresAt'] })`). A collection without `find` is warned about when the store is made; its ended
   sessions are deleted only when met. A custom `SessionStore` takes part with `sweep(now, limit)`.
+  A sweep the store does not answer in `CALLER_SESSION_SWEEP_TIMEOUT_MS` (30 seconds) is given up
+  and logged (`session sweep timed out; the next sweep starts again`), so a store that hangs once
+  never stops the sweeps; its late answer is ignored.
+- A session ends `CALLER_SESSION_TTL_MS` after it was last written, and never later than
+  `CALLER_SESSION_MAX_LIFETIME_MS` (seven days) after it was made, however often it is used: with
+  `CALLER_SESSION_IS_ROLLING` a busy session would otherwise never end. `0` turns the absolute
+  limit off. `regenerate()` keeps the creation time (`session.createdAt`), the record keeps it as
+  `createdAt`, and the cookie's `Max-Age` never outlives the session. A session past its lifetime
+  is deleted when a call meets it; one that passes it during a call is deleted at the end of the
+  call and its cookie cleared. A record without `createdAt` (written by an older version) counts
+  from the call that loads it.
 - A call that keeps nothing in a new session gets no cookie; a failed call writes nothing.
+- The session is written after the handler succeeded. A store that fails then is logged as an
+  error (`session could not be saved after the call`); the call keeps its answer, never a 5xx.
 - With `CALLER_COOKIE_SECRETS` the id is signed and an unsigned id is not taken; without them the
   random id (24 bytes) is trusted as it is. With `CALLER_COOKIE=off` the secrets are not read, so
   sessions refuse every call (`leyyo.caller.session.cookie-off`) instead of taking unsigned ids.
@@ -82,13 +96,21 @@ session.destroy(); // sign-out: the store forgets it, the cookie is deleted
   `@CallerSessionId()` (`pipeline.use(registry.get(CallerSessionId))`) writes the id of the
   session cookie before them; `@CallerCsrf()` then binds its token to the session. A session id
   of a token (`@leyyo/security-jwt`, its `sid`) always wins: neither middleware replaces it.
+- `regenerate()` and `destroy()` tell `sessionChanges` of `@leyyo/caller` after `caller.sessionId`
+  moved. `@leyyo/caller-csrf` listens: in an HTTP call it renews the CSRF token for the new id (or
+  unbound after `destroy()`), in its cookie and `csrfContext.token`, so a sign-in needs no
+  `csrfGuard.renew(ctx)`. A listener that throws fails the call: with `@leyyo/caller-csrf` loaded
+  (and `CALLER_CSRF` not `off`) but neither `CALLER_COOKIE_SECRETS` nor `@leyyo/protect`,
+  `regenerate()` and `destroy()` fail with `leyyo.caller.cookie.no-secret`.
 
-| Key                                | Default    | What                                                 |
-| ---------------------------------- | ---------- | ---------------------------------------------------- |
-| `CALLER_SESSION`                   | on         | `off`: no session is read or written                 |
-| `CALLER_SESSION_COOKIE_NAME`       | `sid`      | the cookie of the session id                         |
-| `CALLER_SESSION_TTL_MS`            | `86400000` | how long a session lives without a call              |
-| `CALLER_SESSION_IS_ROLLING`        | `true`     | every call moves the end forward                     |
-| `CALLER_SESSION_SWEEP_INTERVAL_MS` | `60000`    | how often ended sessions are deleted; `0`: never     |
-| `CALLER_SESSION_SWEEP_BATCH`       | `1000`     | the most ended sessions one sweep deletes (database) |
-| `CALLER_SESSION_MAX_RECORDS`       | `100000`   | the most sessions the default memory store keeps     |
+| Key                                | Default     | What                                                         |
+| ---------------------------------- | ----------- | ------------------------------------------------------------ |
+| `CALLER_SESSION`                   | on          | `off`: no session is read or written                         |
+| `CALLER_SESSION_COOKIE_NAME`       | `sid`       | the cookie of the session id                                 |
+| `CALLER_SESSION_TTL_MS`            | `86400000`  | how long a session lives without a call                      |
+| `CALLER_SESSION_IS_ROLLING`        | `true`      | every call moves the end forward                             |
+| `CALLER_SESSION_MAX_LIFETIME_MS`   | `604800000` | the longest a session lives from its creation; `0`: no limit |
+| `CALLER_SESSION_SWEEP_INTERVAL_MS` | `60000`     | how often ended sessions are deleted; `0`: never             |
+| `CALLER_SESSION_SWEEP_TIMEOUT_MS`  | `30000`     | how long one sweep may take before it is given up            |
+| `CALLER_SESSION_SWEEP_BATCH`       | `1000`      | the most ended sessions one sweep deletes (database)         |
+| `CALLER_SESSION_MAX_RECORDS`       | `100000`    | the most sessions the default memory store keeps             |

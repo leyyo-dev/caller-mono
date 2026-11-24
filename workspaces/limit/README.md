@@ -62,16 +62,20 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
 - The counters in memory expire with their window (`windowMs`), so they never outgrow the callers
   of one window.
 - An unknown `CALLER_LIMIT_BY` or `CALLER_LIMIT_ANONYMOUS` fails the config load (and `rateLimiter.settings.configure(...)`).
-- When Redis fails, the counters of the instance take over until it is back.
+- When Redis fails, the counters of the instance take over until it is back. A counter that
+  Redis does not answer in `CALLER_LIMIT_REDIS_TIMEOUT_MS` (one second; `0` waits without a
+  limit) is given up for that call: the counter of the instance counts it and a warning is logged,
+  so a Redis that hangs never holds the calls.
 
-| Key                         | Default | What                                                   |
-| --------------------------- | ------- | ------------------------------------------------------ |
-| `CALLER_LIMIT`              | on      | `off`: every call passes                               |
-| `CALLER_LIMIT_POINTS`       | `100`   | calls a caller may make in a window                    |
-| `CALLER_LIMIT_WINDOW_MS`    | `60000` | the window                                             |
-| `CALLER_LIMIT_BY`           | `ip`    | `ip`, `user`, `client` or `session` (`RateLimitField`) |
-| `CALLER_LIMIT_ANONYMOUS`    | `by-ip` | `by-ip`, `skip` or `shared` (`RateLimitAnonymous`)     |
-| `CALLER_LIMIT_DELAY_AFTER`  | none    | calls after this many in a window are slowed down      |
-| `CALLER_LIMIT_DELAY_MS`     | `100`   | each slowed call waits this much more                  |
-| `CALLER_LIMIT_MAX_DELAY_MS` | `5000`  | the longest wait                                       |
-| `CALLER_LIMIT_HAS_HEADERS`  | `true`  | the `RateLimit-*` headers                              |
+| Key                             | Default | What                                                   |
+| ------------------------------- | ------- | ------------------------------------------------------ |
+| `CALLER_LIMIT`                  | on      | `off`: every call passes                               |
+| `CALLER_LIMIT_POINTS`           | `100`   | calls a caller may make in a window                    |
+| `CALLER_LIMIT_WINDOW_MS`        | `60000` | the window                                             |
+| `CALLER_LIMIT_BY`               | `ip`    | `ip`, `user`, `client` or `session` (`RateLimitField`) |
+| `CALLER_LIMIT_ANONYMOUS`        | `by-ip` | `by-ip`, `skip` or `shared` (`RateLimitAnonymous`)     |
+| `CALLER_LIMIT_DELAY_AFTER`      | none    | calls after this many in a window are slowed down      |
+| `CALLER_LIMIT_DELAY_MS`         | `100`   | each slowed call waits this much more                  |
+| `CALLER_LIMIT_MAX_DELAY_MS`     | `5000`  | the longest wait                                       |
+| `CALLER_LIMIT_REDIS_TIMEOUT_MS` | `1000`  | the longest wait for Redis; `0`: no limit              |
+| `CALLER_LIMIT_HAS_HEADERS`      | `true`  | the `RateLimit-*` headers                              |

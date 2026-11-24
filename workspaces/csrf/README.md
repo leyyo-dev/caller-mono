@@ -80,17 +80,26 @@ to it; the default (`strip`) drops it.
   session replaces such a token. A call without a session takes any token of its cookie.
 - A sign-in changes the session, so the token the sign-in call came with (bound to no or the old
   session) no longer fits: the next call that changes something would be refused (403) until a
-  safe call gave the page a new one. A call that signs in, or calls `session.regenerate()` or
-  `session.destroy()`, calls `csrfGuard.renew(ctx)` after it: a new token bound to the session as
-  it is now, in the cookie and `csrfContext.token`; answer it in the body, as a page does.
+  safe call gave the page a new one. `session.regenerate()` and `session.destroy()` of
+  `@leyyo/caller-session` renew the token on their own (through `sessionChanges` of
+  `@leyyo/caller`), in an HTTP call while `CALLER_CSRF` is not `off`: a new token bound to the new
+  session (unbound after `destroy()`), in the cookie and `csrfContext.token`; answer it in the
+  body, as a page does.
   ```ts
   @Post('/login')
   @CallerCsrf()
   async login(input: LoginDto, ctx: HandlerContext): Promise<{ csrfToken: string }> {
     await signIn(input, ctx); // sessions.of(ctx).regenerate(), ...
-    return { csrfToken: csrfGuard.renew(ctx) };
+    return { csrfToken: csrfGuard.token(ctx) }; // the token regenerate() renewed
   }
   ```
+- A sign-in that moves `caller.sessionId` another way (the session of a token,
+  `@leyyo/security-jwt`) calls `csrfGuard.renew(ctx)` after it and answers the token it returns.
+  Calling it after the session package already renewed the token is harmless: the last token
+  wins.
+- With the session package, `regenerate()` and `destroy()` need `CALLER_COOKIE_SECRETS` or
+  `@leyyo/protect` while this package is loaded: without them they fail with
+  `leyyo.caller.cookie.no-secret`.
 - `GET`, `HEAD` and `OPTIONS` are never checked (`CALLER_CSRF_SAFE_METHODS`).
 - Calls of other services (no browser, no cookie) need no CSRF protection; keep it on the routes
   browsers call.

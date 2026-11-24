@@ -84,7 +84,9 @@ Decided 2026-11-13 (leyyo/server-mono todo [18]).
 - A safe call through `@CallerCsrf()` gets a token (and its signed cookie, when it has none), so
   every page it answers can hold a form; a call that changes something and passes keeps the
   cookie's token in the context, so a page answered again (a form with errors) has it too.
-  `csrfGuard.token(ctx)` answers the same token as the context within one call.
+  `csrfGuard.token(ctx)` answers the same token as the context within one call. After
+  `regenerate()` or `destroy()` of `@leyyo/caller-session` the context holds the renewed token
+  (section 7).
 
 ## 4. Fail closed (`@leyyo/caller-limit`, `-ip`, `-cookie`, `-session`, `-csrf`)
 
@@ -99,7 +101,8 @@ Decided 2026-11-14 (security review).
   lever), so it is opt-in. `@RateLimit(...)` on a route counts in the route's own bucket, also without
   `points`; only the limiter of every call (`pipeline.use(...)`, no options) counts in `app`. The
   key prefix holds the window (`caller-limit:<bucket>:<windowMs>`), so windows never share a
-  counter in Redis.
+  counter in Redis. A Redis that does not answer in `CALLER_LIMIT_REDIS_TIMEOUT_MS` is treated
+  as failed for that call (section 7).
 - Settings are checked where they are given, not per call: the `validate` of `CallerIpConfig`
   (address lists, forwarded headers) and `CallerLimitConfig` (`by`, `anonymous`) fails the config load, and
   `CallerSettings.configure(...)` runs the same `validate` for settings in code. An enricher would
@@ -116,7 +119,8 @@ Decided 2026-11-14 (security review).
   ended sessions with `find` and removes them; every instance sweeps, a session another one
   removed first is ignored. The memory store keeps at most `CALLER_SESSION_MAX_RECORDS` sessions,
   evicting the one written longest ago (counted, logged once a minute), and warns once outside a
-  local run.
+  local run. A session ends `CALLER_SESSION_MAX_LIFETIME_MS` after its creation however often it
+  is used, and the sweep and the save after the handler have their own limits (section 7).
 - The CSRF token is bound to `caller.sessionId` when the call has one: `<random>.<HMAC-SHA256 of
 the session id and the random part>` with the first cookie secret, every secret verifying. A
   token pair of another session (planted from a sibling subdomain) is refused. The cookie is
@@ -128,7 +132,8 @@ the session id and the random part>` with the first cookie secret, every secret 
   before them. The token's id wins: the session package writes the field only while it is empty
   or holds the id it wrote itself, and the JWT check (a check, after the enrichers) overwrites the
   cookie's id. With both, put the authentication check before `@CallerCsrf()`, so the token is
-  bound to the token's session.
+  bound to the token's session. A move of the session package renews the CSRF token on its own;
+  a sign-in that moves the token's session calls `csrfGuard.renew(ctx)` (section 7).
 
 ## 5. Headers the query never stands in for (`@leyyo/caller`)
 
@@ -219,3 +224,42 @@ Decided 2026-11-15.
   go through the language policy like `callLanguage`'s (`aslInboundFilter` of `@leyyo/core`,
   exported for it in 4.1.227, decided 2026-11-15); a tag it does not accept is dropped. They
   travel next to `callLanguage`'s own entries, a few bytes more in the 8 KB of baggage.
+
+## 7. Session changes, lifetimes and time limits of the stores (`@leyyo/caller-session`, `-csrf`, `-limit`)
+
+Decided 2026-11-24 (caller-5, caller-6, caller-10).
+
+- The CSRF token follows the session on its own. `@leyyo/caller-session` and `@leyyo/caller-csrf`
+  must not import each other, so the change goes through `sessionChanges` of `@leyyo/caller`:
+  `regenerate()` and `destroy()` call `notify(ctx, { sessionId })` after `caller.sessionId`
+  moved, and the CSRF package listens from the moment it loads and calls `csrfGuard.renew(ctx)`
+  for the new id (unbound after `destroy()`). It renews only in an HTTP call (a request and an
+  answer, since the token lives in a cookie of the answer) and while its section is on. The
+  renewed token is in `csrfContext.token`, so a sign-in answers `csrfGuard.token(ctx)`; an
+  explicit `renew` after it only issues the last token, which wins.
+- A sign-in that moves `caller.sessionId` another way (the `sid` of a token) still calls
+  `csrfGuard.renew(ctx)`: nothing tells the CSRF package about it.
+- A listener that throws fails the call that changed the session. A developer error is never
+  hidden: an application with the CSRF package loaded but neither `CALLER_COOKIE_SECRETS` nor
+  `@leyyo/protect` fails at `regenerate()` with `leyyo.caller.cookie.no-secret`, instead of
+  answering a sign-in whose next call would be refused.
+- Absolute lifetime: with `CALLER_SESSION_IS_ROLLING` every call moves the end forward, so a
+  session in use never ended. A session now ends `CALLER_SESSION_MAX_LIFETIME_MS` (seven days,
+  `0` off) after its creation: the record keeps `createdAt`, the end written is the earlier of
+  `ttlMs` from now and `createdAt + maxLifetimeMs`, and the cookie's `Max-Age` is the time left.
+  `regenerate()` keeps the creation time, so a new id never extends the lifetime. A loaded record
+  past its lifetime (the setting may have shrunk since it was written) is not taken and is
+  deleted; a session that passes it during a call is deleted at the end of the call and its
+  cookie cleared. A record of an older version without `createdAt` counts from the call that
+  loads it, so no session ends at once after an upgrade.
+- The sweep has a time limit, `CALLER_SESSION_SWEEP_TIMEOUT_MS` (30 seconds): only one sweep runs
+  at a time, so a store that never answered held the flag and stopped the sweeps for good. A
+  sweep past its limit is logged and given up, the next one may start, and its late answer is
+  ignored.
+- The session is saved after the handler succeeded. A store that fails then is logged as an
+  error, never answered with a 5xx: the handler's work is done (an order placed, a mail sent), and
+  a 5xx would make the client repeat it.
+- The rate limiter has a time limit on Redis, `CALLER_LIMIT_REDIS_TIMEOUT_MS` (one second, `0`
+  none). The insurance limiter of `rate-limiter-flexible` takes over only when Redis fails, not
+  when it hangs, so a Redis that hangs held every call. Past the limit the counter of the instance
+  (the same insurance limiter) counts the call, and a warning is logged per call.

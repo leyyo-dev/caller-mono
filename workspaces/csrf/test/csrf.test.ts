@@ -2,7 +2,16 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { config, Field, Input, NoInput, Output, provider, registry } from '@leyyo/core';
+import {
+  config,
+  DeveloperError,
+  Field,
+  Input,
+  NoInput,
+  Output,
+  provider,
+  registry,
+} from '@leyyo/core';
 import { contract, Get, HttpApi, Post, Status } from '@leyyo/common-http';
 import {
   Controller,
@@ -256,6 +265,27 @@ describe('the double-submit token', () => {
       sessions.$testReset();
       sessions.settings.$testReset();
     }
+  });
+
+  test('[caller-t206] without a cookie secret or protection, regenerate fails with the developer error', async () => {
+    let thrown: unknown;
+    try {
+      await inCall({ method: 'GET', headers: {} }, (ctx) =>
+        registry.get(CallerSession).invoke(ctx, undefined, () => {
+          try {
+            sessions.of(ctx).regenerate();
+          } catch (e) {
+            thrown = e;
+          }
+          return Promise.resolve(undefined);
+        }),
+      );
+    } finally {
+      sessions.$testReset();
+      sessions.settings.$testReset();
+    }
+    assert.ok(thrown instanceof DeveloperError);
+    assert.equal(thrown.code, 'leyyo.caller.cookie.no-secret');
   });
 });
 

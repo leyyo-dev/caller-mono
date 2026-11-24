@@ -285,8 +285,11 @@ session.destroy(); // sign-out
 - Ended sessions are swept in batches; the memory store is bounded and warns outside a local run.
 - With `CALLER_COOKIE=off` sessions refuse every call, instead of trusting unsigned ids.
 - `caller.sessionId` follows `regenerate()` and `destroy()`; a token's session id wins.
+- A rolling session still ends `CALLER_SESSION_MAX_LIFETIME_MS` (seven days) after it was made,
+  however often it is used; `regenerate()` keeps its creation time. express-session has no
+  absolute lifetime: a team keeps a creation time in the session and checks it itself.
 
-**caller-u20**
+**caller-u20** caller-t204
 
 ## CSRF tokens bound to the session (2026-11-13)
 
@@ -388,23 +391,65 @@ rateLimiter.useRedis({ client: redis }); // ioredis; isNodeRedis: true for node-
 
 **caller-u23**
 
-## Renewing the CSRF token after a sign-in on its own (planned, todo [5])
+## Renewing the CSRF token after a sign-in on its own (2026-11-24)
 
-**Situation.** A sign-in changes the session, so the CSRF token the page holds no longer fits;
-today the sign-in handler calls `csrfGuard.renew(ctx)` itself.
+**Situation.** A sign-in changes the session (a new id against session fixation), so the CSRF
+token the page holds, bound to no or the old session, no longer fits: the next call that changes
+something would be refused with 403. A sign-out leaves a token bound to a session that is gone.
 
-**What Leyyo plans.** `@leyyo/caller-csrf` follows the session changes of `@leyyo/caller-session`
-(`regenerate()`, `destroy()`) and renews the token itself, so applications no longer call it.
+**In NestJS.** With csrf-csrf the sign-in handler generates a new token itself after
+`req.session.regenerate()`, overwriting the old one; a handler that forgets it ships a login that
+breaks the next form.
 
-**caller-u24**
+**What Leyyo offers.** `regenerate()` and `destroy()` of `@leyyo/caller-session` tell
+`sessionChanges` of `@leyyo/caller`, and `@leyyo/caller-csrf` renews its token for the new
+session (unbound after `destroy()`), in its cookie and `csrfContext.token`.
 
-## Time limits on session and limit stores (planned, todo [6])
+```ts
+@Post('/login')
+@CallerCsrf()
+async login(input: LoginDto, ctx: HandlerContext): Promise<{ csrfToken: string }> {
+  await signIn(input, ctx); // sessions.of(ctx).regenerate(), ...
+  return { csrfToken: csrfGuard.token(ctx) }; // the token regenerate() renewed
+}
+```
 
-**What Leyyo plans.** A time limit on the session sweep and on the Redis calls of the rate
-limiter, and a catch around saving the session after the handler, so a hanging store can neither
-stop the sweep for good nor turn a finished call into a 5xx.
+**What it brings.**
 
-**caller-u25**
+- No sign-in or sign-out can forget the renewal; the two packages still do not import each other.
+- An explicit `csrfGuard.renew(ctx)` after it is harmless: the last token wins. It is still needed
+  when the session moves another way (the session of a token).
+- Without `CALLER_COOKIE_SECRETS` or `@leyyo/protect`, `regenerate()` fails at once with
+  `leyyo.caller.cookie.no-secret`, instead of a sign-in whose next call is refused.
+
+**caller-u24** caller-t205
+
+## Time limits on session and limit stores (2026-11-24)
+
+**Situation.** A database or a Redis that hangs, rather than fails, must not take the service
+with it: the session sweep must not stop for good, a call must not wait on a rate-limit counter,
+and a call whose work is done must not answer 5xx because its session could not be written.
+
+**In NestJS.** express-session saves the session before it ends the answer, so a store that
+hangs holds the answer and a store error reaches the error handler; time limits are the store
+package's business. `@nestjs/throttler` with a Redis storage waits as long as the client does;
+the insurance limiter of `rate-limiter-flexible` helps only when Redis fails, not when it hangs.
+
+**What Leyyo offers.** Time limits with defaults, and a save that never fails a finished call:
+
+| Key                               | Default | What                                                    |
+| --------------------------------- | ------- | ------------------------------------------------------- |
+| `CALLER_SESSION_SWEEP_TIMEOUT_MS` | `30000` | a sweep past it is given up; the next one runs          |
+| `CALLER_LIMIT_REDIS_TIMEOUT_MS`   | `1000`  | a counter past it is counted by the instance; `0`: none |
+
+**What it brings.**
+
+- A store that hangs once never stops the sweeps; the timeout is logged.
+- A Redis that hangs never holds the calls: the instance counts them, with a warning.
+- A session that cannot be saved after the handler is logged as an error; the call keeps its
+  answer.
+
+**caller-u25** caller-t201, caller-t202, caller-t203
 
 ## Sessions behind a cache (planned, todo [7])
 
