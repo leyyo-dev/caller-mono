@@ -111,6 +111,10 @@ Decided 2026-11-14 (security review).
   `SameSite=Lax`) also with `CALLER_COOKIE=off`. Sessions refuse with
   `leyyo.caller.session.cookie-off` then: the secrets are not read, and taking unsigned ids instead
   would drop the signing silently.
+- A cookie that ends up `SameSite=None`, by the settings or by its own `sameSite`, is always
+  `Secure`, also with `CALLER_COOKIE_IS_SECURE=false` or its own `secure: false`: browsers drop a
+  `SameSite=None` cookie without `Secure`, so the setting is decided on the merged attributes of
+  the call, not on the settings alone.
 - A session a call loaded is written back with `SessionStore.update`, which writes only while the
   store still has it (`replace` of the document collection), so a logout running at the same time
   wins. An ended session is deleted when a call meets it, and by a sweep every

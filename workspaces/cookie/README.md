@@ -65,12 +65,12 @@ cookieJar.clear(ctx, 'theme');
   section's own defaults (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`) still fill them in
   `cookieJar`; `cookieJar.defaults` answers them.
 
-| Key                          | Default | What                                                                              |
-| ---------------------------- | ------- | --------------------------------------------------------------------------------- |
-| `CALLER_COOKIE`              | on      | `off`: the middleware neither reads nor changes them                              |
-| `CALLER_COOKIE_IS_SECURE`    | `true`  | `Secure`; `SameSite=None` sets it always                                          |
-| `CALLER_COOKIE_IS_HTTP_ONLY` | `true`  | `HttpOnly`                                                                        |
-| `CALLER_COOKIE_SAME_SITE`    | `lax`   | `lax`, `strict` or `none` (`CookieSameSite`); another value fails the config load |
-| `CALLER_COOKIE_PATH`         | `/`     | `Path`                                                                            |
-| `CALLER_COOKIE_DOMAIN`       | none    | `Domain`                                                                          |
-| `CALLER_COOKIE_SECRETS`      | none    | secrets of signed cookies, newest first (`;`); secret                             |
+| Key                          | Default | What                                                                                             |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `CALLER_COOKIE`              | on      | `off`: the middleware neither reads nor changes them                                             |
+| `CALLER_COOKIE_IS_SECURE`    | `true`  | `Secure`; a cookie that ends up `SameSite=None` (settings or its own options) is always `Secure` |
+| `CALLER_COOKIE_IS_HTTP_ONLY` | `true`  | `HttpOnly`                                                                                       |
+| `CALLER_COOKIE_SAME_SITE`    | `lax`   | `lax`, `strict` or `none` (`CookieSameSite`); another value fails the config load                |
+| `CALLER_COOKIE_PATH`         | `/`     | `Path`                                                                                           |
+| `CALLER_COOKIE_DOMAIN`       | none    | `Domain`                                                                                         |
+| `CALLER_COOKIE_SECRETS`      | none    | secrets of signed cookies, newest first (`;`); secret                                            |

@@ -131,13 +131,13 @@ class CookieJarImpl implements CookieJar {
     return {
       ...control,
       setCookie: (name, value, options) => {
-        control.setCookie(name, value, { ...this._defaults(), ...options });
+        control.setCookie(name, value, this._withDefaults(options));
       },
     };
   }
 
   set(ctx: HandlerContext, name: string, value: string, options?: CookieOptions): void {
-    this._controlOf(ctx, name).setCookie(name, value, { ...this._defaults(), ...options });
+    this._controlOf(ctx, name).setCookie(name, value, this._withDefaults(options));
   }
 
   clear(ctx: HandlerContext, name: string, options?: Pick<CookieOptions, 'path' | 'domain'>): void {
@@ -184,6 +184,18 @@ class CookieJarImpl implements CookieJar {
       );
     }
     return control;
+  }
+
+  /**
+   * `options` over the defaults. A cookie that ends up `SameSite=None` is always `Secure`, also
+   * when its own `sameSite` made it so and the settings say `CALLER_COOKIE_IS_SECURE=false`:
+   * browsers drop a `SameSite=None` cookie without `Secure`.
+   */
+  private _withDefaults(options: CookieOptions | undefined): CookieOptions {
+    const merged = { ...this._defaults(), ...options };
+    return merged.sameSite === 'none' && merged.secure !== true
+      ? { ...merged, secure: true }
+      : merged;
   }
 
   /**

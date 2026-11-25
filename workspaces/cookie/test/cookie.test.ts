@@ -125,6 +125,23 @@ describe('writing and deleting', () => {
     testMatch.same(set[0]?.options, { secure: true, httpOnly: true, sameSite: 'lax', path: '/' });
   });
 
+  test('[caller-t207] a cookie made SameSite=None by its own options is Secure also with CALLER_COOKIE_IS_SECURE=false', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_IS_SECURE: 'false' })] });
+    const { answer } = await inCall(undefined, (ctx) => {
+      cookieJar.set(ctx, 'plain', 'x');
+      cookieJar.set(ctx, 'embed', 'x', { sameSite: 'none' });
+      cookieJar.set(ctx, 'forced', 'x', { sameSite: 'none', secure: false });
+    });
+    const set = answer.cookies;
+    testMatch.like(set[0]?.options, { secure: false, sameSite: 'lax' });
+    testMatch.like(set[1]?.options, { secure: true, sameSite: 'none' });
+    testMatch.like(set[2]?.options, { secure: true, sameSite: 'none' });
+    const { set: wrapped } = await call(undefined, (ctx) => {
+      ctx.find(HTTP_RESPONSE)?.setCookie('embed', 'x', { sameSite: 'none' });
+    });
+    testMatch.like(wrapped[0]?.options, { secure: true, sameSite: 'none' });
+  });
+
   test('[caller-t76] an unknown CALLER_COOKIE_SAME_SITE fails the config load', () => {
     assert.throws(
       () => config.load({ sources: [testTool.source({ CALLER_COOKIE_SAME_SITE: 'loose' })] }),
