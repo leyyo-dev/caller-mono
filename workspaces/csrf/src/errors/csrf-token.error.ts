@@ -1,8 +1,9 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /**
  * A call that changes something came without the CSRF token of its cookie, or with another one.
  * 403.
  */
-@ErrorDef({ fqn: 'leyyo.caller.CsrfTokenError', message: 'CSRF token missing or wrong' })
+@ErrorDef(FQN, { message: 'CSRF token missing or wrong' })
 export class CsrfTokenError extends ForbiddenError {}
