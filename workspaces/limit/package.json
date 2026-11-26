@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-limit",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "Caller middleware of the Leyyo platform: rate limiting and slowing down by IP, user, client or session, in memory or in Redis",
   "keywords": [
     "leyyo",
@@ -57,14 +57,16 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
+    "@leyyo/caller": "^2.0.0",
     "@leyyo/core": "^2.0.0",
-    "@leyyo/server": "^2.0.0",
-    "@leyyo/caller": "^2.0.0"
+    "@leyyo/server": "^2.0.0"
   },
   "devDependencies": {
+    "@leyyo/app-bulk": "^2.0.11",
+    "@leyyo/app-types": "^2.0.4",
+    "@leyyo/caller": "*",
     "@leyyo/core": "^2.0.0",
-    "@leyyo/server": "^2.0.0",
-    "@leyyo/caller": "*"
+    "@leyyo/server": "^2.0.0"
   },
   "dependencies": {
     "rate-limiter-flexible": "^11.4.0"

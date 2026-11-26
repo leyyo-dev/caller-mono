@@ -49,6 +49,8 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
 
 - Every answer carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds);
   the refused one `Retry-After` too, and `TooManyRequestsError` has `{ retryAfterSeconds }`.
+- A bulk request of `@leyyo/app-bulk` counts once in the app-wide limit, and each of its entries
+  counts as a call of its own, in the app-wide limit and in the limit of the route it names.
 - `@RateLimit(...)` on a route counts in the route's own bucket (its class and method), with or
   without options; `bucket` lets routes share one. The limiter of every call
   (`pipeline.use(...)`) counts in `app`. A bucket keeps one counter per window (`windowMs`).
