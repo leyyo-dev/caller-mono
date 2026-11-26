@@ -5,11 +5,12 @@ import { ipResolver } from './ip-resolver.ts';
 const def = defineCallerEnricher('leyyo.caller.CallerIp', async (ctx) => {
   const request = ctx.find(CALL_REQUEST);
   const settings = ipResolver.settings.current;
-  // The address is never taken from the query: it would let a caller choose its own.
-  if (request?.ip === undefined || settings === undefined) {
+  // The address is never taken from the query: it would let a caller choose its own. Nor from
+  // `request.ip`: a framework's trust-proxy setting makes it the client's own X-Forwarded-For.
+  if (request?.peer === undefined || settings === undefined) {
     return;
   }
-  const ip = ipResolver.resolve(request.ip, request.headers);
+  const ip = ipResolver.resolve(request.peer, request.headers);
   if (ip === undefined) {
     return;
   }

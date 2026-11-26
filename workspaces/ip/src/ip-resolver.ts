@@ -41,7 +41,7 @@ export interface IpResolver {
   /** Settings in code, over `CALLER_IP_*`. */
   readonly settings: CallerSettings<CallerIpConfig>;
   /**
-   * The caller's address: the connection's own address (`peer`), or, when it is a trusted
+   * The caller's address: the connection's own address (`peer`, `CALL_REQUEST.peer`), or, when it is a trusted
    * proxy, the address it forwards (`clientHeader`, else the last untrusted hop of the
    * `forwardedHeaders`: `X-Forwarded-For` and/or `Forwarded` of RFC 7239). When both headers are
    * read and both are sent, they must name the same address; otherwise neither is believed and

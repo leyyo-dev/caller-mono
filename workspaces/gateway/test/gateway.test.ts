@@ -199,7 +199,7 @@ describe('callerGateway', () => {
 
 describe('@CallerFromGateway', () => {
   test('[caller-t105] writes the fields of the header and the language of the call', async () => {
-    const { result } = await inCall({ headers: { caller: HEADER }, ip: GATEWAY }, async (ctx) => {
+    const { result } = await inCall({ headers: { caller: HEADER }, peer: GATEWAY }, async (ctx) => {
       await registry.get(CallerFromGateway).invoke(ctx, undefined);
       return [caller.country, caller.isVpn, caller.originKind, caller.locale, callLanguage.value];
     });
@@ -213,7 +213,7 @@ describe('@CallerFromGateway', () => {
     const { result } = await inCall(
       {
         headers: { caller: 'country=TR, is-vpn=?0', 'user-agent': IPHONE },
-        ip: '203.0.113.7',
+        peer: '203.0.113.7',
       },
       async (ctx) => {
         await registry.get(CallerAgent).invoke(ctx, undefined);
@@ -227,7 +227,7 @@ describe('@CallerFromGateway', () => {
 
   test('[caller-t107] on a route it turns the header enrichers off after it in the call', async () => {
     const { result } = await inCall(
-      { headers: { caller: 'cpu=arm64', 'user-agent': IPHONE }, ip: GATEWAY },
+      { headers: { caller: 'cpu=arm64', 'user-agent': IPHONE }, peer: GATEWAY },
       async (ctx) => {
         await registry.get(CallerFromGateway).invoke(ctx, undefined);
         await registry.get(CallerAgent).invoke(ctx, undefined);
@@ -241,7 +241,7 @@ describe('@CallerFromGateway', () => {
     config.load({ sources: [testTool.source({ CALLER_GATEWAY: 'off' })] });
     pipeline.use(registry.get(CallerFromGateway));
     const { result } = await inCall(
-      { headers: { caller: 'cpu=arm64', 'user-agent': IPHONE }, ip: GATEWAY },
+      { headers: { caller: 'cpu=arm64', 'user-agent': IPHONE }, peer: GATEWAY },
       async (ctx) => {
         await registry.get(CallerFromGateway).invoke(ctx, undefined);
         await registry.get(CallerAgent).invoke(ctx, undefined);
@@ -256,7 +256,7 @@ describe('@CallerFromGateway', () => {
     const lines = logger.$testCapture();
     const { fields } = await enrich(CallerFromGateway, {
       query: { '--caller': 'country=TR' },
-      ip: GATEWAY,
+      peer: GATEWAY,
     });
     testMatch.same(fields, {});
     assert.equal(lines[0]?.level, 'debug');
@@ -266,7 +266,7 @@ describe('@CallerFromGateway', () => {
   test('[caller-t110] a language the policy refuses is left out, the other fields stay', async () => {
     const { fields } = await enrich(CallerFromGateway, {
       headers: { caller: 'language="12", country=TR' },
-      ip: GATEWAY,
+      peer: GATEWAY,
     });
     testMatch.same(fields, { country: 'TR' });
   });
@@ -275,7 +275,7 @@ describe('@CallerFromGateway', () => {
 describe('baggage', () => {
   test('[caller-t111] the fields from the gateway travel on in baggage, the address does not', async () => {
     const { result } = await inCall(
-      { headers: { caller: 'country=TR, app-name=sales-mobile' }, ip: GATEWAY },
+      { headers: { caller: 'country=TR, app-name=sales-mobile' }, peer: GATEWAY },
       async (ctx) => {
         await registry.get(CallerFromGateway).invoke(ctx, undefined);
         caller.set('ip', '203.0.113.7');
@@ -295,7 +295,7 @@ describe('trusted gateways', () => {
     const lines = logger.$testCapture();
     const { fields } = await enrich(CallerFromGateway, {
       headers: { caller: 'country=TR, is-known-ip, origin-kind=known' },
-      ip: '198.51.100.9',
+      peer: '198.51.100.9',
     });
     testMatch.same(fields, {});
     const warning = lines.find((l) => l.level === 'warn');
@@ -309,7 +309,7 @@ describe('trusted gateways', () => {
     callerGateway.settings.configure({ trustedProxies: [] });
     const { fields } = await enrich(CallerFromGateway, {
       headers: { caller: 'country=TR' },
-      ip: GATEWAY,
+      peer: GATEWAY,
     });
     testMatch.same(fields, {});
     callerGateway.settings.configure({ trustedProxies: ['10.0.12.0/24'] });
@@ -321,13 +321,32 @@ describe('trusted gateways', () => {
     assert.equal(callerGateway.isTrusted('not an address'), false);
   });
 
+  test('[caller-t221] a forged Caller header from an untrusted peer is refused, whatever it claims to come through', async () => {
+    // `ip` stands for what Express's `trust proxy` reports from the client's own X-Forwarded-For.
+    const { fields } = await enrich(CallerFromGateway, {
+      headers: {
+        caller: 'is-known-ip, origin-kind=known, app-name=admin',
+        'x-forwarded-for': GATEWAY,
+        forwarded: `for=${GATEWAY}`,
+      },
+      ip: GATEWAY,
+      peer: '198.51.100.9',
+    });
+    testMatch.same(fields, {});
+    const { fields: trusted } = await enrich(CallerFromGateway, {
+      headers: { caller: 'app-name=admin' },
+      peer: GATEWAY,
+    });
+    testMatch.like(trusted, { appName: 'admin' });
+  });
+
   test('[caller-t114] a call from an untrusted peer lets the header enrichers and the address lists read again', async () => {
     pipeline.use(registry.get(CallerFromGateway));
     ipResolver.settings.configure({ geo: false, vpn: ['198.51.100.0/24'] });
     const { result } = await inCall(
       {
         headers: { caller: 'is-vpn=?0, cpu=arm64', 'user-agent': IPHONE },
-        ip: '198.51.100.9',
+        peer: '198.51.100.9',
       },
       async (ctx) => {
         await registry.get(CallerFromGateway).invoke(ctx, undefined);

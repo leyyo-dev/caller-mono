@@ -85,6 +85,14 @@ environment.
 
 ## Forwarded headers
 
+The walk starts at the peer of the call (`CALL_REQUEST.peer` of `@leyyo/core`): the connection's
+own address, which every provider of leyyo/server-mono takes from the socket (or, on a function
+platform, from what its front end saw), never `CALL_REQUEST.ip`, which a framework's trust-proxy
+setting (Express's `trust proxy`, which the GCP Functions Framework turns on; Fastify's
+`trustProxy`) takes from the client's own `X-Forwarded-For`. Without a trusted proxy the peer is
+the client, and no forwarded header is read; a call without a peer gets no `caller.ip`. Leave the
+frameworks' trust-proxy settings off: this walk replaces them.
+
 Behind trusted proxies the address is the last hop, read from the right, that is not a trusted
 proxy, in `X-Forwarded-For` or `Forwarded` (RFC 7239): `for=192.0.2.60;proto=https`,
 `for="[2001:db8:cafe::17]:4711"`, several elements and several headers (joined by `,`).

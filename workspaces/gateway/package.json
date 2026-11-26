@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-gateway",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "Caller middleware of the Leyyo platform: the caller fields a gateway works out once and sends in one header (Caller), written on the gateway and read in the apps behind it",
   "keywords": [
     "leyyo",
@@ -58,13 +58,13 @@
   },
   "peerDependencies": {
     "@leyyo/caller": "^2.0.0",
-    "@leyyo/core": "^2.0.0"
+    "@leyyo/core": "^2.0.107"
   },
   "devDependencies": {
     "@leyyo/caller": "*",
     "@leyyo/caller-agent": "*",
     "@leyyo/caller-ip": "*",
-    "@leyyo/core": "^2.0.0"
+    "@leyyo/core": "^2.0.107"
   },
   "dependencies": {
     "@types/proxy-addr": "^2.0.3",

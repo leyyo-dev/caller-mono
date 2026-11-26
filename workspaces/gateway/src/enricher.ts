@@ -24,9 +24,13 @@ const FROM_GATEWAY = token<boolean>('leyyo.caller.FromGateway');
 /** When the last ignored header was warned about, and how many were ignored since. */
 const ignored = { at: Number.NEGATIVE_INFINITY, count: 0 };
 
-/** Whether the call came from a gateway of `CALLER_GATEWAY_TRUSTED_PROXIES`. */
+/**
+ * Whether the call came from a gateway of `CALLER_GATEWAY_TRUSTED_PROXIES`: by the peer, the
+ * connection's own address, never `ip`, which a framework's trust-proxy setting takes from the
+ * client's `X-Forwarded-For`.
+ */
 const isFromTrusted = (ctx: HandlerContext): boolean =>
-  callerGateway.isTrusted(ctx.find(CALL_REQUEST)?.ip);
+  callerGateway.isTrusted(ctx.find(CALL_REQUEST)?.peer);
 
 const def = defineCallerEnricher(FQN, (ctx) => {
   const settings = callerGateway.settings.current;

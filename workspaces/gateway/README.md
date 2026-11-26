@@ -79,7 +79,10 @@ header is never read from the query (`?--caller=`).
 
 The header carries no signature, so it is believed only from the gateways of
 `CALLER_GATEWAY_TRUSTED_PROXIES` (none by default): set it to the addresses the gateway connects
-from (`10.0.12.0/24`, `loopback` locally). A call from any other peer is read as if the app had no
+from (`10.0.12.0/24`, `loopback` locally). The peer is `CALL_REQUEST.peer` of `@leyyo/core`, the
+connection's own address, never `CALL_REQUEST.ip` (a framework's trust-proxy setting takes that
+from the client's `X-Forwarded-For`), so naming the gateway in `X-Forwarded-For` gains a client
+nothing. A call from any other peer is read as if the app had no
 gateway: its header is ignored (warned at most once a minute) and the header enrichers read their
 own headers again, so a client that reaches the app directly cannot write the fields itself.
 Nothing that refuses a call relies on it: refusals (an outdated app, a forbidden origin) happen at the gateway, and the check packages

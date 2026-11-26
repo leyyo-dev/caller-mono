@@ -73,7 +73,9 @@ CALLER_IP_FORWARDED_HEADERS='Forwarded'
 the operator knows which one the proxies write, and a precedence would let a client send the
 other.
 
-**caller-u12**
+**caller-u12** caller-t129, caller-t130, caller-t219, caller-t222
+
+**caller-d223** caller-t219, caller-t220, caller-t222 — Reading the client's address from `req.ip` (or `CALL_REQUEST.ip`) with the framework's trust-proxy on (Express's `trust proxy`, which the GCP Functions Framework turns on; Fastify's `trustProxy`): it is the left-most `X-Forwarded-For` entry, which the client writes, so a new value per request gets around `@RateLimit` (`by: 'ip'`), the geo lookup, `isKnownIp` and `isVpn`. `@CallerIp` starts at `CALL_REQUEST.peer`, the socket's address, and believes forwarded headers only from `CALLER_IP_TRUSTED_PROXIES`, read from the right; leave the framework's setting off.
 
 ## Country, time zone and VPN flag of the address
 
@@ -211,6 +213,8 @@ callerGateway.write(headers); // removes a Caller the client sent, writes its ow
 it: refusals happen at the gateway, and the check packages keep reading their own headers.
 
 **caller-u17**
+
+**caller-d224** caller-t112, caller-t221 — Deciding whether a call came from the gateway by `CALL_REQUEST.ip`: behind a framework's trust-proxy setting it is the client's own `X-Forwarded-For`, so `X-Forwarded-For: <gateway address>` plus a hand-made `Caller` header would be believed (`isKnownIp`, `originKind`, `appName` forged). `callerGateway.isTrusted` reads `CALL_REQUEST.peer`, the connection's own address.
 
 ## The caller's language for the whole call
 

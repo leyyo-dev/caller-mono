@@ -7,6 +7,14 @@ repository are in `CONTRIBUTING.md`; open work is in `docs/todo.md` of leyyo/com
 
 Decided 2026-11-13.
 
+- The walk starts at `CALL_REQUEST.peer` of leyyo/core (2026-11-27, caller-210), the connection's
+  own address, set by every provider of leyyo/server-mono from the socket (or from what a function
+  platform's front end saw); never at `CALL_REQUEST.ip`. Express's `trust proxy` (which the GCP
+  Functions Framework turns on) and Fastify's `trustProxy` make `req.ip` the left-most
+  `X-Forwarded-For` entry, which the client writes: a new value per call got around the rate
+  limit, the geo lookup and the address lists, and naming the gateway forged the trusted
+  `Caller` header. Without a peer there is no address. `callerGateway.isTrusted` reads the same
+  peer. The trust-proxy settings of the frameworks stay off; this walk replaces them.
 - `CALLER_IP_FORWARDED_HEADERS` names the headers the trusted proxies write the client address
   into: `X-Forwarded-For` (the default, the behaviour before), `Forwarded` (RFC 7239), or both.
   Any other name is the developer error `leyyo.caller.ip.unknown-forwarded-header`.
@@ -211,7 +219,7 @@ Decided 2026-11-15.
   `CALLER_GATEWAY_TRUSTED_PROXIES` (addresses and ranges separated by `;`, `loopback`,
   `linklocal`, `uniquelocal`, as `CALLER_IP_TRUSTED_PROXIES`; a malformed list fails the load,
   `leyyo.caller.gateway.invalid-address`), matched against the address of the connection
-  (`callerGateway.isTrusted(peer)`). Empty, the default, believes no peer. A call from another
+  (`callerGateway.isTrusted(peer)`, the peer of `CALL_REQUEST`, never its `ip`). Empty, the default, believes no peer. A call from another
   peer is read as if the app had no gateway: its header is ignored (a warning at most once a
   minute, with the count ignored since), `callerGatewaySwitch` stays off, so the header enrichers
   read their own headers and `@leyyo/caller-ip` works out `isKnownIp`, `isVpn`, `country` from

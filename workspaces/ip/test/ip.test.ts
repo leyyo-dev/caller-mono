@@ -63,7 +63,7 @@ describe('ipResolver.classify and locate', () => {
 describe('@CallerIp', () => {
   test('[caller-t135] writes the address, its kind and its location', async () => {
     ipResolver.settings.configure({ known: ['8.8.8.0/24'] });
-    const { fields } = await enrich(CallerIp, { ip: '8.8.8.8' });
+    const { fields } = await enrich(CallerIp, { peer: '8.8.8.8' });
     testMatch.like(fields, { ip: '8.8.8.8', isKnownIp: true, isVpn: false, country: 'US' });
     assert.equal(typeof fields['timeZone'], 'string');
   });
@@ -71,11 +71,63 @@ describe('@CallerIp', () => {
   test('[caller-t136] never takes the address from the query, and skips the lookup with geo off', async () => {
     ipResolver.settings.configure({ geo: false });
     const { fields } = await enrich(CallerIp, {
-      ip: '8.8.8.8',
+      peer: '8.8.8.8',
       query: { '--x-forwarded-for': '1.1.1.1' },
     });
     testMatch.same(fields, { ip: '8.8.8.8', isKnownIp: false, isVpn: false });
     testMatch.same((await enrich(CallerIp, {})).fields, {});
+  });
+
+  test('[caller-t219] a client X-Forwarded-For from an untrusted peer never changes the address, its kind or its place', async () => {
+    // `ip` stands for what Express's `trust proxy` reports: the client's left-most entry.
+    ipResolver.settings.configure({
+      known: ['8.8.8.0/24'],
+      forwardedHeaders: ['X-Forwarded-For', 'Forwarded'],
+    });
+    const seen: unknown[] = [];
+    for (const spoofed of ['6.6.6.6', '1.1.1.1', '8.8.8.9']) {
+      const { fields } = await enrich(CallerIp, {
+        peer: '203.0.113.7',
+        ip: spoofed,
+        headers: { 'x-forwarded-for': spoofed, forwarded: `for=${spoofed}`, 'x-real-ip': spoofed },
+      });
+      seen.push([fields['ip'], fields['isKnownIp'], fields['country']]);
+    }
+    // `caller.ip` is what a rate limit `by: 'ip'` keys on: one counter, whatever the header says.
+    const first = seen[0] as unknown[];
+    testMatch.same(seen, [first, first, first]);
+    assert.equal(first[0], '203.0.113.7');
+    assert.equal(first[1], false);
+    // Behind trusted proxies the same headers are believed.
+    ipResolver.settings.configure({ trustedProxies: ['203.0.113.0/24'] });
+    const { fields } = await enrich(CallerIp, {
+      peer: '203.0.113.7',
+      headers: { 'x-forwarded-for': '8.8.8.8', forwarded: 'for=8.8.8.8' },
+    });
+    testMatch.like(fields, { ip: '8.8.8.8', isKnownIp: true });
+  });
+
+  test('[caller-t220] without a peer there is no address, even with an ip the framework reported', async () => {
+    const { fields } = await enrich(CallerIp, {
+      ip: '8.8.8.8',
+      headers: { 'x-forwarded-for': '8.8.8.8' },
+    });
+    testMatch.same(fields, {});
+  });
+
+  test('[caller-t222] a trusted proxy chain gives the right-most untrusted hop, never a left one the client wrote', async () => {
+    ipResolver.settings.configure({ geo: false, trustedProxies: ['10.0.0.0/8'] });
+    const { fields } = await enrich(CallerIp, {
+      peer: '10.0.0.1',
+      headers: { 'x-forwarded-for': '6.6.6.6, 198.51.100.1, 10.0.0.3, 10.0.0.2' },
+    });
+    assert.equal(fields['ip'], '198.51.100.1');
+    // A client that writes a trusted address on the left gains nothing.
+    const { fields: spoof } = await enrich(CallerIp, {
+      peer: '10.0.0.1',
+      headers: { 'x-forwarded-for': '10.0.0.9, 198.51.100.1' },
+    });
+    assert.equal(spoof['ip'], '198.51.100.1');
   });
 
   test('[caller-t137] marks the address as personal data and re-exports proxy-addr', () => {
