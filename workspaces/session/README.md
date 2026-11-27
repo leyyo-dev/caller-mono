@@ -34,7 +34,8 @@
 
 Sessions of HTTP calls: the session id travels in a cookie (signed with the secrets of
 `@leyyo/caller-cookie` when they are set), the values are kept in a store, and the middleware
-writes a session after the handler only when it changed (or to move its end forward).
+writes a session after the handler only when it changed (or to move its end forward), so a call
+that only reads its session costs no write to the store.
 
 ```ts
 import { documents } from '@leyyo/document';
@@ -82,7 +83,10 @@ session.createdAt; // when it was made (milliseconds since the epoch)
   is deleted when a call meets it; one that passes it during a call is deleted at the end of the
   call and its cookie cleared. A record without `createdAt` (written by an older version) counts
   from the call that loads it.
-- A call that keeps nothing in a new session gets no cookie; a failed call writes nothing.
+- A call that keeps nothing in a new session gets no cookie; a failed call writes nothing. Storing
+  empty sessions would make a record for every call that comes without a cookie (a crawler, a
+  health check, a first visit), which the store keeps and sweeps for nothing and which would push
+  real sessions out of the bounded memory store.
 - The session is written after the handler succeeded. A store that fails then is logged as an
   error (`session could not be saved after the call`); the call keeps its answer, never a 5xx.
 - With `CALLER_COOKIE_SECRETS` the id is signed and an unsigned id is not taken; without them the
