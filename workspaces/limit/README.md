@@ -64,6 +64,18 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
   behavior, where one client can use up the limit of every unknown caller (on a platform that
   gives no IP, of everyone). Calls let through are counted in `rateLimiter.skipped` and warned
   about at most once a minute (`rate limit skipped for callers that cannot be told apart`).
+- An IPv6 caller is counted by its prefix, not its full address: `CALLER_LIMIT_IPV6_PREFIX`
+  (64) leading bits, so every address of one /64 shares a counter, by `ip` and when an unknown
+  caller falls back to its IP. A host picks the last 64 bits of its address at will (RFC 4291,
+  privacy addresses), and many homes and clouds route a whole /64 to one machine: counted by full
+  address it would take a new counter per call, leaving a login or OTP brute force unlimited and
+  growing the counters by one per address. `56` or `48` count the subnets of a site together (RFC
+  6177 delegates /48 to /64 to a site; express-rate-limit 8 uses 56) at the cost of counting its
+  hosts as one; `128` counts every address apart. IPv4 addresses, also IPv4-mapped ones
+  (`::ffff:192.0.2.1`), are counted whole. A value outside 1 to 128 fails the config load.
+- Counting by `session` takes only the id of a session the store has (`@CallerSessionId()` of
+  `@leyyo/caller-session` writes no other): a made-up or ended session id leaves
+  `caller.sessionId` empty, and the call is counted by its IP (`CALLER_LIMIT_ANONYMOUS`).
 - The counters in memory expire with their window (`windowMs`), so they never outgrow the callers
   of one window.
 - An unknown `CALLER_LIMIT_BY` or `CALLER_LIMIT_ANONYMOUS` fails the config load (and `rateLimiter.settings.configure(...)`).
@@ -81,6 +93,7 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
 | `CALLER_LIMIT_WINDOW_MS`        | `60000` | the window                                             |
 | `CALLER_LIMIT_BY`               | `ip`    | `ip`, `user`, `client` or `session` (`RateLimitField`) |
 | `CALLER_LIMIT_ANONYMOUS`        | `by-ip` | `by-ip`, `skip` or `shared` (`RateLimitAnonymous`)     |
+| `CALLER_LIMIT_IPV6_PREFIX`      | `64`    | leading bits of an IPv6 address counted as one caller  |
 | `CALLER_LIMIT_DELAY_AFTER`      | none    | calls after this many in a window are slowed down      |
 | `CALLER_LIMIT_DELAY_MS`         | `100`   | each slowed call waits this much more                  |
 | `CALLER_LIMIT_MAX_DELAY_MS`     | `5000`  | the longest wait                                       |

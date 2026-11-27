@@ -395,6 +395,47 @@ rateLimiter.useRedis({ client: redis }); // ioredis; isNodeRedis: true for node-
 
 **caller-u23**
 
+## Rate limits a client cannot multiply (2026-11-27)
+
+**Situation.** A login or OTP route allows five attempts a minute per caller. The attacker's
+host has a routed IPv6 /64 (common at home and in clouds) and sends each attempt from a new
+address of it, or sends a new random session cookie with each attempt to a route counted by
+session.
+
+**In NestJS.** `@nestjs/throttler` keys on `req.ip` as it is, so every IPv6 address is a new
+tracker unless `getTracker` is overridden by hand; a session-keyed tracker takes the cookie as
+the client sends it. express-rate-limit 8 masks IPv6 with `ipv6Subnet` (56 by default).
+
+**What Leyyo offers.** `@RateLimit` keys an IPv6 caller by its /64 (`CALLER_LIMIT_IPV6_PREFIX`),
+and `@CallerSessionId()` writes only the id of a session the store has, so a made-up id is counted
+by its IP.
+
+```ts
+pipeline.use(registry.get(CallerIp));
+pipeline.use(registry.get(CallerSessionId));
+
+@Post('/otp')
+@RateLimit({ points: 5, windowMs: 60_000, by: 'session' }) // unknown sessions: by their IP
+verify(input: OtpDto): Promise<void> { ... }
+```
+
+```dotenv
+CALLER_LIMIT_IPV6_PREFIX=56 # also group the subnets of a site
+```
+
+**What it brings.**
+
+- Rotating addresses inside one /64 stay one caller, and the counters grow per /64, not per
+  address.
+- IPv4 and IPv4-mapped addresses are counted whole.
+- Random or ended session ids get no counter; the call is counted by its IP.
+
+**caller-u231** caller-t225, caller-t226, caller-t227, caller-t228, caller-t229, caller-t230
+
+**caller-d232** caller-t225 — Keying a rate limit on the full IPv6 address (`req.ip`, `caller.ip` in a `by` function): a host with a /64 picks a new address per call and gets a fresh counter each time. Count by `ip` (cut to `CALLER_LIMIT_IPV6_PREFIX`), or cut the address yourself in a `by` function.
+
+**caller-d233** caller-t228, caller-t229 — Counting by a session id taken from the cookie as it comes (a `by` function reading the `sid` cookie): a client sends a random id per call and is never limited. Count by `session`, which `@CallerSessionId()` fills only for stored sessions.
+
 ## Renewing the CSRF token after a sign-in on its own (2026-11-24)
 
 **Situation.** A sign-in changes the session (a new id against session fixation), so the CSRF

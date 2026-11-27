@@ -146,6 +146,20 @@ the session id and the random part>` with the first cookie secret, every secret 
   cookie's id. With both, put the authentication check before `@CallerCsrf()`, so the token is
   bound to the token's session. A move of the session package renews the CSRF token on its own;
   a sign-in that moves the token's session calls `csrfGuard.renew(ctx)` (section 7).
+- Rate limits are keyed only on what a client cannot multiply (2026-11-27, caller-211,
+  caller-212). An IPv6 address is cut to its first `CALLER_LIMIT_IPV6_PREFIX` bits (64) before it
+  becomes a key, by `ip` and in the `by-ip` fallback: a /64 is one subnet whose interface ids a
+  host picks at will (RFC 4291 2.5.1), so full addresses gave one host a counter per call. 64 is
+  the smallest block a host can rotate in; a smaller number (RFC 6177 gives sites /48 to /64,
+  express-rate-limit 8 uses 56) also groups a site's subnets and its hosts, so it is the
+  operator's choice. IPv4-mapped addresses are keyed as their IPv4 address, or every mapped
+  caller would share the counter of `::ffff:0:0/64`. `@CallerSessionId()` writes only the id of a
+  stored session that has not ended, so `by: 'session'` never counts an id the client made up;
+  such a call falls back to its IP. It reads the store for it (one read per call: `load` takes the
+  record `identify` read). `by: 'session'` is not refused with unsigned ids, as the todo first
+  proposed: once the store vouches for the id, signing adds nothing to counting (a client gets a
+  signed id as easily as an unsigned one, by making a session), and refusing would only break
+  services without `CALLER_COOKIE_SECRETS`.
 
 ## 5. Headers the query never stands in for (`@leyyo/caller`)
 

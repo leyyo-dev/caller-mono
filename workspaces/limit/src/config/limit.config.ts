@@ -35,6 +35,23 @@ import { RateLimitFieldItems, type RateLimitField } from '../rate-limit-field.ts
         },
       );
     }
+    const ipv6Prefix = values['ipv6Prefix'];
+    if (
+      typeof ipv6Prefix !== 'number' ||
+      !Number.isInteger(ipv6Prefix) ||
+      ipv6Prefix < 1 ||
+      ipv6Prefix > 128
+    ) {
+      throw new DeveloperError(
+        'leyyo.caller.limit.invalid-ipv6-prefix',
+        'CALLER_LIMIT_IPV6_PREFIX is out of range',
+        {
+          ipv6Prefix,
+          hint: 'CALLER_LIMIT_IPV6_PREFIX is the number of leading bits of an IPv6 address one caller is counted by: 64 (the default) counts a /64 as one caller.',
+          fix: 'Set CALLER_LIMIT_IPV6_PREFIX to a whole number from 1 to 128, e.g. 64 or 56; 128 counts every address apart.',
+        },
+      );
+    }
     return true;
   },
 })
@@ -57,6 +74,18 @@ export class CallerLimitConfig {
    * platforms that give no IP, every caller). Calls let through are warned about once a minute.
    */
   @Field('leyyo.caller.RateLimitAnonymous') anonymous: RateLimitAnonymous = 'by-ip';
+  /**
+   * How many leading bits of an IPv6 address are one caller, when a caller is counted by its IP
+   * (`by: 'ip'`, or `anonymous: 'by-ip'`): 64 by default, so every address of one /64 shares a
+   * counter. A /64 is one subnet whose 64-bit interface ids a host picks at will (RFC 4291
+   * section 2.5.1, privacy addresses), so counting full addresses lets one host take a new
+   * counter per call. `56` or `48` also group the subnets of one site (RFC 6177 delegates /48 to
+   * /64 to a site), at the cost of counting its hosts together; `128` counts every address apart.
+   * IPv4 addresses are always counted whole.
+   * @see RFC 4291
+   * @see RFC 6177
+   */
+  @Field('leyyo.core.Integer') ipv6Prefix = 64;
   /** Slowing down: calls after this many in a window wait; none by default. */
   @Field('leyyo.core.Integer | undefined') delayAfter: number | undefined;
   /** How long each call over `delayAfter` waits more, in milliseconds. */

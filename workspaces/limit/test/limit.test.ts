@@ -232,3 +232,61 @@ describe('limits', () => {
     );
   });
 });
+
+describe('IPv6 prefixes', () => {
+  /** Whether a call from `ip` with `options` passes. */
+  const passes = async (options: RateLimitOptions, ip: string): Promise<boolean> =>
+    (await call(options, { ip })).error === undefined;
+
+  test('[caller-t225] a host rotating its addresses in one /64 is one caller; another /64 is apart', async () => {
+    const options = { points: 3, windowMs: 60_000, by: 'ip' as const };
+    // The attack: a new address of the same /64 on every call.
+    for (let index = 1; index <= 3; index++) {
+      assert.ok(await passes(options, `2001:db8:0:7:${index.toString(16)}:a:b:c`));
+    }
+    assert.equal(await passes(options, '2001:db8:0:7:dead:beef:1:2'), false);
+    assert.equal(await passes(options, '2001:db8::7:ffff:ffff:ffff:ffff'), false);
+    assert.ok(await passes(options, '2001:db8:0:8::1'));
+    // The same holds when an unknown caller falls back to its IP.
+    const login = { points: 1, windowMs: 60_000, by: 'user' as const, bucket: 'login' };
+    assert.ok(await passes(login, '2001:db8:0:9::1'));
+    assert.equal(await passes(login, '2001:db8:0:9::2'), false);
+  });
+
+  test('[caller-t226] CALLER_LIMIT_IPV6_PREFIX sets the prefix; 128 counts every address; a value out of range fails', async () => {
+    config.load({ sources: [testTool.source({ CALLER_LIMIT_IPV6_PREFIX: '56' })] });
+    const options = { points: 1, windowMs: 60_000, by: 'ip' as const };
+    assert.ok(await passes(options, '2001:db8:0:100::1'));
+    assert.equal(await passes(options, '2001:db8:0:1ff::1'), false);
+    assert.ok(await passes(options, '2001:db8:0:200::1'));
+    rateLimiter.settings.configure({ ipv6Prefix: 128 });
+    assert.ok(await passes({ ...options, bucket: 'full' }, '2001:db8::1'));
+    assert.ok(await passes({ ...options, bucket: 'full' }, '2001:db8::2'));
+    assert.equal(await passes({ ...options, bucket: 'full' }, '2001:db8:0:0:0:0:0:1'), false);
+    config.$testReset();
+    for (const value of ['0', '129']) {
+      assert.throws(
+        () => config.load({ sources: [testTool.source({ CALLER_LIMIT_IPV6_PREFIX: value })] }),
+        ConfigLoadError,
+      );
+    }
+    assert.throws(
+      () => {
+        rateLimiter.settings.configure({ ipv6Prefix: 200 });
+      },
+      testMatch.error({ code: 'leyyo.caller.limit.invalid-ipv6-prefix' }),
+    );
+  });
+
+  test('[caller-t227] IPv4 addresses, also IPv4-mapped ones, are counted whole; a zone is dropped', async () => {
+    const options = { points: 1, windowMs: 60_000, by: 'ip' as const };
+    assert.ok(await passes(options, '192.0.2.1'));
+    assert.equal(await passes(options, '::ffff:192.0.2.1'), false);
+    assert.equal(await passes(options, '::ffff:c000:201'), false);
+    // Mapped callers never share the counter of their common /64.
+    assert.ok(await passes(options, '::ffff:192.0.2.2'));
+    assert.ok(await passes(options, '192.0.2.3'));
+    assert.ok(await passes(options, 'fe80::1%eth0'));
+    assert.equal(await passes(options, 'fe80::2'), false);
+  });
+});

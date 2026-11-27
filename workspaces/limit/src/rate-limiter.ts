@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { logger, testResets, TooManyRequestsError, type HandlerContext } from '@leyyo/core';
 import { caller, CallerSettings } from '@leyyo/caller';
 import { HTTP_RESPONSE } from '@leyyo/server';
@@ -36,7 +37,8 @@ export interface RateLimitOptions {
   readonly windowMs?: number;
   /**
    * Who counts as one caller; the settings' `by` when missing. A call whose caller is not known
-   * (`undefined`) follows `anonymous`.
+   * (`undefined`) follows `anonymous`. `ip` counts an IPv6 address by its prefix
+   * (`CALLER_LIMIT_IPV6_PREFIX`); `session` only a stored session (`@CallerSessionId()`).
    */
   readonly by?: RateLimitBy;
   /** A call whose caller is not known; the settings' `anonymous` (`by-ip`) when missing. */
@@ -112,8 +114,8 @@ class RateLimiterImpl implements RateLimiter {
       options.bucket ?? (given === undefined ? 'app' : `${ctx.host.name}.${ctx.member}`);
     const by = options.by ?? settings.by;
     const who =
-      this._callerOf(ctx, by) ??
-      this._anonymousOf(by, options.anonymous ?? settings.anonymous, bucket);
+      this._callerOf(ctx, by, settings.ipv6Prefix) ??
+      this._anonymousOf(by, options.anonymous ?? settings.anonymous, bucket, settings.ipv6Prefix);
     if (who === undefined) {
       return;
     }
@@ -161,6 +163,7 @@ class RateLimiterImpl implements RateLimiter {
     by: RateLimitBy,
     anonymous: RateLimitAnonymous,
     bucket: string,
+    ipv6Prefix: number,
   ): string | undefined {
     if (anonymous === 'shared') {
       return ANONYMOUS;
@@ -169,7 +172,7 @@ class RateLimiterImpl implements RateLimiter {
       const ip = caller.ip;
       if (ip !== undefined) {
         // Prefixed, so an IP never meets a user, client or session id of the same text.
-        return `ip:${ip}`;
+        return `ip:${this._ipKey(ip, ipv6Prefix)}`;
       }
     }
     this._skip(bucket, by);
@@ -194,7 +197,7 @@ class RateLimiterImpl implements RateLimiter {
     this._skippedSinceWarn = 0;
   }
 
-  private _callerOf(ctx: HandlerContext, by: RateLimitBy): string | undefined {
+  private _callerOf(ctx: HandlerContext, by: RateLimitBy, ipv6Prefix: number): string | undefined {
     if (typeof by === 'function') {
       return by(ctx);
     }
@@ -205,9 +208,65 @@ class RateLimiterImpl implements RateLimiter {
         return caller.clientId;
       case 'session':
         return caller.sessionId;
-      case 'ip':
-        return caller.ip;
+      case 'ip': {
+        const ip = caller.ip;
+        return ip === undefined ? undefined : this._ipKey(ip, ipv6Prefix);
+      }
     }
+  }
+
+  /**
+   * The key of an IP address: an IPv4 address as it is, an IPv6 address cut to its first
+   * `prefix` bits (`2001:db8:0:7:0:0:0:0/64`), so a host that takes a new address of its subnet
+   * per call stays one caller. An IPv4-mapped address (`::ffff:192.0.2.1`) is its IPv4 address,
+   * so mapped callers never share the counter of their common prefix.
+   * @see RFC 4291 section 2.5.1
+   * @see RFC 4291 section 2.5.5.2
+   */
+  private _ipKey(ip: string, prefix: number): string {
+    if (isIP(ip) !== 6) {
+      return ip;
+    }
+    const groups = this._groupsOf(ip);
+    if (groups === undefined) {
+      return ip;
+    }
+    if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+      const low = (groups[6] ?? 0) * 0x10000 + (groups[7] ?? 0);
+      return [24, 16, 8, 0].map((shift) => String((low >>> shift) & 0xff)).join('.');
+    }
+    const masked = groups.map((g, index) => {
+      const bits = Math.min(16, Math.max(0, prefix - index * 16));
+      return bits === 0 ? 0 : g & ((0xffff << (16 - bits)) & 0xffff);
+    });
+    return `${masked.map((g) => g.toString(16)).join(':')}/${String(prefix)}`;
+  }
+
+  /**
+   * The eight 16-bit groups of an IPv6 address `isIP` accepted: `::` filled with zeros, a
+   * trailing dotted IPv4 part as two groups, a zone (`%eth0`) dropped.
+   * @see RFC 4291 section 2.2
+   */
+  private _groupsOf(ip: string): number[] | undefined {
+    const address = ip.split('%')[0] ?? ip;
+    const [head = '', tail] = address.split('::');
+    const partsOf = (text: string): number[] =>
+      text === ''
+        ? []
+        : text.split(':').flatMap((part) => {
+            if (!part.includes('.')) {
+              return [parseInt(part, 16)];
+            }
+            const [a = 0, b = 0, c = 0, d = 0] = part.split('.').map(Number);
+            return [a * 256 + b, c * 256 + d];
+          });
+    const first = partsOf(head);
+    const last = tail === undefined ? [] : partsOf(tail);
+    const zeros = 8 - first.length - last.length;
+    if (zeros < 0 || (tail === undefined && zeros !== 0)) {
+      return undefined;
+    }
+    return [...first, ...new Array<number>(zeros).fill(0), ...last];
   }
 
   /**

@@ -1,4 +1,5 @@
 import { afterEach, describe, test, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -10,9 +11,11 @@ import {
   logger,
   NotFoundError,
   registry,
+  TooManyRequestsError,
 } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
+import { RateLimit, rateLimiter } from '@leyyo/caller-limit';
 import {
   CallerSession,
   CallerSessionId,
@@ -46,7 +49,18 @@ afterEach(() => {
   sessions.settings.$testReset();
   cookieJar.settings.$testReset();
   sessions.$testReset();
+  rateLimiter.settings.$testReset();
+  rateLimiter.$testReset();
 });
+
+/** The `caller.sessionId` that `@CallerSessionId()` writes for a call with `cookie`. */
+async function identified(cookie: string): Promise<string | undefined> {
+  const { result } = await inCall({ headers: { cookie } }, async (ctx) => {
+    await registry.get(CallerSessionId).invoke(ctx, undefined);
+    return caller.sessionId;
+  });
+  return result;
+}
 
 describe('sessions', () => {
   test('[caller-t185] a value set in one call is there in the next one, through the cookie', async () => {
@@ -479,5 +493,84 @@ describe('sessions', () => {
       assert.equal(sessions.of(ctx).isNew, true);
       assert.equal(sessions.of(ctx).get('user'), undefined);
     });
+  });
+});
+
+describe('session ids the limiter counts', () => {
+  test('[caller-t228] only the id of a stored session that has not ended goes into caller.sessionId', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    sessions.settings.configure({ ttlMs: 60_000, sweepIntervalMs: 0 });
+    // Unsigned ids: one the client made up is not written.
+    assert.equal(await identified('sid=made-up-by-the-client'), undefined);
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('user', 'u1');
+    });
+    const id = first.set[0]?.value ?? '';
+    assert.equal(await identified(`sid=${id}`), id);
+    // An ended session's id is not written either.
+    vi.advanceTimersByTime(61_000);
+    assert.equal(await identified(`sid=${id}`), undefined);
+    // Signed ids: a signed id of a session that was destroyed (a logout) is not written.
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    const signed = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('user', 'u2');
+    });
+    const cookie = `sid=${encodeURIComponent(signed.set[0]?.value ?? '')}`;
+    assert.notEqual(await identified(cookie), undefined);
+    await call(cookie, (ctx) => {
+      sessions.of(ctx).destroy();
+    });
+    assert.equal(await identified(cookie), undefined);
+  });
+
+  test('[caller-t229] random session ids get no counters of their own: by session falls back to the IP', async () => {
+    const options = { points: 3, windowMs: 60_000, by: 'session' as const };
+    /** A call with a fresh random session id from `ip`, through the enricher and the limiter. */
+    const attempt = async (ip: string, cookie = `sid=${randomUUID()}`): Promise<unknown> =>
+      (
+        await inCall({ headers: { cookie } }, async (ctx) => {
+          caller.set('ip', ip);
+          await registry.get(CallerSessionId).invoke(ctx, undefined);
+          return testTool.rejectionOf(() => registry.get(RateLimit).invoke(ctx, options));
+        })
+      ).result;
+    for (let index = 0; index < 3; index++) {
+      assert.equal(await attempt('192.0.2.1'), undefined);
+    }
+    assert.ok((await attempt('192.0.2.1')) instanceof TooManyRequestsError);
+    // A stored session keeps its own counter, apart from its IP's.
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('user', 'u1');
+    });
+    const cookie = `sid=${first.set[0]?.value ?? ''}`;
+    assert.equal(await attempt('192.0.2.1', cookie), undefined);
+  });
+
+  test('[caller-t230] @CallerSessionId and @CallerSession read the store once per call', async () => {
+    const store = sessionStores.memory();
+    let reads = 0;
+    sessions.useStore({
+      ...store,
+      get: (id) => {
+        reads++;
+        return store.get(id);
+      },
+      set: (id, record) => store.set(id, record),
+      update: (id, record) => store.update(id, record),
+      destroy: (id) => store.destroy(id),
+    });
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('user', 'u1');
+    });
+    const id = first.set[0]?.value ?? '';
+    reads = 0;
+    const { result } = await inCall({ headers: { cookie: `sid=${id}` } }, async (ctx) => {
+      await registry.get(CallerSessionId).invoke(ctx, undefined);
+      return registry
+        .get(CallerSession)
+        .invoke(ctx, undefined, () => Promise.resolve(sessions.of(ctx).get('user')));
+    });
+    assert.equal(result, 'u1');
+    assert.equal(reads, 1);
   });
 });

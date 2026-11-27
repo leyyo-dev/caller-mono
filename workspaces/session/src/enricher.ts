@@ -2,9 +2,9 @@ import { defineCallerEnricher } from '@leyyo/caller';
 import { HTTP_REQUEST } from '@leyyo/server';
 import { sessions } from './sessions.ts';
 
-const def = defineCallerEnricher('leyyo.caller.CallerSessionId', (ctx) => {
+const def = defineCallerEnricher('leyyo.caller.CallerSessionId', async (ctx) => {
   if (ctx.find(HTTP_REQUEST) !== undefined) {
-    sessions.identify(ctx);
+    await sessions.identify(ctx);
   }
 });
 

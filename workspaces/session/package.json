@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-session",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "Caller middleware of the Leyyo platform: sessions of HTTP calls, their id in a signed cookie, kept in a store (memory, or a document collection of the database)",
   "keywords": [
     "leyyo",
@@ -64,6 +64,7 @@
     "@leyyo/core": "^2.0.107",
     "@leyyo/server": "^2.0.41",
     "@leyyo/caller": "*",
-    "@leyyo/caller-cookie": "*"
+    "@leyyo/caller-cookie": "*",
+    "@leyyo/caller-limit": "*"
   }
 }

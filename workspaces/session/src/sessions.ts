@@ -13,7 +13,7 @@ import {
 import { caller, CallerSettings, sessionChanges } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerSessionConfig } from './config/session.config.ts';
-import { sessionStores, type SessionStore } from './store.ts';
+import { sessionStores, type SessionRecord, type SessionStore } from './store.ts';
 
 /** The session of the running call. */
 export interface Session {
@@ -53,6 +53,14 @@ export const HTTP_SESSION = token<Session>('leyyo.caller.HttpSession');
 
 /** The id this package wrote into `caller.sessionId` in the call; another value is a token's. */
 const OWN_CALLER_ID = token<string | undefined>('leyyo.caller.SessionCallerId');
+
+/**
+ * The record `identify` read for the cookie's id, so `load` in the same call does not read it
+ * again; `record` is `undefined` when the store had none.
+ */
+const IDENTIFIED = token<{ readonly id: string; readonly record: SessionRecord | undefined }>(
+  'leyyo.caller.SessionIdentified',
+);
 
 /**
  * A session read in a call, for the middleware that writes it at the end.
@@ -148,11 +156,14 @@ export interface Sessions {
   /**
    * Writes the id of the request's session cookie (signed when there are cookie secrets) into
    * `caller.sessionId`, before the checks run (`@CallerSessionId()`), so `@CallerCsrf()` binds its
-   * token to it. A session id a token set (`@leyyo/security-jwt`) is never replaced.
+   * token to it and `@RateLimit({ by: 'session' })` counts it. Only the id of a session the store
+   * has and that has not ended is written: an id the client made up (or one of an ended session)
+   * leaves the field empty, so it never gets a counter of its own. The record read is kept for
+   * `load` in the same call. A session id a token set (`@leyyo/security-jwt`) is never replaced.
    * @throws {DeveloperError} `leyyo.caller.session.cookie-off` with `CALLER_COOKIE=off`.
    * @internal
    */
-  identify(ctx: HandlerContext): void;
+  identify(ctx: HandlerContext): Promise<void>;
   /**
    * Reads the session of the call from its cookie and the store (a new one when there is none);
    * an ended session it meets is deleted from the store. Its id goes into `caller.sessionId`
@@ -205,13 +216,18 @@ class SessionsImpl implements Sessions {
     return session;
   }
 
-  identify(ctx: HandlerContext): void {
+  async identify(ctx: HandlerContext): Promise<void> {
     const settings = this.settings.current;
     if (settings === undefined) {
       return;
     }
     const id = this._cookieId(ctx, settings.cookieName);
-    if (id !== undefined) {
+    if (id === undefined) {
+      return;
+    }
+    const record = await this._storeOf(settings).get(id);
+    ctx.setLocal(IDENTIFIED, { id, record });
+    if (this._isAlive(record, settings, Date.now())) {
       this._publish(ctx, id);
     }
   }
@@ -223,12 +239,15 @@ class SessionsImpl implements Sessions {
     }
     const store = this._storeOf(settings);
     const id = this._cookieId(ctx, settings.cookieName);
-    const record = id === undefined ? undefined : await store.get(id);
+    const identified = ctx.find(IDENTIFIED);
+    const record =
+      id === undefined
+        ? undefined
+        : identified?.id === id
+          ? identified.record
+          : await store.get(id);
     const now = Date.now();
-    const isAlive =
-      record !== undefined &&
-      record.expiresAt > now &&
-      !this._isPastLifetime(record.createdAt, settings, now);
+    const isAlive = this._isAlive(record, settings, now);
     if (id !== undefined && record !== undefined && !isAlive) {
       // An ended session is deleted when it is met too, not only by the sweep.
       await store.destroy(id);
@@ -239,7 +258,7 @@ class SessionsImpl implements Sessions {
       sessionChanges.notify(ctx, { sessionId: next });
     };
     const session =
-      id !== undefined && isAlive
+      id !== undefined && record !== undefined && isAlive
         ? new SessionImpl(id, false, record.createdAt ?? now, { ...record.data }, onId)
         : new SessionImpl(newId(), true, now, {}, onId);
     ctx.setLocal(HTTP_SESSION, session);
@@ -346,6 +365,19 @@ class SessionsImpl implements Sessions {
   ): number {
     const idle = now + settings.ttlMs;
     return settings.maxLifetimeMs > 0 ? Math.min(idle, createdAt + settings.maxLifetimeMs) : idle;
+  }
+
+  /** Whether `record` is a session that has not ended: before its end and its absolute lifetime. */
+  private _isAlive(
+    record: SessionRecord | undefined,
+    settings: Readonly<CallerSessionConfig>,
+    now: number,
+  ): record is SessionRecord {
+    return (
+      record !== undefined &&
+      record.expiresAt > now &&
+      !this._isPastLifetime(record.createdAt, settings, now)
+    );
   }
 
   /**
