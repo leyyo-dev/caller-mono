@@ -4,6 +4,7 @@ import { strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
+  backgroundWork,
   config,
   Container,
   DeveloperError,
@@ -51,6 +52,7 @@ afterEach(() => {
   sessions.$testReset();
   rateLimiter.settings.$testReset();
   rateLimiter.$testReset();
+  backgroundWork.$testReset();
 });
 
 /** The `caller.sessionId` that `@CallerSessionId()` writes for a call with `cookie`. */
@@ -443,6 +445,32 @@ describe('sessions', () => {
     );
     assert.ok(timedOut.length >= 1);
     testMatch.like(timedOut[0]?.fields, { timeoutMs: 10_000 });
+  });
+
+  test('[caller-t234] a running sweep is deferred work of backgroundWork, so the stop waits for it', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    let release!: (deleted: number) => void;
+    const store = sessionStores.memory();
+    sessions.useStore({
+      get: (id) => store.get(id),
+      set: (id, record) => store.set(id, record),
+      update: (id, record) => store.update(id, record),
+      destroy: (id) => store.destroy(id),
+      sweep: () =>
+        new Promise<number>((resolve) => {
+          release = resolve;
+        }),
+    });
+    sessions.settings.configure({ sweepIntervalMs: 60_000 });
+    await call(undefined, (ctx) => {
+      sessions.of(ctx).set('n', 1);
+    });
+    assert.equal(backgroundWork.pending, 0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    assert.equal(backgroundWork.pending, 1);
+    release(0);
+    await backgroundWork.settle();
+    assert.equal(backgroundWork.pending, 0);
   });
 
   test('[caller-t203] a store that fails to save after the handler is logged; the call keeps its answer', async () => {

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   asl,
+  backgroundWork,
   CommonConfig,
   config,
   DeveloperError,
@@ -9,6 +10,7 @@ import {
   testResets,
   token,
   type HandlerContext,
+  type StopWork,
 } from '@leyyo/core';
 import { caller, CallerSettings, sessionChanges } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
@@ -187,7 +189,7 @@ class SessionsImpl implements Sessions {
   readonly settings = new CallerSettings(CallerSessionConfig);
   /** Made on first use, with `maxRecords` of the settings then. */
   private _store: SessionStore | undefined;
-  private _sweepTimer: ReturnType<typeof setInterval> | undefined;
+  private _stopSweeps: StopWork | undefined;
   private _isSweeping = false;
   private _isClosed = false;
   private _hasWarnedLocal = false;
@@ -344,12 +346,17 @@ class SessionsImpl implements Sessions {
         });
       }
     }
-    if (this._sweepTimer === undefined && !this._isClosed && settings.sweepIntervalMs > 0) {
-      const timer = setInterval(() => {
-        void this._sweep();
-      }, settings.sweepIntervalMs);
-      timer.unref();
-      this._sweepTimer = timer;
+    if (this._stopSweeps === undefined && !this._isClosed && settings.sweepIntervalMs > 0) {
+      this._stopSweeps = backgroundWork.every(
+        'leyyo.caller.Sessions.sweep',
+        settings.sweepIntervalMs,
+        () => {
+          // Deferred work: the stop waits for a sweep still deleting before the store closes.
+          const work = this._sweep();
+          backgroundWork.defer(work);
+          return work;
+        },
+      );
     }
     return store;
   }
@@ -438,10 +445,8 @@ class SessionsImpl implements Sessions {
   }
 
   private _stopSweep(): void {
-    if (this._sweepTimer !== undefined) {
-      clearInterval(this._sweepTimer);
-      this._sweepTimer = undefined;
-    }
+    this._stopSweeps?.();
+    this._stopSweeps = undefined;
   }
 
   /** The id of the request's session cookie; with secrets only a signed one counts. */
