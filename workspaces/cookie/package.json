@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/caller-cookie",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "Caller middleware of the Leyyo platform: cookies read and signed, and the secure defaults of the cookies an answer sets",
   "keywords": [
     "leyyo",
     "caller",
     "middleware",
     "cookie",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

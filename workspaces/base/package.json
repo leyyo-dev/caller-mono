@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/caller",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "Who is calling, for the Leyyo platform on Node.js: the caller context fields, the header reader and the shared parts of the caller middleware",
   "keywords": [
     "leyyo",
     "caller",
     "middleware",
     "headers",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

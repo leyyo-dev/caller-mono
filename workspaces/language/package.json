@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-language",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "Caller middleware of the Leyyo platform: the language of the caller from Accept-Language",
   "keywords": [
     "leyyo",
@@ -9,6 +9,7 @@
     "language",
     "accept-language",
     "i18n",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

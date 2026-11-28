@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-origin",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "Caller middleware of the Leyyo platform: the host the call comes from (Origin, Referer) and its kind, and a check that refuses forbidden hosts",
   "keywords": [
     "leyyo",
@@ -9,6 +9,7 @@
     "origin",
     "referer",
     "cors",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"
