@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-geo",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "Countries, currencies and time zones for the Leyyo platform on Node.js, with validators; wraps i18n-iso-countries, currency-codes, country-to-currency and countries-and-timezones",
   "keywords": [
     "leyyo",

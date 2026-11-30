@@ -73,7 +73,7 @@ it also puts its pattern and samples into the schema.
 ## Exchange currencies
 
 `ExchangeCurrency` (`'try' | 'usd' | 'eur' | 'inr'`, FQN `leyyo.caller.ExchangeCurrency`) lists
-the currencies every multi-currency amount is stored in (`MultiCurrencyAmount`, `@Exchange` of
+the currencies every multi-currency amount is stored in (`MoneyDimension`, `@Exchange` of
 `@leyyo/entity`).
 `ExchangeCurrencyItems` is its runtime list; the names are in `assets/i18n/en.json`. The list may
 grow, never shrink: a test fails when a published value is gone.
