@@ -1,8 +1,8 @@
 // leyyo-define:literal
 const ITEMS = ['try', 'usd', 'eur', 'inr'] as const;
 /**
- * The currencies every amount of an exchange portion is stored in (`@Exchange` of `@leyyo/entity`),
- * as lower-case ISO 4217 codes. The list may grow but never shrinks: stored amounts keep the
+ * The currencies every multi-currency amount is stored in (`MultiCurrencyAmount`, `@Exchange` of
+ * `@leyyo/entity`), as lower-case ISO 4217 codes. The list may grow but never shrinks: stored amounts keep the
  * currencies they were written in.
  * @see ISO 4217
  */
