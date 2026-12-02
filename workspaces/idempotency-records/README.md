@@ -42,7 +42,7 @@
 🟥 x-be-component
 🟥 x-mr-child
 
-Stability: experimental — 0.x, the API may still change.
+Stability: experimental, the API may still change.
 
 # @leyyo/caller-idempotency-records
 

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-testing",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Test helpers of the Leyyo caller middleware: the memory idempotency store and the shared store tests on Vitest",
   "keywords": [
     "leyyo",
