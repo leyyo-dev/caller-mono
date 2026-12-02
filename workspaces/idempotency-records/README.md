@@ -107,6 +107,9 @@ of `@leyyo/entity-records` and `@leyyo/entity` (`leyyo.entity.store.not-found`,
 ## Testing
 
 The shared suite of `@leyyo/caller-testing/suite` (`idempotencyStoreSuite`) runs on it on the
-memory entity store always, and on PostgreSQL, MySQL, MongoDB and Couchbase when their keys are set
-(`SQL_POSTGRES_*`, `SQL_MYSQL_*`, `DOCUMENT_MONGODB_*`, `DOCUMENT_COUCHBASE_*`, the `ly-*`
-containers of leyyo/docker-compose).
+memory entity store always, and on PostgreSQL, MySQL, MongoDB and Couchbase when their keys are set:
+the containers `my-postgres` (PostgreSQL 16), `my-mysql` (MySQL 8.4), `my-mongo` (MongoDB 8)
+and `my-couchbase` (Couchbase Server 8) of the docker catalog (`~/projects/manage/docker/README.md`),
+whose "Env" blocks give the keys: `SQL_POSTGRES_HOST`, `_PORT`, `_DATABASE`, `_USER`,
+`_PASSWORD`; `SQL_MYSQL_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`; `DOCUMENT_MONGODB_URL`,
+`_DATABASE`; `DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD`, `_BUCKET`.
