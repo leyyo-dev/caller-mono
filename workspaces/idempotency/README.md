@@ -126,6 +126,28 @@ class ReceiptWorker {
 await queue.add('orders.send-receipt', { data, headers: { 'idempotency-key': 'r-1' } });
 ```
 
+The field carries the key in any of three forms, one mark that `@Idempotent` reads (the validator
+of the format on the field's own value):
+
+```ts
+class SendReceipt {
+  @Field('leyyo.caller.IdempotencyKey') requestId!: string; // the format type
+}
+class SendReceipt {
+  @Field('string') @IdempotencyKey() requestId!: string; // the validator on a field of another type
+}
+
+// An interface, with no class: the format type of @leyyo/rule-types, read from its record (leyyo gen)
+import type { IdempotencyKey } from '@leyyo/rule-types';
+export interface SendReceipt {
+  requestId: IdempotencyKey;
+  orderId: PlainText;
+}
+```
+
+The interface form needs a `@leyyo/rule-types` that has `IdempotencyKey`; the input of a handler
+without `@Input` is read from its recorded signature, as the core does.
+
 - A redelivered job or message with the key runs its handler once; the repeat gets the first
   result (a success, or the same 4xx error) and the handler is not called again.
 - The request is told apart by a SHA-256 of the data of the job or the message; the key with other

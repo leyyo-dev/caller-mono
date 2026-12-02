@@ -1,13 +1,19 @@
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, onTestFinished, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   config,
   Field,
+  Fqn,
   Input,
   InternalServerError,
   Output,
   HandlerContext,
+  packageAssets,
   testResets,
+  typeRecords,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { brokers, Listener, listeners, OnEvent } from '@leyyo/broker';
@@ -17,7 +23,12 @@ import { QueueMemory } from '@leyyo/queue/testing';
 import { locks } from '@leyyo/lock';
 import { memoryLockStore } from '@leyyo/lock-testing';
 import { memoryIdempotencyStore, type MemoryIdempotencyStore } from '@leyyo/caller-testing';
-import { idempotency, Idempotent, IdempotencyKeyInvalidError } from '@leyyo/caller-idempotency';
+import {
+  idempotency,
+  Idempotent,
+  IdempotencyKey,
+  IdempotencyKeyInvalidError,
+} from '@leyyo/caller-idempotency';
 
 class ChargeCard {
   @Field('leyyo.core.PlainText') orderId!: string;
@@ -28,6 +39,21 @@ class ChargeCard {
 class SendReceipt {
   @Field('leyyo.caller.IdempotencyKey') requestId!: string;
   @Field('leyyo.core.PlainText') orderId!: string;
+}
+
+/** A job whose key field is a plain string with the validator of the key format on it. */
+class SendInvoice {
+  @Field('string') @IdempotencyKey() requestId!: string;
+  @Field('leyyo.core.PlainText') orderId!: string;
+}
+
+/**
+ * A job typed by an interface, as a `-types` package declares it; its record below is what
+ * `leyyo gen` writes for `requestId: IdempotencyKey` (`@leyyo/rule-types`).
+ */
+interface SendNotice {
+  readonly requestId: string;
+  readonly orderId: string;
 }
 
 /** What the handlers did, and what they do on their next run. */
@@ -71,6 +97,30 @@ class ReceiptWorker {
   }
 }
 
+@Worker()
+class InvoiceWorker {
+  @OnJob('orders.send-invoice')
+  @Idempotent()
+  @Input(SendInvoice)
+  @Output('undefined')
+  send(): Promise<void> {
+    handler.runs++;
+    return Promise.resolve();
+  }
+}
+
+@Worker()
+@Fqn('callertest.NoticeWorker')
+class NoticeWorker {
+  @OnJob('orders.send-notice')
+  @Idempotent()
+  send(data: SendNotice): Promise<void> {
+    assert.equal(typeof data.requestId, 'string');
+    handler.runs++;
+    return Promise.resolve();
+  }
+}
+
 let store: MemoryIdempotencyStore;
 
 /** Loads the config and attaches the stores; `values` are config values. */
@@ -89,12 +139,56 @@ async function openBroker(): Promise<BrokerMemory> {
   return broker;
 }
 
-/** A connected memory queue with the receipt worker mounted. */
-async function openQueue(): Promise<QueueMemory> {
+/** A connected memory queue with the workers mounted (the receipt worker by default). */
+async function openQueue(
+  mounted: readonly (new () => object)[] = [ReceiptWorker],
+): Promise<QueueMemory> {
   const queue = QueueMemory.create().configure({}).attach();
   await queue.connect();
-  await workers.mount({ workers: [ReceiptWorker] });
+  await workers.mount({ workers: [...mounted] });
   return queue;
+}
+
+/** Adds two jobs with one key and one with another; the handler runs twice, two keys are kept. */
+async function addKeyed(queue: QueueMemory, name: string): Promise<void> {
+  await queue.add(name, { data: { requestId: 'r-1', orderId: 'o-1' } });
+  await queue.add(name, { data: { requestId: 'r-1', orderId: 'o-1' } });
+  await queue.add(name, { data: { requestId: 'r-2', orderId: 'o-1' } });
+  await testTool.settle(30);
+}
+
+/**
+ * Writes the application's `types.json` with the records `leyyo gen` writes for `NoticeWorker`
+ * and its interface input, for the test.
+ */
+function recordNotice(): void {
+  const dir = mkdtempSync(join(tmpdir(), 'leyyo-idempotency-'));
+  onTestFinished(() => {
+    packageAssets.$testReset();
+    typeRecords.$testReset();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  mkdirSync(join(dir, 'leyyo'));
+  writeFileSync(
+    join(dir, 'leyyo', 'types.json'),
+    JSON.stringify({
+      version: 1,
+      package: { name: 'app' },
+      types: {
+        'callertest.SendNotice': {
+          fields: {
+            requestId: { type: 'leyyo.caller.IdempotencyKey' },
+            orderId: { type: 'leyyo.core.PlainText' },
+          },
+        },
+      },
+      handlers: {
+        'callertest.NoticeWorker.send': { input: 'callertest.SendNotice', output: 'void' },
+      },
+    }),
+  );
+  packageAssets.useAppDir(dir);
+  typeRecords.$testReset();
 }
 
 /** Publishes an order with the key header (none when `undefined`) and waits for its handling. */
@@ -187,6 +281,31 @@ describe('queue jobs', () => {
     await queue.add('orders.send-receipt', { data: { requestId: 'r-1', orderId: 'o-1' } });
     await queue.add('orders.send-receipt', { data: { requestId: 'r-2', orderId: 'o-1' } });
     await testTool.settle(30);
+    assert.equal(handler.runs, 2);
+    assert.equal(store.size, 2);
+  });
+
+  test('[caller-t332] a key field of type string with the validator of the key format is read as the key', async () => {
+    setUp();
+    const queue = await openQueue([InvoiceWorker]);
+    await addKeyed(queue, 'orders.send-invoice');
+    assert.equal(handler.runs, 2);
+    assert.equal(store.size, 2);
+    // The validator still checks the characters.
+    const bad = await queue.add('orders.send-invoice', {
+      data: { requestId: 'r-ç', orderId: 'o-1' },
+      retries: 0,
+    });
+    await testTool.settle(30);
+    assert.equal(handler.runs, 2);
+    testMatch.like(await queue.findJob('orders.send-invoice', bad), { state: 'failed' });
+  });
+
+  test('[caller-t333] a worker typed by an interface reads the key from its field of the format IdempotencyKey', async () => {
+    setUp();
+    recordNotice();
+    const queue = await openQueue([NoticeWorker]);
+    await addKeyed(queue, 'orders.send-notice');
     assert.equal(handler.runs, 2);
     assert.equal(store.size, 2);
   });

@@ -4,13 +4,19 @@ import {
   DeveloperError,
   errorHeaders,
   fieldsOf,
+  fieldsOfNode,
   getFqn,
+  Input,
   isDto,
   logger,
+  registry,
   testResets,
+  toNode,
+  typeRecords,
   type AnyClass,
+  type FieldSpec,
   type HandlerContext,
-  type TypeNode,
+  type IoOptions,
 } from '@leyyo/core';
 import { HTTP_REQUEST, HTTP_RESPONSE, type HttpResponseControl } from '@leyyo/common-http';
 import { caller, CallerSettings } from '@leyyo/caller';
@@ -110,11 +116,15 @@ function isStream(value: unknown): boolean {
   );
 }
 
-/** Whether a field's type is the key format, also when it is optional (`IdempotencyKey | undefined`). */
-function isKeyType(node: TypeNode): boolean {
-  return node.kind === 'ref'
-    ? node.name === IDEMPOTENCY_KEY_TYPE
-    : node.kind === 'union' && node.items.some((i) => isKeyType(i));
+/**
+ * Whether a field carries the key: its own value is checked by the validator of the key format.
+ * One mark for every form: the format type (`@Field('leyyo.caller.IdempotencyKey')`, also
+ * optional), the validator on a field of another type (`@Field('string') @IdempotencyKey()`) and a
+ * field of an interface typed `IdempotencyKey` of `@leyyo/rule-types`, whose record names the
+ * format; the core implies the validator of a format type.
+ */
+function isKeyField(field: FieldSpec): boolean {
+  return field.validators.some((v) => v.scope === 'self' && v.spec.fqn === IDEMPOTENCY_KEY_TYPE);
 }
 
 /** Whether a record value is an entry this package wrote. */
@@ -130,6 +140,8 @@ class IdempotencyImpl implements Idempotency {
   private _store: IdempotencyStore | undefined;
   private _opening: Promise<IdempotencyStore> | undefined;
   private _tenant: IdempotencyTenantReader | undefined;
+  /** The fields of the input type of each handler whose input is a plain object, by method. */
+  private readonly _inputFields = new WeakMap<AnyClass, Map<string, readonly FieldSpec[]>>();
 
   constructor() {
     testResets.register('leyyo.caller.Idempotency', () => {
@@ -173,7 +185,7 @@ class IdempotencyImpl implements Idempotency {
     // The header of the call (an HTTP request, a broker message, a queue job), else a field of
     // the input of the key format (`leyyo.caller.IdempotencyKey`).
     const header = this._headerOf(ctx.find(CALL_REQUEST)?.headers, settings.header);
-    const field = header === undefined ? this._fieldOf(ctx.input) : undefined;
+    const field = header === undefined ? this._fieldOf(ctx) : undefined;
     const given = header ?? field;
     if (given === undefined) {
       if (options.required === true) {
@@ -403,20 +415,46 @@ class IdempotencyImpl implements Idempotency {
   }
 
   /**
-   * The key in the input of the handler: the value of its first field of the key format
-   * (`@Field('leyyo.caller.IdempotencyKey')`); `undefined` when it has none, or it is empty.
+   * The key in the input of the handler: the value of its first field that carries the key
+   * (`isKeyField`); `undefined` when it has none, or it is empty. The fields are those of the
+   * input's DTO class, else, for a plain object, of the handler's input type: its `@Input`, or its
+   * recorded signature (`types.json`), so an interface input is read too.
    */
-  private _fieldOf(input: unknown): string | undefined {
+  private _fieldOf(ctx: HandlerContext): string | undefined {
+    const input = ctx.input;
     if (typeof input !== 'object' || input === null) {
       return undefined;
     }
-    const cls = input.constructor as AnyClass | undefined;
-    if (cls === undefined || cls === Object || !isDto(cls)) {
-      return undefined;
-    }
-    const field = fieldsOf(cls).find((f) => isKeyType(f.node));
+    const field = this._fieldsOf(ctx, input).find((f) => isKeyField(f));
     const value = field === undefined ? undefined : (input as Record<string, unknown>)[field.name];
     return typeof value === 'string' && value !== '' ? value : undefined;
+  }
+
+  /** The fields of the input: of its DTO class, else of the handler's input type. */
+  private _fieldsOf(ctx: HandlerContext, input: object): readonly FieldSpec[] {
+    const cls = input.constructor as AnyClass | undefined;
+    if (cls !== undefined && cls !== Object && isDto(cls)) {
+      return fieldsOf(cls);
+    }
+    let byMember = this._inputFields.get(ctx.host);
+    if (byMember === undefined) {
+      byMember = new Map();
+      this._inputFields.set(ctx.host, byMember);
+    }
+    let fields = byMember.get(ctx.member);
+    if (fields === undefined) {
+      fields = this._inputFieldsOf(ctx.host, ctx.member);
+      byMember.set(ctx.member, fields);
+    }
+    return fields;
+  }
+
+  /** The fields of the input type of a handler: its `@Input`, else its recorded signature. */
+  private _inputFieldsOf(host: AnyClass, member: string): readonly FieldSpec[] {
+    const [written] = registry.decoratorsOf(host, { def: Input, member });
+    const type = (written?.options as IoOptions | undefined)?.type;
+    const expression = type ?? typeRecords.signatureOf(host, member)?.input;
+    return expression === undefined ? [] : (fieldsOfNode(toNode(expression)) ?? []);
   }
 
   /**

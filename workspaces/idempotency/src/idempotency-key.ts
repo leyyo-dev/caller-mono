@@ -8,11 +8,14 @@ export const PRINTABLE = /^[\x20-\x7e]+$/;
 
 /**
  * The format of an idempotency key in a payload: one or more printable ASCII characters. A field
- * of this type carries the key of a call that has no `Idempotency-Key` header, e.g. a queue job
- * or a broker message whose producer writes the key into its data:
- * `@Field('leyyo.caller.IdempotencyKey') requestId!: string`. `@Idempotent` reads it from the
- * handler's input when no header came; its longest length is `CALLER_IDEMPOTENCY_MAX_KEY_LENGTH`,
- * checked there like the header's.
+ * of this format carries the key of a call that has no `Idempotency-Key` header, e.g. a queue job
+ * or a broker message whose producer writes the key into its data; `@Idempotent` reads it from the
+ * handler's input when no header came. Its longest length is `CALLER_IDEMPOTENCY_MAX_KEY_LENGTH`,
+ * checked there like the header's. Three forms mark the field, one mark read by `@Idempotent`:
+ * - the format type: `@Field('leyyo.caller.IdempotencyKey') requestId!: string`;
+ * - the validator on a field of another type: `@Field('string') @IdempotencyKey() requestId!: string`;
+ * - in an interface, the format type `IdempotencyKey` of `@leyyo/rule-types`:
+ *   `interface SendReceipt { requestId: IdempotencyKey }`, read from its record (`leyyo gen`).
  */
 export const IdempotencyKey = defineValidator({
   fqn: IDEMPOTENCY_KEY_TYPE,
