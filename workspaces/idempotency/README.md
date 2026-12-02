@@ -100,8 +100,9 @@ A replay carries `Idempotent-Replayed: true`, the key header as it came and
 The store comes from the application: `idempotency.use(store)`, an `IdempotencyStore` (`now`,
 `get`, `insert` if absent, `update` and `remove` by revision, each record with its time to live).
 Answers are data that must survive, so the store is durable, never a cache only; there is no
-Redis store. A records store on the shared system records of leyyo/entity-mono comes next. In
-tests: `memoryIdempotencyStore()` of `@leyyo/caller-testing`, whose `idempotencyStoreSuite` (under
+Redis store. The durable store is `recordsIdempotencyStore()` of
+`@leyyo/caller-idempotency-records`, on the system records of `@leyyo/entity-records` (any entity
+store). In tests: `memoryIdempotencyStore()` of `@leyyo/caller-testing`, whose `idempotencyStoreSuite` (under
 `@leyyo/caller-testing/suite`) also checks a store of your own.
 
 ## Config

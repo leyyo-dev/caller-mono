@@ -342,9 +342,30 @@ proposal; built the same day).
   `@leyyo/caller-testing` (`mon.4.6`).
 - **The durable store** (2026-12-02, the user): not SQL and document drivers of this repository but
   a records store on `@leyyo/entity-records` of leyyo/entity-mono, the shared layer of system
-  records, written here once that package exists (`workspaces/idempotency-records`, or a store
-  inside the package); its collection is named `idempotency` in the namespace `caller`, which the
-  layer writes as `leyyo_caller_idempotency`.
+  records; its collection is named `idempotency` in the namespace `caller`, which the layer writes
+  as `leyyo_caller_idempotency`. Built the same day as `recordsIdempotencyStore({ store,
+expireEveryMs, clockRefreshMs })` of `@leyyo/caller-idempotency-records`
+  (`workspaces/idempotency-records`):
+  - **A package of its own**, not a store inside `@leyyo/caller-idempotency`: the store needs
+    `@leyyo/entity` and `@leyyo/entity-records` as peers, and an application on another store (or
+    a function platform without entity stores) should not install entity-mono for idempotency;
+    its server tests also need four entity adapters and their drivers as dev dependencies.
+  - **The body** is `{ value, expiresAt }`; `expiresAt` is the TTL field (indexed as `ttl`), set
+    to the store's `now() + ttlMs` on every write. `open()` is the collection's `start()`,
+    `ensure()` is left to the schema step, `insert` is `insertIfAbsent`, `update` and `remove` go
+    by revision with `RecordConflictError` mapped to `undefined` / `false`.
+  - **Ended records.** The layer's writes by revision would also take an ended record nobody
+    wrote over; the contract treats it as absent, so `update` and `remove` first read the live
+    record and compare its revision (one more read per write; the window between the read and
+    the write only lets a record that ended in it be written, as if a moment earlier).
+  - **Expiry.** The store is an `EntityLoop` of `@leyyo/entity`: `entityLoops.add(store)` starts
+    it when the application is ready (`start()` checks the entity store, then `expire()` every
+    `expireEveryMs`, 10 minutes, one at a time, a failure logged as a warning) and stops it when
+    it drains; a platform cron ticks it once (`tick`) when it runs no loop. Every pod expires:
+    one `DELETE` on SQL, a sweep by CAS on the document stores, both safe to run at once.
+  - **Tests.** The shared suite (caller-t235 to t243) on the memory entity store, with a fake
+    clock and the real one, and on PostgreSQL, MySQL, MongoDB and Couchbase when their keys are
+    set (each test on an emptied collection); the store's own tests are caller-t296 to t300.
 - **Transports.** HTTP on every provider and the function platforms, through the call layer of the
   core (`CALL_REQUEST`, the handler interceptor, `HTTP_RESPONSE` only for the status and headers).
   Queue and broker consumers (the key from message metadata) and the `leyyo.IdempotencyKey` type

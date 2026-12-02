@@ -1,0 +1,112 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                    ░██░██
+                    ░██░██
+ ░███████  ░██████  ░██░██ ░███████ ░██░████
+░██    ░██      ░██ ░██░██░██    ░██░███
+░██        ░███████ ░██░██░█████████░██
+░██    ░██░██   ░██ ░██░██░██       ░██
+ ░███████  ░█████░██░██░██ ░███████ ░██
+
+░██       ░██                                               ░██
+          ░██                                               ░██
+░██ ░████████ ░███████ ░█████████████ ░████████  ░███████░████████░███████ ░████████  ░███████ ░██    ░██
+░██░██    ░██░██    ░██░██   ░██   ░██░██    ░██░██    ░██  ░██  ░██    ░██░██    ░██░██    ░██░██    ░██
+░██░██    ░██░█████████░██   ░██   ░██░██    ░██░██    ░██  ░██  ░█████████░██    ░██░██       ░██    ░██
+░██░██   ░███░██       ░██   ░██   ░██░███   ░██░██    ░██  ░██  ░██       ░██    ░██░██    ░██░██   ░███
+░██ ░█████░██ ░███████ ░██   ░██   ░██░██░█████  ░███████    ░████░███████ ░██    ░██ ░███████  ░█████░██
+                                      ░██                                                             ░██
+                                      ░██                                                       ░███████
+
+                                                   ░██
+                                                   ░██
+░██░████░███████  ░███████  ░███████ ░██░████░████████ ░███████
+░███   ░██    ░██░██    ░██░██    ░██░███   ░██    ░██░██
+░██    ░█████████░██       ░██    ░██░██    ░██    ░██ ░███████
+░██    ░██       ░██    ░██░██    ░██░██    ░██   ░███       ░██
+░██     ░███████  ░███████  ░███████ ░██     ░█████░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 caller
+🟩 idempotency
+🟩 records
+🟩 store
+🟩 experimental
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+Stability: experimental — 0.x, the API may still change.
+
+# @leyyo/caller-idempotency-records
+
+The durable store of `@leyyo/caller-idempotency` on the system records of
+`@leyyo/entity-records`: the idempotency keys live in one collection of an entity store, so the
+store runs on every database the entity stores run on (PostgreSQL, MySQL, SQL Server, Oracle,
+MongoDB, Couchbase, Cosmos DB, Firestore, DynamoDB) without a driver of its own.
+
+```ts
+import { idempotency } from '@leyyo/caller-idempotency';
+import { recordsIdempotencyStore } from '@leyyo/caller-idempotency-records';
+import { entityLoops } from '@leyyo/entity';
+
+const store = recordsIdempotencyStore({ store: 'main' }); // the entity store, by name
+idempotency.use(store);
+entityLoops.add(store); // removes the ended records every 10 minutes
+
+// in the schema step (a schema command, the start of a development run):
+await store.ensure();
+```
+
+## What it keeps
+
+The collection `caller.idempotency`, written `leyyo_caller_idempotency` (the prefix is
+`LEYYO_TABLE_PREFIX` of `@leyyo/entity-records`). A record's key is the digest idempotency gives,
+its body `{ value, expiresAt }`: the value as idempotency wrote it and the time it ends,
+`expiresAt`, the TTL field of the collection (indexed as `ttl`).
+
+| `IdempotencyStore` | On the records                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| `open()`           | `start()`: finds the entity store and checks it has a clock and `expire`               |
+| `now()`            | `now()`: the store's clock (its offset kept for `clockRefreshMs`, 10 s)                |
+| `get(key)`         | `get`; an ended record is absent                                                       |
+| `insert`           | `insertIfAbsent` with `expiresAt` = `now() + ttlMs`; an ended record there is replaced |
+| `update`           | `update` at the revision; `undefined` for a `RecordConflictError`                      |
+| `remove`           | `remove` at the revision; `false` for a `RecordConflictError`                          |
+
+- **Ended records.** An update or a remove first reads the live record and compares the revision:
+  a write by revision alone would also take an ended record nobody wrote over, which the contract
+  of `IdempotencyStore` treats as absent.
+- **Times** come from the store's clock, never from the pod's, so every pod ends a record at the
+  same moment.
+- **Expiry.** The store is a loop of `@leyyo/entity` (`EntityLoop`): `entityLoops.add(store)`
+  starts it when the application is ready (it checks the entity store, then removes the ended
+  records every `expireEveryMs`) and stops it when the application drains; on a platform cron
+  without a running loop, each tick of `scheduledRounds` removes them once. `expire()` does it at
+  once, for a job of your own. An ended record reads as absent whether or not it was removed;
+  removing only frees space.
+
+## Options
+
+| Option           | Default  | What                                                                                   |
+| ---------------- | -------- | -------------------------------------------------------------------------------------- |
+| `store`          | `main`   | the entity store the records live in, by name; the store's `name` is `records:{store}` |
+| `expireEveryMs`  | `600000` | how often the started store removes the ended records                                  |
+| `clockRefreshMs` | `10000`  | how long the offset to the store's clock is used; `0` reads it every time              |
+
+Developer errors: `leyyo.caller.idempotency.invalid-number` (an `expireEveryMs` below 1), and those
+of `@leyyo/entity-records` and `@leyyo/entity` (`leyyo.entity.store.not-found`,
+`leyyo.entity.store.no-capability`, `leyyo.entity.records.invalid-name`).
+
+## Testing
+
+The shared suite of `@leyyo/caller-testing/suite` (`idempotencyStoreSuite`) runs on it on the
+memory entity store always, and on PostgreSQL, MySQL, MongoDB and Couchbase when their keys are set
+(`SQL_POSTGRES_*`, `SQL_MYSQL_*`, `DOCUMENT_MONGODB_*`, `DOCUMENT_COUCHBASE_*`, the `ly-*`
+containers of leyyo/docker-compose).
