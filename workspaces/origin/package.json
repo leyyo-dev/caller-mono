@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-origin",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "Caller middleware of the Leyyo platform: the host the call comes from (Origin, Referer) and its kind, and a check that refuses forbidden hosts",
   "keywords": [
     "leyyo",
@@ -58,12 +58,12 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.140",
+    "@leyyo/core": "^2.0.144",
     "@leyyo/server": "^2.0.41",
     "@leyyo/caller": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.140",
+    "@leyyo/core": "^2.0.144",
     "@leyyo/server": "^2.0.41",
     "@leyyo/caller": "*"
   }
