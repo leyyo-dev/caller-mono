@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { backgroundWork, config, registry, type HandlerContext } from '@leyyo/core';
+import { backgroundWork, config, registry, SchemaConfig, type HandlerContext } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { entityStores } from '@leyyo/entity';
 import { MemoryEntityStore } from '@leyyo/entity/testing';
@@ -138,5 +138,36 @@ describe('the records session store', () => {
     await call(`sid=${id}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, true);
     });
+  });
+
+  test('[caller-t323] on a store whose tables exist only once made, open makes the table in development and test, and stops with missing-collection where the schema is not made at start', async () => {
+    const entity = MemoryEntityStore.create('sessions-strict').strictSchema(true).attach();
+    await entity.connect();
+    const store = recordsSessionStore({ store: 'sessions-strict' });
+    try {
+      // Staging and production: the table waits for leyyo run core.schema.
+      config.$testSet(SchemaConfig, { onStart: false });
+      assert.equal(
+        await testTool.rejectionCodeOf(store.open()),
+        'leyyo.entity.records.missing-collection',
+      );
+      assert.equal((await store.records.collection.inspect())?.hasCollection, false);
+      // Development and test (the default of a test run): open makes it, then checks it.
+      config.$testSet(SchemaConfig, {});
+      await store.open();
+      const state = await store.records.collection.inspect();
+      assert.equal(state?.hasCollection, true);
+      assert.ok(state.indexes.includes('ix_leyyo_caller_sessions_ttl'));
+      // The middleware writes into it.
+      sessions.useStore(store);
+      sessions.settings.configure({ sweepIntervalMs: 0 });
+      const cookies = await call(undefined, (ctx) => {
+        sessions.of(ctx).set('user', 'u1');
+      });
+      const raw = await store.records.collection.get(cookies[0]?.value ?? '');
+      assert.deepEqual(raw?.value['data'], { user: 'u1' });
+    } finally {
+      config.$testSet(SchemaConfig, {});
+    }
   });
 });

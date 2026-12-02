@@ -44,14 +44,20 @@ export interface RecordsSessionStore extends SessionStore {
   /** The record collection, for a schema plan or a look at the records. */
   readonly records: RecordCollection<SessionRecordBody>;
   /**
-   * Finds the entity store and checks it has a clock and `expire`; the first use does it too. Call
-   * it at bootstrap, after the entity store connects, so a missing store fails the start.
-   * @throws {DeveloperError} `leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability`.
+   * Finds the entity store and checks it has a clock and `expire` (`start()` of the record layer).
+   * In development and test (`schemaSteps.isOnStart()` of `@leyyo/core`, `SCHEMA_ON_START`) it
+   * makes the table and its indexes first; then it checks that they exist, so in staging and
+   * production it stops until `leyyo run core.schema` (the step `records.caller.{store}`) made
+   * them. Call it at bootstrap, after the entity store connects, so a missing store or table
+   * fails the start; the first use finds the store too, without the check.
+   * @throws {DeveloperError} `leyyo.entity.records.missing-collection`,
+   * `leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability`.
    */
   open(): Promise<void>;
   /**
-   * Creates the table or collection and its indexes unless they exist: a schema step (a schema
-   * command, the start of a development run), never on every connect.
+   * Creates the table or collection and its indexes unless they exist (`ensure()` of the record
+   * layer), never on every connect: the step `records.caller.{store}` of `leyyo run core.schema`
+   * does it, and in development and test `open()`.
    */
   ensure(): Promise<void>;
   /** The store's clock, in milliseconds since the epoch. */
@@ -191,8 +197,9 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
 
 /**
  * A new session store on the system records of an entity store:
- * `sessions.useStore(recordsSessionStore({ store: 'main' }))`. Run `ensure()` in the schema step;
- * the middleware's sweep removes the ended sessions.
+ * `sessions.useStore(recordsSessionStore({ store: 'main' }))`. Its table is made by the step
+ * `records.caller.{store}` of `leyyo run core.schema` (in development and test by `open()`); the
+ * middleware's sweep removes the ended sessions.
  * @throws {DeveloperError} `leyyo.entity.records.invalid-name` for a configured table prefix that
  * makes the name too long (at the first use).
  */

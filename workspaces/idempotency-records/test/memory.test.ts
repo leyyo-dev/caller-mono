@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config } from '@leyyo/core';
+import { config, SchemaConfig } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { entityStores } from '@leyyo/entity';
 import { MemoryEntityStore } from '@leyyo/entity/testing';
@@ -133,5 +133,33 @@ describe('the records idempotency store', () => {
     const store = recordsIdempotencyStore({ store: 'missing' });
     assert.equal(await testTool.rejectionCodeOf(store.open()), 'leyyo.entity.store.not-found');
     assert.equal(await testTool.rejectionCodeOf(store.start()), 'leyyo.entity.store.not-found');
+  });
+
+  test('[caller-t322] on a store whose tables exist only once made, the start makes the table in development and test, and stops with missing-collection where the schema is not made at start', async () => {
+    const entity = MemoryEntityStore.create('idempotency-strict').strictSchema(true).attach();
+    await entity.connect();
+    const store = recordsIdempotencyStore({ store: 'idempotency-strict', expireEveryMs: 20 });
+    try {
+      // Staging and production: the table waits for leyyo run core.schema.
+      config.$testSet(SchemaConfig, { onStart: false });
+      const missing = 'leyyo.entity.records.missing-collection';
+      assert.equal(await testTool.rejectionCodeOf(store.open()), missing);
+      assert.equal(await testTool.rejectionCodeOf(store.start()), missing);
+      // Nothing was made.
+      assert.equal((await store.records.collection.inspect())?.hasCollection, false);
+      // Development and test (the default of a test run): the start makes it, then checks it.
+      config.$testSet(SchemaConfig, {});
+      await store.start();
+      // The loop runs: a tick leaves the removal to it.
+      assert.equal(await store.tick(undefined), undefined);
+      const state = await store.records.collection.inspect();
+      assert.equal(state?.hasCollection, true);
+      assert.ok(state.indexes.includes('ix_leyyo_caller_idempotency_ttl'));
+      assert.notEqual(await store.insert(KEY, { state: 'running' }, 60_000), undefined);
+      await store.open();
+    } finally {
+      await store.stop();
+      config.$testSet(SchemaConfig, {});
+    }
   });
 });

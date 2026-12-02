@@ -42,17 +42,29 @@ export interface RecordsIdempotencyStore extends IdempotencyStore, EntityLoop {
   /** The record collection, for a schema plan or a look at the records. */
   readonly records: RecordCollection<IdempotencyRecordBody>;
   /**
-   * Creates the table or collection and its indexes unless they exist: a schema step (a schema
-   * command, the start of a development run), never on every connect.
+   * Finds the entity store and checks it has a clock and `expire` (`start()` of the record
+   * layer); idempotency calls it before its first use. In development and test
+   * (`schemaSteps.isOnStart()` of `@leyyo/core`, `SCHEMA_ON_START`) it makes the table and its
+   * indexes first; then it checks that they exist, so in staging and production it stops until
+   * `leyyo run core.schema` (the step `records.caller.{store}`) made them.
+   * @throws {DeveloperError} `leyyo.entity.records.missing-collection`,
+   * `leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability`.
+   */
+  open(): Promise<void>;
+  /**
+   * Creates the table or collection and its indexes unless they exist (`ensure()` of the record
+   * layer), never on every connect: the step `records.caller.{store}` of `leyyo run core.schema`
+   * does it, and in development and test the start.
    */
   ensure(): Promise<void>;
   /** Removes the ended records now; how many went (`-1` when the store does not say). */
   expire(): Promise<number>;
   /**
-   * Checks the entity store (as `open` does) and starts removing the ended records every
-   * `expireEveryMs`; `entityLoops` calls it when the application is ready. Starting twice starts
-   * once.
-   * @throws {DeveloperError} `leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability`.
+   * Checks the entity store and its table (as `open` does, making the table first in development
+   * and test) and starts removing the ended records every `expireEveryMs`; `entityLoops` calls it
+   * when the application is ready. Starting twice starts once; a start that stops starts no loop.
+   * @throws {DeveloperError} `leyyo.entity.records.missing-collection`,
+   * `leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability`.
    */
   start(): Promise<void>;
   /** Stops removing the ended records and waits for a removal that runs. */
@@ -223,9 +235,9 @@ class RecordsIdempotencyStoreImpl implements RecordsIdempotencyStore {
 
 /**
  * A new idempotency store on the system records of an entity store:
- * `idempotency.use(recordsIdempotencyStore({ store: 'main' }))`. Run `ensure()` in the schema
- * step and add it to `entityLoops` (or call `expire()` from a job of your own) so ended records
- * are removed.
+ * `idempotency.use(recordsIdempotencyStore({ store: 'main' }))`. Its table is made by the step
+ * `records.caller.{store}` of `leyyo run core.schema` (in development and test by the start); add
+ * it to `entityLoops` (or call `expire()` from a job of your own) so ended records are removed.
  * @throws {DeveloperError} `leyyo.caller.idempotency.invalid-number` for an `expireEveryMs` below
  * 1, `leyyo.entity.records.invalid-name` for a configured table prefix that makes the name too
  * long (at the first use).
