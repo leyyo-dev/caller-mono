@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import type { IncomingMessage } from 'node:http';
 import { DeveloperError } from '@leyyo/core';
-import { CallerSettings, LruCache } from '@leyyo/caller';
+import { CallerSettings, ipAddress, LruCache } from '@leyyo/caller';
 import type * as geoipLite from 'geoip-lite';
 import proxyAddr from 'proxy-addr';
 import { CallerIpConfig } from './config/ip.config.ts';
@@ -46,18 +46,24 @@ export interface IpResolver {
    * `forwardedHeaders`: `X-Forwarded-For` and/or `Forwarded` of RFC 7239). When both headers are
    * read and both are sent, they must name the same address; otherwise neither is believed and
    * the connection's address is taken. An `unknown` or obfuscated (`_hidden`) hop gives
-   * `undefined`. IPv4 addresses mapped to IPv6 come back as IPv4.
+   * `undefined`. An IPv6 address that carries an IPv4 address (mapped `::ffff:192.0.2.1`,
+   * translated `::ffff:0:192.0.2.1`, compatible `::192.0.2.1`) comes back as that IPv4 address
+   * (`ipAddress.normalize` of `@leyyo/caller`), the peer and every hop alike.
    * @throws {DeveloperError} `leyyo.caller.ip.invalid-address` for a malformed trusted proxy;
    * `leyyo.caller.ip.unknown-forwarded-header` for a header `forwardedHeaders` cannot read.
    * @see RFC 7239
    */
   resolve(peer: string, headers: Readonly<Record<string, string>>): string | undefined;
   /**
-   * Whether the address is in the known and VPN lists.
+   * Whether the address is in the known and VPN lists; the address and the lists are compared in
+   * the form of `ipAddress.normalize`.
    * @throws {DeveloperError} `leyyo.caller.ip.invalid-address` for a malformed list entry.
    */
   classify(ip: string): IpKind;
-  /** The country and time zone of the address; `undefined` when geoip-lite does not know it. */
+  /**
+   * The country and time zone of the address, in the form of `ipAddress.normalize`; `undefined`
+   * when geoip-lite does not know it.
+   */
   locate(ip: string): Promise<IpLocation | undefined>;
 }
 
@@ -98,9 +104,10 @@ class IpResolverImpl implements IpResolver {
 
   classify(ip: string): IpKind {
     const settings = this.settings.current;
+    const plain = this._plain(ip) ?? ip;
     return {
-      isKnown: settings !== undefined && this._in(settings.known, ip),
-      isVpn: settings !== undefined && this._in(settings.vpn, ip),
+      isKnown: settings !== undefined && this._in(settings.known, plain),
+      isVpn: settings !== undefined && this._in(settings.vpn, plain),
     };
   }
 
@@ -112,7 +119,7 @@ class IpResolverImpl implements IpResolver {
       return loaded.default ?? loaded;
     });
     const geoip = await this._geoip;
-    return this._locations.get(ip, (address) => {
+    return this._locations.get(this._plain(ip) ?? ip, (address) => {
       const found = geoip.lookup(address);
       if (found === null) {
         return undefined;
@@ -124,11 +131,20 @@ class IpResolverImpl implements IpResolver {
     });
   }
 
-  /** The address of the last untrusted hop of `hops` (`X-Forwarded-For` syntax), by proxy-addr. */
+  /**
+   * The address of the last untrusted hop of `hops` (`X-Forwarded-For` syntax), by proxy-addr.
+   * The peer and every hop are normalized first, so the trusted list sees each address in the
+   * form `caller.ip` takes; a hop that is not an address stays as it is, for proxy-addr to stop at.
+   */
   private _walk(peer: string, hops: string, trust: Matcher): string {
+    const plainHops = hops
+      .split(',')
+      .map((hop) => hop.trim())
+      .map((hop) => this._plain(hop) ?? hop)
+      .join(', ');
     const request = {
-      headers: { 'x-forwarded-for': hops },
-      socket: { remoteAddress: peer },
+      headers: { 'x-forwarded-for': plainHops },
+      socket: { remoteAddress: this._plain(peer) ?? peer },
     } as unknown as IncomingMessage;
     return proxyAddr(request, trust);
   }
@@ -196,7 +212,7 @@ class IpResolverImpl implements IpResolver {
     let matcher = this._matchers.get(key);
     if (matcher === undefined) {
       try {
-        matcher = proxyAddr.compile([...list]);
+        matcher = proxyAddr.compile(list.map((entry) => ipAddress.normalizeEntry(entry)));
       } catch (e) {
         throw DeveloperError.from(e, 'An address list of CALLER_IP is invalid', {
           $code: 'leyyo.caller.ip.invalid-address',
@@ -211,11 +227,7 @@ class IpResolverImpl implements IpResolver {
   }
 
   private _plain(address: string | undefined): string | undefined {
-    if (address === undefined || isIP(address) === 0) {
-      return undefined;
-    }
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
-    return mapped?.[1] ?? address;
+    return address === undefined ? undefined : ipAddress.normalize(address);
   }
 }
 

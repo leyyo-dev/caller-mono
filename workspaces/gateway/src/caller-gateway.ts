@@ -1,6 +1,6 @@
 import { DeveloperError, logger } from '@leyyo/core';
 import proxyAddr from 'proxy-addr';
-import { caller, CallerSettings, OriginKindItems } from '@leyyo/caller';
+import { caller, CallerSettings, ipAddress, OriginKindItems } from '@leyyo/caller';
 import { CallerGatewayConfig } from './config/gateway.config.ts';
 import { CARRIED_FIELDS, type CallerGatewayFields } from './carried-fields.ts';
 import { structuredFieldFormat } from './structured-field-format.ts';
@@ -50,7 +50,8 @@ export interface CallerGateway {
   /**
    * Whether the header of a call from `peer` (the address of the connection) is believed: `peer`
    * is in `CALLER_GATEWAY_TRUSTED_PROXIES`. `false` without settings, without a peer, for an empty
-   * list and for a malformed address.
+   * list and for a malformed address. The peer and the list are compared in the form of
+   * `ipAddress.normalize` of `@leyyo/caller`: `::192.0.2.1` is `192.0.2.1`.
    * @throws {DeveloperError} `leyyo.caller.gateway.invalid-address` for a malformed list given in
    * code without the config check.
    */
@@ -131,7 +132,7 @@ class CallerGatewayImpl implements CallerGateway {
     if (this._trust.key !== key) {
       let compiled: (address: string, index: number) => boolean;
       try {
-        compiled = proxyAddr.compile([...list]);
+        compiled = proxyAddr.compile(list.map((entry) => ipAddress.normalizeEntry(entry)));
       } catch (e) {
         throw DeveloperError.from(e, 'CALLER_GATEWAY_TRUSTED_PROXIES is invalid', {
           $code: 'leyyo.caller.gateway.invalid-address',
@@ -142,7 +143,7 @@ class CallerGatewayImpl implements CallerGateway {
       }
       this._trust = { key, matches: (address) => compiled(address, 0) };
     }
-    return this._trust.matches(peer);
+    return this._trust.matches(ipAddress.normalize(peer) ?? peer);
   }
 
   header(): string | undefined {

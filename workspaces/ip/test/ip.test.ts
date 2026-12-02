@@ -315,3 +315,69 @@ describe('a stated time zone', () => {
     });
   });
 });
+
+describe('IPv4 inside IPv6', () => {
+  const forms = ['::ffff:192.0.2.1', '::192.0.2.1', '::ffff:0:192.0.2.1'];
+
+  test('[caller-t317] caller.ip of a socket peer in each form is its IPv4 address; :: and ::1 stay', async () => {
+    ipResolver.settings.configure({ geo: false });
+    for (const peer of forms) {
+      const { fields } = await enrich(CallerIp, { peer });
+      assert.equal(fields['ip'], '192.0.2.1', peer);
+    }
+    assert.equal((await enrich(CallerIp, { peer: '::1' })).fields['ip'], '::1');
+    assert.equal((await enrich(CallerIp, { peer: '::' })).fields['ip'], '::');
+  });
+
+  test('[caller-t318] behind a trusted proxy, each form of the hop, the peer and the list is the IPv4 address', async () => {
+    ipResolver.settings.configure({ geo: false, trustedProxies: ['10.0.0.0/8'] });
+    for (const hop of forms) {
+      const { fields } = await enrich(CallerIp, {
+        peer: '10.0.0.1',
+        headers: { 'x-forwarded-for': hop },
+      });
+      assert.equal(fields['ip'], '192.0.2.1', hop);
+    }
+    // A trusted proxy in any form is trusted: its own hop is skipped, the client's taken.
+    for (const proxy of ['::ffff:10.0.0.2', '::10.0.0.2', '::ffff:0:10.0.0.2']) {
+      const { fields } = await enrich(CallerIp, {
+        peer: proxy,
+        headers: { 'x-forwarded-for': `198.51.100.1, ${proxy}` },
+      });
+      assert.equal(fields['ip'], '198.51.100.1', proxy);
+    }
+    // A list entry in a carrying form trusts the IPv4 peer, and the reverse.
+    ipResolver.settings.configure({ trustedProxies: ['::10.0.0.0/104'] });
+    assert.equal(ipResolver.resolve('10.0.0.1', { 'x-forwarded-for': '::192.0.2.1' }), '192.0.2.1');
+    ipResolver.settings.configure({ trustedProxies: ['::ffff:0:10.0.0.1'] });
+    assert.equal(ipResolver.resolve('::10.0.0.1', { 'x-forwarded-for': '192.0.2.9' }), '192.0.2.9');
+    // The client header and Forwarded take the same form.
+    ipResolver.settings.configure({
+      trustedProxies: ['loopback'],
+      clientHeader: 'CF-Connecting-IP',
+      forwardedHeaders: ['Forwarded'],
+    });
+    assert.equal(
+      ipResolver.resolve('127.0.0.1', { 'cf-connecting-ip': '::192.0.2.1' }),
+      '192.0.2.1',
+    );
+    ipResolver.settings.configure({ clientHeader: '' });
+    assert.equal(
+      ipResolver.resolve('::1', { forwarded: 'for="[::ffff:0:192.0.2.1]:4711"' }),
+      '192.0.2.1',
+    );
+  });
+
+  test('[caller-t319] the known and VPN lists and the location see each form as its IPv4 address', async () => {
+    ipResolver.settings.configure({ known: ['192.0.2.0/24'], vpn: ['::198.51.100.0/120'] });
+    for (const form of forms) {
+      testMatch.same(ipResolver.classify(form), { isKnown: true, isVpn: false });
+    }
+    for (const form of ['198.51.100.5', '::198.51.100.5', '::ffff:0:198.51.100.5']) {
+      testMatch.same(ipResolver.classify(form), { isKnown: false, isVpn: true });
+    }
+    for (const form of ['::8.8.8.8', '::ffff:0:8.8.8.8']) {
+      testMatch.like(await ipResolver.locate(form), { country: 'US' });
+    }
+  });
+});

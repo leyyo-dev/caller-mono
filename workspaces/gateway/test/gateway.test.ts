@@ -321,6 +321,20 @@ describe('trusted gateways', () => {
     assert.equal(callerGateway.isTrusted('not an address'), false);
   });
 
+  test('[caller-t321] a trusted gateway in any IPv4-in-IPv6 form is trusted; :: and ::1 are not IPv4', () => {
+    callerGateway.settings.configure({ trustedProxies: ['10.0.12.0/24'] });
+    for (const peer of ['10.0.12.5', '::ffff:10.0.12.5', '::10.0.12.5', '::ffff:0:10.0.12.5']) {
+      assert.equal(callerGateway.isTrusted(peer), true, peer);
+    }
+    assert.equal(callerGateway.isTrusted('::ffff:0:10.0.13.5'), false);
+    // A list entry in a carrying form trusts the IPv4 peer.
+    callerGateway.settings.configure({ trustedProxies: ['::10.0.12.0/120'] });
+    assert.equal(callerGateway.isTrusted('10.0.12.5'), true);
+    assert.equal(callerGateway.isTrusted('::ffff:0:10.0.12.6'), true);
+    callerGateway.settings.configure({ trustedProxies: ['0.0.0.1'] });
+    assert.equal(callerGateway.isTrusted('::1'), false);
+  });
+
   test('[caller-t221] a forged Caller header from an untrusted peer is refused, whatever it claims to come through', async () => {
     // `ip` stands for what Express's `trust proxy` reports from the client's own X-Forwarded-For.
     const { fields } = await enrich(CallerFromGateway, {

@@ -87,7 +87,8 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
   6177 delegates /48 to /64 to a site; express-rate-limit 8 uses 56) at the cost of counting its
   hosts as one; `128` counts every address apart. IPv4 addresses, also IPv4-mapped,
   -translated and -compatible ones (`::ffff:192.0.2.1`, `::ffff:0:192.0.2.1`, `::192.0.2.1`), are
-  counted whole. A value outside 1 to 128 fails the config load.
+  counted whole, in the form of `ipAddress.normalize` of `@leyyo/caller`, the one `caller.ip` and
+  the address lists of `@leyyo/caller-ip` have (caller-t314, caller-t320). A value outside 1 to 128 fails the config load.
 - Counting by `session` takes only the id of a session the store has (`@CallerSessionId()` of
   `@leyyo/caller-session` writes no other): a made-up or ended session id leaves
   `caller.sessionId` empty, and the call is counted by its IP (`CALLER_LIMIT_ANONYMOUS`).

@@ -10,6 +10,7 @@ import {
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { caller } from '@leyyo/caller';
+import { CallerIp, ipResolver } from '@leyyo/caller-ip';
 import { RateLimit, rateLimiter, type RateLimitOptions } from '@leyyo/caller-limit';
 import { inCall } from '../../../test/support.ts';
 
@@ -41,6 +42,7 @@ afterEach(() => {
   config.$testReset();
   rateLimiter.settings.$testReset();
   rateLimiter.$testReset();
+  ipResolver.settings.$testReset();
 });
 
 describe('limits', () => {
@@ -291,6 +293,7 @@ describe('IPv6 prefixes', () => {
   });
 
   test('[caller-t314] IPv4-compatible and IPv4-translated addresses are counted as their IPv4 address', async () => {
+    // The form is ipAddress.normalize of @leyyo/caller (caller-t316), the one caller.ip has (caller-t320).
     const options = { points: 1, windowMs: 60_000, by: 'ip' as const };
     assert.ok(await passes(options, '192.0.2.10'));
     assert.equal(await passes(options, '::192.0.2.10'), false);
@@ -302,6 +305,40 @@ describe('IPv6 prefixes', () => {
     // The unspecified and the loopback address are not IPv4 addresses.
     assert.ok(await passes(options, '::1'));
     assert.equal(await passes(options, '::2:0:0:1'), false);
+  });
+
+  test('[caller-t320] the limiter, caller.ip and the known and VPN lists agree on every IPv4-in-IPv6 form', async () => {
+    ipResolver.settings.configure({
+      geo: false,
+      known: ['192.0.2.0/24'],
+      vpn: ['::192.0.2.128/121'],
+    });
+    const options = { points: 1, windowMs: 60_000, by: 'ip' as const };
+    const seen: unknown[] = [];
+    for (const peer of [
+      '192.0.2.200',
+      '::ffff:192.0.2.200',
+      '::192.0.2.200',
+      '::ffff:0:192.0.2.200',
+    ]) {
+      const { result } = await inCall({ peer }, async (ctx) => {
+        await registry.get(CallerIp).invoke(ctx, undefined);
+        const error = await testTool.rejectionOf(() =>
+          registry.get(RateLimit).invoke(ctx, options),
+        );
+        return [caller.ip, caller.isKnownIp, caller.isVpn, error === undefined];
+      });
+      seen.push(result);
+    }
+    // One caller: the first call is counted, the other forms are over its limit.
+    testMatch.same(seen, [
+      ['192.0.2.200', true, true, true],
+      ['192.0.2.200', true, true, false],
+      ['192.0.2.200', true, true, false],
+      ['192.0.2.200', true, true, false],
+    ]);
+    // The limiter takes the same form also from a caller.ip other code set.
+    assert.equal(await passes(options, '::ffff:192.0.2.200'), false);
   });
 });
 

@@ -101,3 +101,20 @@ warning). `callerHeaders.read(ctx,
 name)` reads a header or its query stand-in, `CallerSettings` holds a config section with the
 settings given in code, `LruCache` keeps costly results (at most `maxSize`, 1,000 by default; the entries it forgets are counted in `evicted`). `defineCallerEnricher(fqn, enrich, { isReplacedByGateway: true })`
 defines one whose fields the gateway's header carries.
+
+## IP addresses
+
+`ipAddress` gives an IP address the one form every caller package compares (`caller.ip`, the rate
+limit's counter, the trusted proxies, the known and VPN lists): an IPv6 address that carries an
+IPv4 address, mapped (`::ffff:192.0.2.1`), translated (`::ffff:0:192.0.2.1`) or compatible
+(`::192.0.2.1`), is that IPv4 address; `::`, `::1` and every other address stay as given.
+
+```ts
+import { ipAddress } from '@leyyo/caller';
+
+ipAddress.normalize('::ffff:0:192.0.2.1'); // '192.0.2.1'
+ipAddress.normalizeEntry('::10.0.0.0/104'); // '10.0.0.0/8', a list entry
+ipAddress.toGroups('2001:db8::1'); // the eight 16-bit groups
+```
+
+Tests: caller-t316.

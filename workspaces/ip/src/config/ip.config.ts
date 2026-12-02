@@ -1,5 +1,6 @@
 import { Config, DeveloperError, Field } from '@leyyo/core';
 import proxyAddr from 'proxy-addr';
+import { ipAddress } from '@leyyo/caller';
 
 /** The forwarded headers the resolver can read, in lower case. */
 const READABLE_HEADERS: readonly string[] = ['x-forwarded-for', 'forwarded'];
@@ -23,7 +24,7 @@ const LISTS = ['trustedProxies', 'known', 'vpn'] as const;
     for (const name of LISTS) {
       const list = values[name] as readonly string[];
       try {
-        proxyAddr.compile([...list]);
+        proxyAddr.compile(list.map((entry) => ipAddress.normalizeEntry(entry)));
       } catch (e) {
         throw DeveloperError.from(e, 'An address list of CALLER_IP is invalid', {
           $code: 'leyyo.caller.ip.invalid-address',

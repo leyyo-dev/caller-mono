@@ -1,5 +1,6 @@
 import { Config, DeveloperError, Field } from '@leyyo/core';
 import proxyAddr from 'proxy-addr';
+import { ipAddress } from '@leyyo/caller';
 
 /**
  * A header name: the `token` of RFC 9110.
@@ -33,7 +34,7 @@ const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
     }
     const trusted = values['trustedProxies'] as readonly string[];
     try {
-      proxyAddr.compile([...trusted]);
+      proxyAddr.compile(trusted.map((entry) => ipAddress.normalizeEntry(entry)));
     } catch (e) {
       throw DeveloperError.from(e, 'CALLER_GATEWAY_TRUSTED_PROXIES is invalid', {
         $code: 'leyyo.caller.gateway.invalid-address',

@@ -1,6 +1,5 @@
-import { isIP } from 'node:net';
 import { logger, testResets, TooManyRequestsError, type HandlerContext } from '@leyyo/core';
-import { caller, CallerSettings } from '@leyyo/caller';
+import { caller, CallerSettings, ipAddress } from '@leyyo/caller';
 import { HTTP_RESPONSE } from '@leyyo/server';
 import {
   RateLimiterMemory,
@@ -229,73 +228,24 @@ class RateLimiterImpl implements RateLimiter {
   /**
    * The key of an IP address: an IPv4 address as it is, an IPv6 address cut to its first
    * `prefix` bits (`2001:db8:0:7:0:0:0:0/64`), so a host that takes a new address of its subnet
-   * per call stays one caller. An IPv6 address that carries an IPv4 address (mapped
-   * `::ffff:192.0.2.1`, translated `::ffff:0:192.0.2.1`, compatible `::192.0.2.1`) is that IPv4
-   * address, so such callers never share the counter of their common prefix.
+   * per call stays one caller. The address is taken in the form of `ipAddress.normalize` of
+   * `@leyyo/caller`, the one `caller.ip` has: an IPv6 address that carries an IPv4 address
+   * (mapped `::ffff:192.0.2.1`, translated `::ffff:0:192.0.2.1`, compatible `::192.0.2.1`) is that
+   * IPv4 address, so such callers never share the counter of their common prefix, also when
+   * `caller.ip` was set by other code than `@CallerIp`.
    * @see RFC 4291 section 2.5.1
-   * @see RFC 4291 section 2.5.5.1
-   * @see RFC 4291 section 2.5.5.2
-   * @see RFC 2765 section 2.1
    */
   private _ipKey(ip: string, prefix: number): string {
-    if (isIP(ip) !== 6) {
-      return ip;
-    }
-    const groups = this._groupsOf(ip);
+    const plain = ipAddress.normalize(ip) ?? ip;
+    const groups = ipAddress.toGroups(plain);
     if (groups === undefined) {
-      return ip;
-    }
-    if (this._isIpv4Inside(groups)) {
-      const low = (groups[6] ?? 0) * 0x10000 + (groups[7] ?? 0);
-      return [24, 16, 8, 0].map((shift) => String((low >>> shift) & 0xff)).join('.');
+      return plain;
     }
     const masked = groups.map((g, index) => {
       const bits = Math.min(16, Math.max(0, prefix - index * 16));
       return bits === 0 ? 0 : g & ((0xffff << (16 - bits)) & 0xffff);
     });
     return `${masked.map((g) => g.toString(16)).join(':')}/${String(prefix)}`;
-  }
-
-  /**
-   * Whether the eight groups of an IPv6 address carry an IPv4 address in their last two: mapped
-   * (`::ffff:0:0/96`), translated (`::ffff:0:0:0/96`) or compatible (`::/96`, not `::` and `::1`).
-   */
-  private _isIpv4Inside(groups: readonly number[]): boolean {
-    const zeros = (count: number): boolean => groups.slice(0, count).every((g) => g === 0);
-    if (zeros(5) && groups[5] === 0xffff) {
-      return true;
-    }
-    if (zeros(4) && groups[4] === 0xffff && groups[5] === 0) {
-      return true;
-    }
-    return zeros(6) && ((groups[6] ?? 0) !== 0 || (groups[7] ?? 0) > 1);
-  }
-
-  /**
-   * The eight 16-bit groups of an IPv6 address `isIP` accepted: `::` filled with zeros, a
-   * trailing dotted IPv4 part as two groups, a zone (`%eth0`) dropped.
-   * @see RFC 4291 section 2.2
-   */
-  private _groupsOf(ip: string): number[] | undefined {
-    const address = ip.split('%')[0] ?? ip;
-    const [head = '', tail] = address.split('::');
-    const partsOf = (text: string): number[] =>
-      text === ''
-        ? []
-        : text.split(':').flatMap((part) => {
-            if (!part.includes('.')) {
-              return [parseInt(part, 16)];
-            }
-            const [a = 0, b = 0, c = 0, d = 0] = part.split('.').map(Number);
-            return [a * 256 + b, c * 256 + d];
-          });
-    const first = partsOf(head);
-    const last = tail === undefined ? [] : partsOf(tail);
-    const zeros = 8 - first.length - last.length;
-    if (zeros < 0 || (tail === undefined && zeros !== 0)) {
-      return undefined;
-    }
-    return [...first, ...new Array<number>(zeros).fill(0), ...last];
   }
 
   /**
