@@ -3,6 +3,7 @@
     "IdempotencyKeyMissingError": "This request needs an Idempotency-Key header",
     "IdempotencyKeyInvalidError": "The Idempotency-Key header is not valid",
     "IdempotencyKeyReusedError": "This idempotency key was already used for another request",
-    "IdempotencyKeyRunningError": "A request with this idempotency key is still running; try again shortly"
+    "IdempotencyKeyRunningError": "A request with this idempotency key is still running; try again shortly",
+    "IdempotencyKey": "Must be an idempotency key: printable ASCII characters"
   }
 }

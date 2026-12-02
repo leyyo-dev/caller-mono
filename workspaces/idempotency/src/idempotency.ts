@@ -3,16 +3,21 @@ import {
   CALL_REQUEST,
   DeveloperError,
   errorHeaders,
+  fieldsOf,
   getFqn,
+  isDto,
   logger,
   testResets,
+  type AnyClass,
   type HandlerContext,
+  type TypeNode,
 } from '@leyyo/core';
 import { HTTP_REQUEST, HTTP_RESPONSE, type HttpResponseControl } from '@leyyo/server';
 import { caller, CallerSettings } from '@leyyo/caller';
 import { locks, type Lease } from '@leyyo/lock';
 import { answerCodec, type CapturedAnswer, type StoredAnswer } from './answer-codec.ts';
 import { CallerIdempotencyConfig } from './config/idempotency.config.ts';
+import { IDEMPOTENCY_KEY_TYPE, PRINTABLE } from './idempotency-key.ts';
 import { IdempotencyKeyInvalidError } from './errors/idempotency-key-invalid.error.ts';
 import { IdempotencyKeyMissingError } from './errors/idempotency-key-missing.error.ts';
 import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
@@ -94,9 +99,6 @@ const TRIES = 3;
 const REPLAYED = 'Idempotent-Replayed';
 const CACHE_STATUS = 'Cache-Status';
 
-/** Printable ASCII: what a key may hold (an sf-string of RFC 8941). */
-const PRINTABLE = /^[\x20-\x7e]+$/;
-
 const log = logger.named('leyyo.caller.Idempotency');
 
 /** Whether a handler's result is a stream (an async iterable). */
@@ -106,6 +108,13 @@ function isStream(value: unknown): boolean {
     value !== null &&
     typeof (value as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function'
   );
+}
+
+/** Whether a field's type is the key format, also when it is optional (`IdempotencyKey | undefined`). */
+function isKeyType(node: TypeNode): boolean {
+  return node.kind === 'ref'
+    ? node.name === IDEMPOTENCY_KEY_TYPE
+    : node.kind === 'union' && node.items.some((i) => isKeyType(i));
 }
 
 /** Whether a record value is an entry this package wrote. */
@@ -158,18 +167,22 @@ class IdempotencyImpl implements Idempotency {
     call: () => Promise<unknown>,
   ): Promise<unknown> {
     const settings = this.settings.current;
-    const request = ctx.find(CALL_REQUEST);
-    if (settings === undefined || request === undefined) {
+    if (settings === undefined) {
       return call();
     }
-    const given = this._headerOf(request.headers, settings.header);
+    // The header of the call (an HTTP request, a broker message, a queue job), else a field of
+    // the input of the key format (`leyyo.caller.IdempotencyKey`).
+    const header = this._headerOf(ctx.find(CALL_REQUEST)?.headers, settings.header);
+    const field = header === undefined ? this._fieldOf(ctx.input) : undefined;
+    const given = header ?? field;
     if (given === undefined) {
       if (options.required === true) {
         throw new IdempotencyKeyMissingError({ header: settings.header });
       }
       return call();
     }
-    const key = this._keyOf(given, settings);
+    const key =
+      header === undefined ? this._checked(given, settings) : this._keyOf(given, settings);
     const store = await this._open();
     const id = this._scopeOf(ctx, key);
     const fingerprint = this._fingerprintOf(ctx);
@@ -178,7 +191,7 @@ class IdempotencyImpl implements Idempotency {
       const found = await store.get(id);
       const entry = found !== undefined && isEntry(found.value) ? found.value : undefined;
       if (entry?.state === 'completed') {
-        return this._replay(ctx, entry, fingerprint, given, settings);
+        return this._replay(ctx, entry, fingerprint, header, settings);
       }
       if (entry !== undefined && entry.fingerprint !== fingerprint) {
         throw new IdempotencyKeyReusedError();
@@ -194,7 +207,7 @@ class IdempotencyImpl implements Idempotency {
         const current = again !== undefined && isEntry(again.value) ? again.value : undefined;
         if (current?.state === 'completed') {
           await this._release(lease);
-          return this._replay(ctx, current, fingerprint, given, settings);
+          return this._replay(ctx, current, fingerprint, header, settings);
         }
         if (current !== undefined && current.fingerprint !== fingerprint) {
           throw new IdempotencyKeyReusedError();
@@ -315,15 +328,16 @@ class IdempotencyImpl implements Idempotency {
     ctx: HandlerContext,
     entry: CompletedEntry,
     fingerprint: string,
-    given: string,
+    header: string | undefined,
     settings: Readonly<CallerIdempotencyConfig>,
   ): unknown {
     if (entry.fingerprint !== fingerprint) {
       throw new IdempotencyKeyReusedError();
     }
+    // The key header is echoed as it came; a key from the input has none to echo.
     const marks = {
       [REPLAYED]: 'true',
-      [settings.header]: given,
+      ...(header === undefined ? {} : { [settings.header]: header }),
       [CACHE_STATUS]: `${settings.cacheName}; hit`,
     };
     const answer = entry.answer;
@@ -381,8 +395,28 @@ class IdempotencyImpl implements Idempotency {
   }
 
   /** The value of the key header, as sent; `undefined` without one. */
-  private _headerOf(headers: Readonly<Record<string, string>>, name: string): string | undefined {
-    return headers[name.toLowerCase()];
+  private _headerOf(
+    headers: Readonly<Record<string, string>> | undefined,
+    name: string,
+  ): string | undefined {
+    return headers?.[name.toLowerCase()];
+  }
+
+  /**
+   * The key in the input of the handler: the value of its first field of the key format
+   * (`@Field('leyyo.caller.IdempotencyKey')`); `undefined` when it has none, or it is empty.
+   */
+  private _fieldOf(input: unknown): string | undefined {
+    if (typeof input !== 'object' || input === null) {
+      return undefined;
+    }
+    const cls = input.constructor as AnyClass | undefined;
+    if (cls === undefined || cls === Object || !isDto(cls)) {
+      return undefined;
+    }
+    const field = fieldsOf(cls).find((f) => isKeyType(f.node));
+    const value = field === undefined ? undefined : (input as Record<string, unknown>)[field.name];
+    return typeof value === 'string' && value !== '' ? value : undefined;
   }
 
   /**
@@ -396,6 +430,14 @@ class IdempotencyImpl implements Idempotency {
       trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')
         ? trimmed.slice(1, -1).replaceAll(/\\(["\\])/g, '$1')
         : trimmed;
+    return this._checked(key, settings);
+  }
+
+  /**
+   * The key, when it is 1 to `maxKeyLength` printable ASCII characters.
+   * @throws {IdempotencyKeyInvalidError} otherwise.
+   */
+  private _checked(key: string, settings: Readonly<CallerIdempotencyConfig>): string {
     if (key === '' || key.length > settings.maxKeyLength || !PRINTABLE.test(key)) {
       throw new IdempotencyKeyInvalidError({
         header: settings.header,

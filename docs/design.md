@@ -368,9 +368,26 @@ expireEveryMs, clockRefreshMs })` of `@leyyo/caller-idempotency-records`
     clock and the real one, and on PostgreSQL, MySQL, MongoDB and Couchbase when their keys are
     set (each test on an emptied collection); the store's own tests are caller-t296 to t300.
 - **Transports.** HTTP on every provider and the function platforms, through the call layer of the
-  core (`CALL_REQUEST`, the handler interceptor, `HTTP_RESPONSE` only for the status and headers).
-  Queue and broker consumers (the key from message metadata) and the `leyyo.IdempotencyKey` type
-  mark are the next step (server-40).
+  core (`CALL_REQUEST`, the handler interceptor, `HTTP_RESPONSE` only for the status and headers;
+  `HTTP_REQUEST` for the body and the route parameters of the fingerprint).
+- **Queue and broker consumers** (server-40, built 2026-12-02): `@Idempotent` runs in the `event`
+  context too, so a redelivered job or message runs once and its first result (a success or a 4xx)
+  is kept. The key is read from `CALL_REQUEST`, which `@leyyo/broker` fills with the headers of a
+  message and `@leyyo/queue` (from 2.0.59, the same change) with those of a job, names in lower
+  case; the mechanism lives here only, so any transport that fills the call request is covered.
+  Without the header, a field of the handler's input of the format `leyyo.caller.IdempotencyKey`
+  carries the key (the user's note: "a payload field elsewhere, a type marker"); the header wins.
+  The fingerprint of such a call is the raw input (the data of the job or the message). A 409 is
+  thrown to the queue or the broker, which tries again later; a 5xx frees the key.
+- **The key format** `leyyo.caller.IdempotencyKey` (`IdempotencyKey`, a validator with the
+  primitive `string`, like core's `leyyo.core.Email`): printable ASCII; its length is checked by
+  `@Idempotent` against `CALLER_IDEMPOTENCY_MAX_KEY_LENGTH` (400 `IdempotencyKeyInvalidError`),
+  since the format cannot read the config. Named in the package's namespace (`leyyo.caller`), not
+  `leyyo.IdempotencyKey` as the first note had it. A key from a field is never echoed as a header
+  on a replay.
+- **The `@leyyo/server` peer** stays: `HTTP_RESPONSE` moved to `@leyyo/common-http`, but the
+  fingerprint reads the body and the route parameters from `HTTP_REQUEST`, which only
+  `@leyyo/server` has (2026-12-02).
 - **Names.** `@Idempotent({ ttlMs, required })`: the draft's `ttl` carries its unit (`nam.2.10`).
 
 ## 9. Sessions on the system records (`@leyyo/caller-session`, `@leyyo/caller-session-records`)
