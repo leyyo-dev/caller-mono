@@ -12,7 +12,7 @@ import {
   type HandlerContext,
   type TypeNode,
 } from '@leyyo/core';
-import { HTTP_REQUEST, HTTP_RESPONSE, type HttpResponseControl } from '@leyyo/server';
+import { HTTP_REQUEST, HTTP_RESPONSE, type HttpResponseControl } from '@leyyo/common-http';
 import { caller, CallerSettings } from '@leyyo/caller';
 import { locks, type Lease } from '@leyyo/lock';
 import { answerCodec, type CapturedAnswer, type StoredAnswer } from './answer-codec.ts';

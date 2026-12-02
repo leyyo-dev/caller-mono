@@ -20,7 +20,9 @@ runs needs it. The decisions are in `docs/design.md`, open work in `docs/todo.md
   `@leyyo/caller-geo` needs only `@leyyo/core`.
 - `@leyyo/caller-idempotency` builds on `@leyyo/lock` (a peer: the application attaches the lock
   store) and has `@leyyo/protect` as an optional peer, found on `globalThis` like
-  `@leyyo/caller-cookie` does. Its tests take `@leyyo/broker` and `@leyyo/queue` as dev
+  `@leyyo/caller-cookie` does. It reads and writes the HTTP call through `HTTP_REQUEST` and
+  `HTTP_RESPONSE` of `@leyyo/common-http` (a peer), not `@leyyo/server`, which only its tests take,
+  as a dev dependency, to run routes on the memory provider. Its tests take `@leyyo/broker` and `@leyyo/queue` as dev
   dependencies, for their memory drivers. `@leyyo/caller-testing` holds the memory stores and the shared store
   suites (`/suite`, the only package with `vitest` as a peer, `mon.4.6`); packages take it as a dev
   dependency. `@leyyo/caller-idempotency-records` is the durable store on `@leyyo/entity-records`

@@ -81,7 +81,9 @@ A replay carries `Idempotent-Replayed: true`, the key header as it came and
   identity shares the keys of the route with every other one. The store keeps only a SHA-256 of
   the scope and the key.
 - **The request** is told apart by a SHA-256 of its body and route parameters, object keys sorted,
-  so the order of the fields never counts. Uploaded files are not part of it.
+  so the order of the fields never counts. Uploaded files are not part of it. They are read from
+  `HTTP_REQUEST` of `@leyyo/common-http`, and the answer is captured through its `HTTP_RESPONSE`,
+  so the package depends on the HTTP contract, not on `@leyyo/server`.
 - **The key** may be sent as the draft writes it, a quoted sf-string (`Idempotency-Key: "8e03"`),
   or bare; both are the same key. It is read from the header only, never from the query.
 - **The kept answer**: the status the handler set (none: the route's default again), its media
