@@ -76,15 +76,25 @@ interface SessionState {
 class SessionImpl implements Session {
   private _isChanged = false;
   private _isDestroyed = false;
+  /**
+   * Whether the id is in `caller.sessionId`: a loaded session from the start, a new one from its
+   * first value (only then is it going to be stored) or from `regenerate()` on.
+   */
+  private _isPublished: boolean;
 
   constructor(
     private _id: string,
     readonly isNew: boolean,
     readonly createdAt: number,
     private readonly _values: Record<string, unknown>,
-    /** Told the id the call has from now on: a new one, or `undefined` after `destroy()`. */
-    private readonly _onId: (id: string | undefined) => void,
-  ) {}
+    /**
+     * Told the id the call has from now on: a new one, or `undefined` after `destroy()`;
+     * `isChange` is false when a new session only became one to store.
+     */
+    private readonly _onId: (id: string | undefined, isChange: boolean) => void,
+  ) {
+    this._isPublished = !isNew;
+  }
 
   get id(): string {
     return this._id;
@@ -109,6 +119,11 @@ class SessionImpl implements Session {
   set(key: string, value: unknown): void {
     this._values[key] = value;
     this._isChanged = true;
+    if (!this._isPublished && !this._isDestroyed) {
+      // A new session is stored only with a value: its id is the caller's from now on.
+      this._isPublished = true;
+      this._onId(this._id, false);
+    }
   }
 
   delete(key: string): void {
@@ -119,14 +134,16 @@ class SessionImpl implements Session {
   }
 
   regenerate(): void {
+    // A step of the application (a sign-in), never of the client: the new id is published.
     this._id = newId();
     this._isChanged = true;
-    this._onId(this._id);
+    this._isPublished = true;
+    this._onId(this._id, true);
   }
 
   destroy(): void {
     this._isDestroyed = true;
-    this._onId(undefined);
+    this._onId(undefined, true);
   }
 }
 
@@ -162,14 +179,18 @@ export interface Sessions {
    * has and that has not ended is written: an id the client made up (or one of an ended session)
    * leaves the field empty, so it never gets a counter of its own. The record read is kept for
    * `load` in the same call. A session id a token set (`@leyyo/security-jwt`) is never replaced.
+   * Times come from the store's clock when it has one (`SessionStore.now`).
    * @throws {DeveloperError} `leyyo.caller.session.cookie-off` with `CALLER_COOKIE=off`.
    * @internal
    */
   identify(ctx: HandlerContext): Promise<void>;
   /**
    * Reads the session of the call from its cookie and the store (a new one when there is none);
-   * an ended session it meets is deleted from the store. Its id goes into `caller.sessionId`
-   * (also after `regenerate()`; cleared after `destroy()`), unless a token set it.
+   * an ended session it meets is deleted from the store. The id of a stored session goes into
+   * `caller.sessionId` (also after `regenerate()`; cleared after `destroy()`), unless a token set
+   * it; the id of a new session only once a value is set into it, since only then is it stored, so
+   * a call without a session cookie never counts a fresh random id (`by: 'session'` of
+   * `@leyyo/caller-limit` falls back to the IP).
    * @throws {DeveloperError} `leyyo.caller.session.cookie-off` with `CALLER_COOKIE=off`.
    * @internal
    */
@@ -227,9 +248,10 @@ class SessionsImpl implements Sessions {
     if (id === undefined) {
       return;
     }
-    const record = await this._storeOf(settings).get(id);
+    const store = this._storeOf(settings);
+    const record = await store.get(id);
     ctx.setLocal(IDENTIFIED, { id, record });
-    if (this._isAlive(record, settings, Date.now())) {
+    if (record !== undefined && this._isAlive(record, settings, await this._now(store))) {
       this._publish(ctx, id);
     }
   }
@@ -248,23 +270,27 @@ class SessionsImpl implements Sessions {
         : identified?.id === id
           ? identified.record
           : await store.get(id);
-    const now = Date.now();
+    const now = await this._now(store);
     const isAlive = this._isAlive(record, settings, now);
     if (id !== undefined && record !== undefined && !isAlive) {
       // An ended session is deleted when it is met too, not only by the sweep.
       await store.destroy(id);
     }
-    const onId = (next: string | undefined): void => {
+    const onId = (next: string | undefined, isChange: boolean): void => {
       this._publish(ctx, next);
-      // After caller.sessionId moved: a listener (the CSRF token) binds to the new id.
-      sessionChanges.notify(ctx, { sessionId: next });
+      if (isChange) {
+        // After caller.sessionId moved: a listener (the CSRF token) binds to the new id.
+        sessionChanges.notify(ctx, { sessionId: next });
+      }
     };
     const session =
       id !== undefined && record !== undefined && isAlive
         ? new SessionImpl(id, false, record.createdAt ?? now, { ...record.data }, onId)
         : new SessionImpl(newId(), true, now, {}, onId);
     ctx.setLocal(HTTP_SESSION, session);
-    this._publish(ctx, session.id);
+    if (!session.isNew) {
+      this._publish(ctx, session.id);
+    }
     return { session, loadedId: isAlive ? id : undefined };
   }
 
@@ -290,7 +316,7 @@ class SessionsImpl implements Sessions {
       // An empty new session is never stored: no cookie for calls that keep nothing.
       return;
     }
-    const now = Date.now();
+    const now = await this._now(store);
     const expiresAt = this._expiresAt(session.createdAt, settings, now);
     if (expiresAt <= now) {
       // Past its absolute lifetime while the call ran: never written again.
@@ -342,7 +368,7 @@ class SessionsImpl implements Sessions {
       if (!isLocal) {
         log.warn('sessions are kept in the memory of the process', {
           hint: 'Other instances of the service do not see them and a restart loses them.',
-          fix: 'Keep them in the database: sessions.useStore(sessionStores.document(documents.get().collection("sessions"))).',
+          fix: 'Keep them in the database: sessions.useStore(recordsSessionStore()) of @leyyo/caller-session-records.',
         });
       }
     }
@@ -425,7 +451,11 @@ class SessionsImpl implements Sessions {
         }, timeoutMs);
         timer.unref();
       });
-      const deleted = await Promise.race([store.sweep(Date.now(), batch), timedOut]);
+      const sweep = store.sweep.bind(store);
+      const deleted = await Promise.race([
+        this._now(store).then((now) => sweep(now, batch)),
+        timedOut,
+      ]);
       if (deleted === 'timed-out') {
         log.warn('session sweep timed out; the next sweep starts again', {
           timeoutMs,
@@ -442,6 +472,11 @@ class SessionsImpl implements Sessions {
       clearTimeout(timer);
       this._isSweeping = false;
     }
+  }
+
+  /** The time now: the store's clock when it has one, else the pod's. */
+  private _now(store: SessionStore): Promise<number> {
+    return store.now === undefined ? Promise.resolve(Date.now()) : store.now();
   }
 
   private _stopSweep(): void {

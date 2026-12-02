@@ -229,10 +229,13 @@ class RateLimiterImpl implements RateLimiter {
   /**
    * The key of an IP address: an IPv4 address as it is, an IPv6 address cut to its first
    * `prefix` bits (`2001:db8:0:7:0:0:0:0/64`), so a host that takes a new address of its subnet
-   * per call stays one caller. An IPv4-mapped address (`::ffff:192.0.2.1`) is its IPv4 address,
-   * so mapped callers never share the counter of their common prefix.
+   * per call stays one caller. An IPv6 address that carries an IPv4 address (mapped
+   * `::ffff:192.0.2.1`, translated `::ffff:0:192.0.2.1`, compatible `::192.0.2.1`) is that IPv4
+   * address, so such callers never share the counter of their common prefix.
    * @see RFC 4291 section 2.5.1
+   * @see RFC 4291 section 2.5.5.1
    * @see RFC 4291 section 2.5.5.2
+   * @see RFC 2765 section 2.1
    */
   private _ipKey(ip: string, prefix: number): string {
     if (isIP(ip) !== 6) {
@@ -242,7 +245,7 @@ class RateLimiterImpl implements RateLimiter {
     if (groups === undefined) {
       return ip;
     }
-    if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    if (this._isIpv4Inside(groups)) {
       const low = (groups[6] ?? 0) * 0x10000 + (groups[7] ?? 0);
       return [24, 16, 8, 0].map((shift) => String((low >>> shift) & 0xff)).join('.');
     }
@@ -251,6 +254,21 @@ class RateLimiterImpl implements RateLimiter {
       return bits === 0 ? 0 : g & ((0xffff << (16 - bits)) & 0xffff);
     });
     return `${masked.map((g) => g.toString(16)).join(':')}/${String(prefix)}`;
+  }
+
+  /**
+   * Whether the eight groups of an IPv6 address carry an IPv4 address in their last two: mapped
+   * (`::ffff:0:0/96`), translated (`::ffff:0:0:0/96`) or compatible (`::/96`, not `::` and `::1`).
+   */
+  private _isIpv4Inside(groups: readonly number[]): boolean {
+    const zeros = (count: number): boolean => groups.slice(0, count).every((g) => g === 0);
+    if (zeros(5) && groups[5] === 0xffff) {
+      return true;
+    }
+    if (zeros(4) && groups[4] === 0xffff && groups[5] === 0) {
+      return true;
+    }
+    return zeros(6) && ((groups[6] ?? 0) !== 0 || (groups[7] ?? 0) > 1);
   }
 
   /**

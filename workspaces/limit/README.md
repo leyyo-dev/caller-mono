@@ -85,8 +85,9 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
   address it would take a new counter per call, leaving a login or OTP brute force unlimited and
   growing the counters by one per address. `56` or `48` count the subnets of a site together (RFC
   6177 delegates /48 to /64 to a site; express-rate-limit 8 uses 56) at the cost of counting its
-  hosts as one; `128` counts every address apart. IPv4 addresses, also IPv4-mapped ones
-  (`::ffff:192.0.2.1`), are counted whole. A value outside 1 to 128 fails the config load.
+  hosts as one; `128` counts every address apart. IPv4 addresses, also IPv4-mapped,
+  -translated and -compatible ones (`::ffff:192.0.2.1`, `::ffff:0:192.0.2.1`, `::192.0.2.1`), are
+  counted whole. A value outside 1 to 128 fails the config load.
 - Counting by `session` takes only the id of a session the store has (`@CallerSessionId()` of
   `@leyyo/caller-session` writes no other): a made-up or ended session id leaves
   `caller.sessionId` empty, and the call is counted by its IP (`CALLER_LIMIT_ANONYMOUS`).

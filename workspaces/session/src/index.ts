@@ -5,8 +5,6 @@ export {
   sessionStores,
   type MemorySessionOptions,
   type MemorySessionStore,
-  type SessionCollection,
-  type SessionQuery,
   type SessionRecord,
   type SessionStore,
   type SessionStores,

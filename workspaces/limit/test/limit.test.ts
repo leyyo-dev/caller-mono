@@ -289,6 +289,20 @@ describe('IPv6 prefixes', () => {
     assert.ok(await passes(options, 'fe80::1%eth0'));
     assert.equal(await passes(options, 'fe80::2'), false);
   });
+
+  test('[caller-t314] IPv4-compatible and IPv4-translated addresses are counted as their IPv4 address', async () => {
+    const options = { points: 1, windowMs: 60_000, by: 'ip' as const };
+    assert.ok(await passes(options, '192.0.2.10'));
+    assert.equal(await passes(options, '::192.0.2.10'), false);
+    assert.equal(await passes(options, '::ffff:0:192.0.2.10'), false);
+    assert.equal(await passes(options, '::ffff:0:c000:20a'), false);
+    // Other addresses that carry one never share the counter of their common /64.
+    assert.ok(await passes(options, '::192.0.2.11'));
+    assert.ok(await passes(options, '::ffff:0:192.0.2.12'));
+    // The unspecified and the loopback address are not IPv4 addresses.
+    assert.ok(await passes(options, '::1'));
+    assert.equal(await passes(options, '::2:0:0:1'), false);
+  });
 });
 
 describe('standard headers', () => {

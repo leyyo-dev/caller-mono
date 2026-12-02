@@ -1,0 +1,142 @@
+import { afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { backgroundWork, config, registry, type HandlerContext } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
+import { entityStores } from '@leyyo/entity';
+import { MemoryEntityStore } from '@leyyo/entity/testing';
+import { cookieJar } from '@leyyo/caller-cookie';
+import { CallerSession, sessions } from '@leyyo/caller-session';
+import { sessionStoreSuite } from '@leyyo/caller-testing/suite';
+import {
+  recordsSessionStore,
+  type RecordsSessionStore,
+  type RecordsSessionStoreOptions,
+} from '@leyyo/caller-session-records';
+import { inCall, type SetCookie } from '../../../test/support.ts';
+
+const ID = 'k3Pq9xVb2LmT8sWd4YhR6nJc1FgZ0aEu';
+const OTHER = 'm5Rt7yUi1OpA3sDf6GhJ9kLz2XcV4bNq';
+let count = 0;
+
+/** A clock that moves only when told, from `start`. */
+function fakeClock(start = Date.now()): { now: () => number; advance: (ms: number) => void } {
+  let now = start;
+  return {
+    now: () => now,
+    advance: (ms) => {
+      now += ms;
+    },
+  };
+}
+
+/** A records store, opened and ensured, on a new memory entity store of its own. */
+async function memoryStore(
+  options: RecordsSessionStoreOptions = {},
+  clock?: () => number,
+): Promise<RecordsSessionStore> {
+  count++;
+  const name = `sessions-${String(count)}`;
+  const setup = MemoryEntityStore.create(name);
+  const entity = (clock === undefined ? setup : setup.clock(clock)).attach();
+  await entity.connect();
+  const store = recordsSessionStore({ store: name, ...options });
+  await store.open();
+  await store.ensure();
+  return store;
+}
+
+/** One call through the session middleware with `cookie`; `handler` stands for the route. */
+async function call(
+  cookie: string | undefined,
+  handler: (ctx: HandlerContext) => unknown,
+): Promise<SetCookie[]> {
+  const { answer } = await inCall(cookie === undefined ? {} : { headers: { cookie } }, (ctx) =>
+    registry.get(CallerSession).invoke(ctx, undefined, () => Promise.resolve(handler(ctx))),
+  );
+  return answer.cookies;
+}
+
+beforeAll(() => {
+  // The table prefix is read from the config; outside a lifecycle the tests load it.
+  if (!config.isLoaded) {
+    config.load({ sources: [testTool.source({})] });
+  }
+});
+
+describe('on the memory entity store', () => {
+  beforeEach(() => {
+    entityStores.$testReset();
+  });
+
+  sessionStoreSuite('records on memory', async () => {
+    const clock = fakeClock();
+    return {
+      store: await memoryStore({ clockRefreshMs: 0 }, clock.now),
+      advance: clock.advance,
+    };
+  });
+
+  sessionStoreSuite('records on memory, real clock', async () => ({ store: await memoryStore() }), {
+    ttlMs: 50,
+  });
+});
+
+describe('the records session store', () => {
+  beforeEach(() => {
+    entityStores.$testReset();
+  });
+
+  afterEach(() => {
+    sessions.$testReset();
+    sessions.settings.$testReset();
+    cookieJar.settings.$testReset();
+    backgroundWork.$testReset();
+  });
+
+  test('[caller-t311] keeps the sessions in caller.sessions of the entity store; its sweep is expire', async () => {
+    const clock = fakeClock();
+    const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);
+    assert.equal(store.name, `records:sessions-${String(count)}`);
+    assert.equal(store.records.table, 'leyyo_caller_sessions');
+    assert.equal(store.records.options.ttl, 'expiresAt');
+    assert.equal(store.isProcessLocal, false);
+    assert.equal(recordsSessionStore().name, 'records:main');
+    const at = clock.now();
+    await store.set(ID, { data: { user: 'u1' }, expiresAt: at + 1000, createdAt: at });
+    await store.set(OTHER, { data: { user: 'u2' }, expiresAt: at + 60_000 });
+    const raw = await store.records.collection.get(ID);
+    assert.deepEqual(raw?.value, { data: { user: 'u1' }, expiresAt: at + 1000, createdAt: at });
+    clock.advance(2000);
+    assert.equal(await store.sweep(clock.now(), 1), 1);
+    assert.equal(await store.records.collection.get(ID), undefined);
+    assert.deepEqual((await store.get(OTHER))?.data, { user: 'u2' });
+  });
+
+  test("[caller-t312] the middleware takes the session's times from the store's clock, not the pod's", async () => {
+    // The database's clock is an hour ahead of the pod's.
+    const clock = fakeClock(Date.now() + 3_600_000);
+    const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);
+    sessions.useStore(store);
+    sessions.settings.configure({ ttlMs: 60_000, sweepIntervalMs: 0 });
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('user', 'u1');
+    });
+    const id = first[0]?.value ?? '';
+    const raw = await store.records.collection.get(id);
+    assert.deepEqual(raw?.value, {
+      data: { user: 'u1' },
+      expiresAt: clock.now() + 60_000,
+      createdAt: clock.now(),
+    });
+    assert.equal(first[0]?.options?.maxAge, 60);
+    await call(`sid=${id}`, (ctx) => {
+      assert.equal(sessions.of(ctx).isNew, false);
+      assert.equal(sessions.of(ctx).createdAt, clock.now());
+    });
+    // The store's clock passes the end; the pod's has not moved.
+    clock.advance(61_000);
+    await call(`sid=${id}`, (ctx) => {
+      assert.equal(sessions.of(ctx).isNew, true);
+    });
+  });
+});

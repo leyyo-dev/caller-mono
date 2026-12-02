@@ -1,10 +1,12 @@
 import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, NoInput, Output, pipeline, provider, registry, testResets } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { Get } from '@leyyo/common-http';
 import { Controller, httpServer, MemoryHttpProvider } from '@leyyo/server';
 import { BulkController } from '@leyyo/app-bulk';
 import type { BulkResponseBody } from '@leyyo/app-types';
+import { CallerIp } from '@leyyo/caller-ip';
 import { RateLimit, rateLimiter } from '@leyyo/caller-limit';
 
 @Controller({ path: '/ping' })
@@ -17,6 +19,14 @@ class PingController {
     return 'pong';
   }
 
+  @Get('/by-ip')
+  @RateLimit({ points: 2, windowMs: 60_000, by: 'ip' })
+  @NoInput()
+  @Output('string')
+  byIp(): string {
+    return 'pong';
+  }
+
   @Get('/free')
   @NoInput()
   @Output('string')
@@ -25,16 +35,25 @@ class PingController {
   }
 }
 
-/** Posts a bulk request of `entries` GETs of `path`; answers the statuses of the results. */
+/**
+ * Posts a bulk request of `entries` GETs of `path`, from `ip` when given; answers the statuses of
+ * the results.
+ */
 async function bulkStatuses(
   memory: MemoryHttpProvider,
   path: string,
   entries: number,
+  ip?: string,
 ): Promise<{ status: number; results: number[] }> {
   const body = Object.fromEntries(
     Array.from({ length: entries }, (_, i) => [`e${String(i)}`, { method: 'GET', path }]),
   );
-  const reply = await memory.inject({ method: 'POST', path: '/bulk', body });
+  const reply = await memory.inject({
+    method: 'POST',
+    path: '/bulk',
+    body,
+    ...(ip === undefined ? {} : { ip }),
+  });
   const results = reply.body as BulkResponseBody | undefined;
   return {
     status: reply.status,
@@ -74,6 +93,37 @@ describe('bulk requests', () => {
     testMatch.same(await bulkStatuses(memory, '/ping/free', 3), {
       status: 200,
       results: [200, 200, 429],
+    });
+  });
+
+  test('[caller-t315] by ip, each entry of a bulk request counts on the address of the bulk call', async () => {
+    config.load({ sources: [testTool.source({ CALLER_IP_GEO: 'false' })] });
+    // Every entry gets the peer of the bulk call (@leyyo/app-bulk 2.0.19), so @CallerIp finds it.
+    pipeline.use(registry.get(CallerIp));
+    const memory = MemoryHttpProvider.create().attach();
+    httpServer.mount({ controllers: [PingController, BulkController] });
+    const body = Object.fromEntries(
+      Array.from({ length: 3 }, (_, i) => [
+        `e${String(i)}`,
+        { method: 'GET', path: '/ping/by-ip' },
+      ]),
+    );
+    const reply = await memory.inject({ method: 'POST', path: '/bulk', body, ip: '192.0.2.44' });
+    assert.equal(reply.status, 200);
+    const results = Object.values(reply.body as BulkResponseBody);
+    testMatch.same(
+      results.map((r) => r.status),
+      [200, 200, 429],
+    );
+    const retryAfter = results[2]?.headers['Retry-After'];
+    assert.ok(
+      typeof retryAfter === 'string' && Number(retryAfter) >= 1,
+      `Retry-After ${String(retryAfter)}`,
+    );
+    // Another address has its own counter.
+    testMatch.same(await bulkStatuses(memory, '/ping/by-ip', 1, '192.0.2.45'), {
+      status: 200,
+      results: [200],
     });
   });
 });

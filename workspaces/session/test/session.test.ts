@@ -10,20 +10,13 @@ import {
   DeveloperError,
   lifecycleExtensions,
   logger,
-  NotFoundError,
   registry,
   TooManyRequestsError,
 } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { RateLimit, rateLimiter } from '@leyyo/caller-limit';
-import {
-  CallerSession,
-  CallerSessionId,
-  sessions,
-  sessionStores,
-  type SessionCollection,
-} from '@leyyo/caller-session';
+import { CallerSession, CallerSessionId, sessions, sessionStores } from '@leyyo/caller-session';
 import { inCall, type SetCookie } from '../../../test/support.ts';
 
 /** One call through the middleware with `cookie`; `handler` stands for the route. */
@@ -125,33 +118,6 @@ describe('sessions', () => {
     testMatch.like(destroyed.set[0]?.options, { maxAge: 0 });
   });
 
-  test('[caller-t189] the document store keeps sessions in a collection', async () => {
-    const rows = new Map<string, unknown>();
-    const collection: SessionCollection = {
-      get: (key) => Promise.resolve(rows.has(key) ? { value: rows.get(key) } : undefined),
-      upsert: (key, value) => {
-        rows.set(key, value);
-        return Promise.resolve(key);
-      },
-      replace: (key, value) => {
-        rows.set(key, value);
-        return Promise.resolve(key);
-      },
-      remove: (key) => {
-        rows.delete(key);
-        return Promise.resolve();
-      },
-    };
-    sessions.useStore(sessionStores.document(collection));
-    const first = await call(undefined, (ctx) => {
-      sessions.of(ctx).set('n', 1);
-    });
-    assert.equal(rows.size, 1);
-    await call(`sid=${first.set[0]?.value ?? ''}`, (ctx) => {
-      assert.equal(sessions.of(ctx).get('n'), 1);
-    });
-  });
-
   test('[caller-t190] a rolling call never brings back a session another call ended', async () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
@@ -170,45 +136,28 @@ describe('sessions', () => {
     });
   });
 
-  test('[caller-t191] an ended session is deleted when it is met; the document store updates by replace', async () => {
-    const rows = new Map<string, unknown>();
-    const collection: SessionCollection = {
-      get: (key) => Promise.resolve(rows.has(key) ? { value: rows.get(key) } : undefined),
-      upsert: (key, value) => {
-        rows.set(key, value);
-        return Promise.resolve(key);
-      },
-      replace: (key, value) => {
-        if (!rows.has(key)) {
-          return Promise.reject(new NotFoundError());
-        }
-        rows.set(key, value);
-        return Promise.resolve(key);
-      },
-      remove: (key) => {
-        rows.delete(key);
-        return Promise.resolve();
-      },
-    };
-    sessions.useStore(sessionStores.document(collection));
+  test('[caller-t191] an ended session is deleted when it is met; one gone from the store is not made again', async () => {
+    const store = sessionStores.memory();
+    sessions.useStore(store);
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('n', 1);
     });
-    const cookie = `sid=${first.set[0]?.value ?? ''}`;
+    const id = first.set[0]?.value ?? '';
+    const cookie = `sid=${id}`;
     assert.equal((await call(cookie, () => undefined)).set.length, 1);
-    rows.clear();
+    await store.destroy(id);
     testMatch.same((await call(cookie, () => undefined)).set, []);
-    assert.equal(rows.size, 0);
+    assert.equal(store.size, 0);
     sessions.settings.configure({ ttlMs: 1 });
     const short = await call(undefined, (ctx) => {
       sessions.of(ctx).set('n', 2);
     });
-    assert.equal(rows.size, 1);
+    assert.equal(store.size, 1);
     await testTool.settle(5);
     await call(`sid=${short.set[0]?.value ?? ''}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, true);
     });
-    assert.equal(rows.size, 0);
+    assert.equal(store.size, 0);
   });
 
   test('[caller-t192] with CALLER_COOKIE=off sessions refuse instead of taking unsigned ids', async () => {
@@ -222,8 +171,10 @@ describe('sessions', () => {
 
   test('[caller-t193] the session id is caller.sessionId: after load, regenerate and destroy', async () => {
     const first = await call(undefined, (ctx) => {
-      assert.equal(caller.sessionId, sessions.of(ctx).id);
+      // A new session is the caller's only once it has a value, so it is going to be stored.
+      assert.equal(caller.sessionId, undefined);
       sessions.of(ctx).set('user', 'u1');
+      assert.equal(caller.sessionId, sessions.of(ctx).id);
     });
     const old = first.set[0]?.value ?? '';
     await call(`sid=${old}`, (ctx) => {
@@ -329,71 +280,6 @@ describe('sessions', () => {
       sessions.of(ctx).set('n', 1);
     });
     assert.equal(warned(), 1);
-  });
-
-  test('[caller-t198] the document store deletes ended sessions in batches; without find it warns once', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    const lines = logger.$testCapture();
-    const rows = new Map<string, { expiresAt: number }>();
-    const queries: unknown[] = [];
-    const collection: SessionCollection = {
-      get: (key) => Promise.resolve(rows.has(key) ? { value: rows.get(key) } : undefined),
-      upsert: (key, value) => {
-        rows.set(key, value as { expiresAt: number });
-        return Promise.resolve(key);
-      },
-      replace: (key, value) => {
-        rows.set(key, value as { expiresAt: number });
-        return Promise.resolve(key);
-      },
-      remove: (key) => {
-        if (!rows.delete(key)) {
-          return Promise.reject(new NotFoundError());
-        }
-        return Promise.resolve();
-      },
-      find: (query) => {
-        queries.push(query);
-        const now = query.where[0]?.values[0] ?? 0;
-        return Promise.resolve(
-          [...rows]
-            .filter(([, value]) => value.expiresAt < now)
-            .slice(0, query.limit)
-            .map(([key]) => ({ key })),
-        );
-      },
-    };
-    sessions.useStore(sessionStores.document(collection));
-    sessions.settings.configure({ ttlMs: 10_000, sweepIntervalMs: 60_000, sweepBatch: 2 });
-    for (let index = 0; index < 3; index++) {
-      await call(undefined, (ctx) => {
-        sessions.of(ctx).set('n', index);
-      });
-    }
-    assert.equal(rows.size, 3);
-    await vi.advanceTimersByTimeAsync(60_000);
-    assert.equal(rows.size, 1);
-    testMatch.like(queries[0], {
-      where: [{ path: 'expiresAt', op: 'lt' }],
-      limit: 2,
-    });
-    await vi.advanceTimersByTimeAsync(60_000);
-    assert.equal(rows.size, 0);
-    sessions.$testReset();
-    const withoutFind: SessionCollection = {
-      get: (key) => collection.get(key),
-      upsert: (key, value) => collection.upsert(key, value),
-      replace: (key, value) => collection.replace(key, value),
-      remove: (key) => collection.remove(key),
-    };
-    sessions.useStore(sessionStores.document(withoutFind));
-    for (let index = 0; index < 2; index++) {
-      await call(undefined, (ctx) => {
-        sessions.of(ctx).set('n', index);
-      });
-    }
-    const cannot = lines.filter((l) => l.message === 'session store cannot delete ended sessions');
-    assert.equal(cannot.length, 1);
   });
 
   test('[caller-t199] the lifecycle stops the sweep after the drain', async () => {
@@ -572,6 +458,39 @@ describe('session ids the limiter counts', () => {
     });
     const cookie = `sid=${first.set[0]?.value ?? ''}`;
     assert.equal(await attempt('192.0.2.1', cookie), undefined);
+  });
+
+  test('[caller-t313] a new session publishes its id only once it is going to be stored: by session after @CallerSession falls back to the IP', async () => {
+    const options = { points: 2, windowMs: 60_000, by: 'session' as const };
+    /** A call through @CallerSession with a fresh random cookie, then `consume` by session. */
+    const attempt = async (write: boolean): Promise<{ id?: string; error?: unknown }> =>
+      (
+        await inCall({ headers: { cookie: `sid=${randomUUID()}` } }, async (ctx) => {
+          caller.set('ip', '192.0.2.7');
+          let seen: { id?: string; error?: unknown } = {};
+          await registry.get(CallerSession).invoke(ctx, undefined, async () => {
+            if (write) {
+              sessions.of(ctx).set('cart', ['bike']);
+            }
+            const id = caller.sessionId;
+            const error = await testTool.rejectionOf(() => rateLimiter.consume(ctx, options));
+            seen = { ...(id === undefined ? {} : { id }), error };
+          });
+          return seen;
+        })
+      ).result;
+    // Nothing written: no id published, so every random cookie counts on the one IP.
+    for (let index = 0; index < 2; index++) {
+      const { id, error } = await attempt(false);
+      assert.equal(id, undefined);
+      assert.equal(error, undefined);
+    }
+    assert.ok((await attempt(false)).error instanceof TooManyRequestsError);
+    // A value written: the session is stored at the end of the call, its id is the caller's.
+    rateLimiter.$testReset();
+    const stored = await attempt(true);
+    assert.equal(typeof stored.id, 'string');
+    assert.equal(stored.error, undefined);
   });
 
   test('[caller-t230] @CallerSessionId and @CallerSession read the store once per call', async () => {

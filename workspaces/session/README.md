@@ -41,12 +41,12 @@ writes a session after the handler only when it changed (or to move its end forw
 that only reads its session costs no write to the store.
 
 ```ts
-import { documents } from '@leyyo/document';
 import { pipeline, registry } from '@leyyo/core';
-import { CallerSession, sessions, sessionStores } from '@leyyo/caller-session';
+import { CallerSession, sessions } from '@leyyo/caller-session';
+import { recordsSessionStore } from '@leyyo/caller-session-records';
 
 pipeline.use(registry.get(CallerSession)); // every call; or @CallerSession() on a route
-sessions.useStore(sessionStores.document(documents.get().collection('sessions')));
+sessions.useStore(recordsSessionStore({ store: 'main' })); // the table leyyo_caller_sessions
 
 // In a handler (`ctx` is its HandlerContext):
 const session = sessions.of(ctx);
@@ -58,9 +58,15 @@ session.createdAt; // when it was made (milliseconds since the epoch)
 ```
 
 - Stores: `sessionStores.memory()` (the default; tests and one instance) and
-  `sessionStores.document(collection)`, a collection of `@leyyo/document` (or anything with its
-  `get`, `upsert`, `replace`, `remove` and `find`). Sessions are data that must survive, so they
-  are kept in the database, never in a cache only.
+  `recordsSessionStore()` of `@leyyo/caller-session-records`, the durable store on the system
+  records of `@leyyo/entity-records` (the table `leyyo_caller_sessions` on any entity store).
+  Sessions are data that must survive, so they are kept in the database, never in a cache only;
+  a cache in front of the database store may only be cache-aside. The document store
+  (`sessionStores.document(collection)`) was removed on 2026-12-02: its sessions stay in their
+  collection, see "Moving from the document store" of `@leyyo/caller-session-records`.
+- A store with a clock (`SessionStore.now()`, the database's) gives every time the middleware
+  uses: the end and the creation of a session, whether it ended, the sweep; so every pod ends a
+  session at the same moment. A store without one (the memory store) uses the pod's clock.
 - The memory store is bounded: at most `CALLER_SESSION_MAX_RECORDS` (100,000) sessions; when it is
   full the session written longest ago (the one that ends first) is evicted, counted in
   `store.evicted` and logged (`session store full, sessions evicted`, at most once a minute).
@@ -70,12 +76,9 @@ session.createdAt; // when it was made (milliseconds since the epoch)
   loop of `backgroundWork` of `@leyyo/core` started by the first call, stopped by
   `sessions.close()`, which the lifecycle calls after the drain; a running sweep is deferred work,
   so the stop of the application waits for it before the store closes): the memory store
-  deletes all of them, the document store at most `CALLER_SESSION_SWEEP_BATCH` (1,000) per sweep,
-  found with `find` (`expiresAt` less than now) and removed one by one. `@leyyo/document` has no
-  expiry of its own, so the sweep is what keeps the collection from growing; give the collection an
-  index on `expiresAt` (`collection.ensureIndex({ name: 'ix_sessions_expires_at', fields:
-['expiresAt'] })`). A collection without `find` is warned about when the store is made; its ended
-  sessions are deleted only when met. A custom `SessionStore` takes part with `sweep(now, limit)`.
+  deletes all of them, the records store all of them by the store's clock (`expire` of the
+  collection). A custom `SessionStore` takes part with `sweep(now, limit)`, at most
+  `CALLER_SESSION_SWEEP_BATCH` (1,000) per sweep.
   A sweep the store does not answer in `CALLER_SESSION_SWEEP_TIMEOUT_MS` (30 seconds) is given up
   and logged (`session sweep timed out; the next sweep starts again`), so a store that hangs once
   never stops the sweeps; its late answer is ignored.
@@ -99,8 +102,12 @@ session.createdAt; // when it was made (milliseconds since the epoch)
 - A session a call loaded is only updated while the store still has it (`SessionStore.update`):
   a session another call ended meanwhile (a logout) is never made again.
 - An ended session is also deleted from the store when a call meets it.
-- The session id is `caller.sessionId` once the session is loaded or made (the new one after
-  `regenerate()`, none after `destroy()`). Checks run before interceptors, so
+- The session id is `caller.sessionId` once a stored session is loaded, or a new one is given its
+  first value (only then is it stored at the end of the call), or `regenerate()` gives a new id;
+  none after `destroy()`. A new session nothing was written into has no id in `caller`, so
+  `rateLimiter.consume(ctx, { by: 'session' })` after `@CallerSession()` counts a client that sends
+  a random `sid` on every call by its IP, never by a fresh id (caller-301). Issue the CSRF token of
+  a new session after its first value, so it is bound to it. Checks run before interceptors, so
   `@CallerSessionId()` (`pipeline.use(registry.get(CallerSessionId))`) writes the id of the
   session cookie before them; `@CallerCsrf()` then binds its token to the session and
   `@RateLimit({ by: 'session' })` counts it. It writes only the id of a session the store has and

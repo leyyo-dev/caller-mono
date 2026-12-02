@@ -269,12 +269,13 @@ same time as a slow request must not be undone when that request saves the sessi
 **In NestJS.** express-session with a store package (connect-redis, connect-mongo), configured as
 Express middleware; HTTP only. A store keeping sessions in Redis alone loses them on a restart.
 
-**What Leyyo offers.** `@leyyo/caller-session`, with the id in a signed cookie and the values in a
-collection of `@leyyo/document` (or in memory for tests):
+**What Leyyo offers.** `@leyyo/caller-session`, with the id in a signed cookie and the values in
+the system records of an entity store (`@leyyo/caller-session-records`, the table
+`leyyo_caller_sessions` on any database of the entity stores; in memory for tests):
 
 ```ts
 pipeline.use(registry.get(CallerSession));
-sessions.useStore(sessionStores.document(documents.get().collection('sessions')));
+sessions.useStore(recordsSessionStore({ store: 'main' }));
 
 const session = sessions.of(ctx);
 session.set('cart', items);
@@ -286,7 +287,10 @@ session.destroy(); // sign-out
 
 - A loaded session is written back only while the store still has it, so a concurrent logout
   wins.
-- Ended sessions are swept in batches; the memory store is bounded and warns outside a local run.
+- Ended sessions are swept by the database's clock, the same moment on every pod; the memory store
+  is bounded and warns outside a local run.
+- A client that drops its cookie on every call never gets a session id counted for it: a new
+  session's id is the caller's only once something is written into it.
 - With `CALLER_COOKIE=off` sessions refuse every call, instead of trusting unsigned ids.
 - `caller.sessionId` follows `regenerate()` and `destroy()`; a token's session id wins.
 - A rolling session still ends `CALLER_SESSION_MAX_LIFETIME_MS` (seven days) after it was made,
@@ -428,7 +432,7 @@ CALLER_LIMIT_IPV6_PREFIX=56 # also group the subnets of a site
 
 - Rotating addresses inside one /64 stay one caller, and the counters grow per /64, not per
   address.
-- IPv4 and IPv4-mapped addresses are counted whole.
+- IPv4 addresses and IPv6 addresses that carry one (mapped, translated, compatible) are counted whole.
 - Random or ended session ids get no counter; the call is counted by its IP.
 
 **caller-u231** caller-t225, caller-t226, caller-t227, caller-t228, caller-t229, caller-t230

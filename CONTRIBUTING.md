@@ -25,7 +25,10 @@ runs needs it. The decisions are in `docs/design.md`, open work in `docs/todo.md
   dependency. `@leyyo/caller-idempotency-records` is the durable store on `@leyyo/entity-records`
   (peers `@leyyo/entity` and `@leyyo/entity-records`), a package of its own so
   `@leyyo/caller-idempotency` never depends on entity-mono; its tests take the entity adapters of
-  PostgreSQL, MySQL, MongoDB and Couchbase as dev dependencies.
+  PostgreSQL, MySQL, MongoDB and Couchbase as dev dependencies. `@leyyo/caller-session-records`
+  is the durable session store on the same layer, for the same reasons; `@leyyo/caller-session`
+  keeps only the memory store, and `@leyyo/caller-testing` takes `@leyyo/caller-session` as an
+  optional peer for its session suite.
 - Each package is the only one that installs its library, and re-exports it, in the spirit of
   `prv.3.2`. The exception is geoip-lite in `@leyyo/caller-ip`: importing it loads about 100 MB of
   data, so it is loaded on the first lookup and not re-exported.

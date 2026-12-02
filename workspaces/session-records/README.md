@@ -1,0 +1,131 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                    ░██░██
+                    ░██░██
+ ░███████  ░██████  ░██░██ ░███████ ░██░████
+░██    ░██      ░██ ░██░██░██    ░██░███
+░██        ░███████ ░██░██░█████████░██
+░██    ░██░██   ░██ ░██░██░██       ░██
+ ░███████  ░█████░██░██░██ ░███████ ░██
+
+                                      ░██
+
+ ░███████  ░███████  ░███████░███████ ░██ ░███████ ░████████
+░██       ░██    ░██░██     ░██       ░██░██    ░██░██    ░██
+ ░███████ ░█████████ ░███████░███████ ░██░██    ░██░██    ░██
+       ░██░██              ░██     ░██░██░██    ░██░██    ░██
+ ░███████  ░███████  ░███████░███████ ░██ ░███████ ░██    ░██
+
+                                                   ░██
+                                                   ░██
+░██░████░███████  ░███████  ░███████ ░██░████░████████ ░███████
+░███   ░██    ░██░██    ░██░██    ░██░███   ░██    ░██░██
+░██    ░█████████░██       ░██    ░██░██    ░██    ░██ ░███████
+░██    ░██       ░██    ░██░██    ░██░██    ░██   ░███       ░██
+░██     ░███████  ░███████  ░███████ ░██     ░█████░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 caller
+🟩 session
+🟩 records
+🟩 store
+🟩 experimental
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+Stability: experimental, the API may still change.
+
+# @leyyo/caller-session-records
+
+The durable store of `@leyyo/caller-session` on the system records of `@leyyo/entity-records`:
+the sessions live in one collection of an entity store, so the store runs on every database the
+entity stores run on (PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Couchbase, Cosmos DB,
+Firestore, DynamoDB) without a driver of its own.
+
+```ts
+import { sessions } from '@leyyo/caller-session';
+import { recordsSessionStore } from '@leyyo/caller-session-records';
+
+const store = recordsSessionStore({ store: 'main' }); // the entity store, by name
+sessions.useStore(store);
+await store.open(); // at bootstrap, after the entity store connects (the first use does it too)
+
+// in the schema step (a schema command, the start of a development run):
+await store.ensure();
+```
+
+## What it keeps
+
+The collection `caller.sessions`, written `leyyo_caller_sessions` (the prefix is
+`LEYYO_TABLE_PREFIX` of `@leyyo/entity-records`). A record's key is the session id, its body
+`{ data, expiresAt, createdAt }`: the values of the session, the time it ends, `expiresAt`, the TTL
+field of the collection (indexed as `ttl`), and the time it was made.
+
+| `SessionStore` | On the records                                                             |
+| -------------- | -------------------------------------------------------------------------- |
+| `now()`        | `now()`: the store's clock (its offset kept for `clockRefreshMs`, 10 s)    |
+| `get(id)`      | `get`; an ended session is absent                                          |
+| `set`          | `insertIfAbsent`, else `update` at the revision of the record there        |
+| `update`       | `get`, then `update` at its revision; `false` when there is no live record |
+| `destroy`      | `get`, then `remove` at its revision; nothing when there is none           |
+| `sweep`        | `expire()`: removes every ended session by the store's clock               |
+
+- **Times** come from the store's clock: the middleware asks `now()` for the end of a session, its
+  creation, whether it ended and the sweep, so every pod ends a session at the same moment and a
+  pod whose clock is off never keeps one alive.
+- **Races.** A write that lost to another call of the same session between its read and its write
+  (`RecordConflictError`) is read and written again after a short random wait, ten times in all, so
+  the last writer wins as on the memory store; `update` never makes a session another call
+  destroyed or that ended.
+- **Expiry.** The sweep of the middleware (`CALLER_SESSION_SWEEP_INTERVAL_MS`, one minute) is the
+  collection's `expire()`: one `DELETE` on SQL, a sweep by CAS on the document stores, safe on
+  every pod at once. `expire()` does it at once, for a job of your own. An ended session reads as
+  absent whether or not it was removed; removing only frees space.
+- **A cache** in front of it (Redis) may only be cache-aside: the records store holds the only copy
+  that survives a restart.
+
+## Options
+
+| Option           | Default | What                                                                                    |
+| ---------------- | ------- | --------------------------------------------------------------------------------------- |
+| `store`          | `main`  | the entity store the sessions live in, by name; the store's `name` is `records:{store}` |
+| `clockRefreshMs` | `10000` | how long the offset to the store's clock is used; `0` reads it every time               |
+
+Developer errors: those of `@leyyo/entity-records` and `@leyyo/entity`
+(`leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability`,
+`leyyo.entity.records.invalid-name`).
+
+## Moving from the document store
+
+`sessionStores.document(collection)` of `@leyyo/caller-session` (up to 2.0.17) kept the sessions
+in a collection the application named (often `sessions`), each document
+`{ data, expiresAt, createdAt }`. This package never reads, moves or drops that collection:
+
+- **Doing nothing** is safe. After the move the old sessions are not found, so their users sign in
+  again once; the old collection only holds sessions that end within `CALLER_SESSION_TTL_MS` (and
+  never after `CALLER_SESSION_MAX_LIFETIME_MS`), and nothing reads or sweeps it any more.
+- **Keeping the users signed in**: before the new version takes calls, copy the live documents once,
+  e.g. in a task of the application. The body has the same fields, so each document goes over as
+  it is: `await store.records.insertIfAbsent(key, { data, expiresAt, createdAt })` for every
+  document whose `expiresAt` is still ahead (`insertIfAbsent` keeps a session the new version wrote
+  first).
+- **Dropping the old collection** is the operator's step, by hand, once the longest session
+  lifetime has passed; no version of leyyo drops a table or a collection on its own.
+
+## Testing
+
+The shared suite of `@leyyo/caller-testing/suite` (`sessionStoreSuite`) runs on it on the memory
+entity store always, with a fake clock and the real one, and on PostgreSQL, MySQL, MongoDB and
+Couchbase when their keys are set: the containers `ly-postgres` (PostgreSQL 16), `ly-mysql`
+(MySQL 8.4), `ly-mongo` (MongoDB 8) and `ly-couchbase` (Couchbase Server 8) of leyyo/docker-compose
+(`test-containers/compose.yaml`; `test-containers/README.md` gives their ports and env values),
+whose keys are: `SQL_POSTGRES_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`;
+`SQL_MYSQL_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`; `DOCUMENT_MONGODB_URL`, `_DATABASE`;
+`DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD`, `_BUCKET`.

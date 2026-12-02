@@ -36,7 +36,8 @@
     "workspaces/csrf",
     "workspaces/idempotency",
     "workspaces/testing",
-    "workspaces/idempotency-records"
+    "workspaces/idempotency-records",
+    "workspaces/session-records"
   ],
   "engines": {
     "node": ">=24"

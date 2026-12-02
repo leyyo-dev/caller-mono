@@ -124,9 +124,10 @@ Decided 2026-11-14 (security review).
   `SameSite=None` cookie without `Secure`, so the setting is decided on the merged attributes of
   the call, not on the settings alone.
 - A session a call loaded is written back with `SessionStore.update`, which writes only while the
-  store still has it (`replace` of the document collection), so a logout running at the same time
-  wins. An ended session is deleted when a call meets it, and by a sweep every
-  `CALLER_SESSION_SWEEP_INTERVAL_MS` (2026-11-15): the document collection has no expiry of its
+  store still has it (`replace` of the document collection; since 2026-12-02 an update by revision
+  of the records store, section 9), so a logout running at the same time wins. An ended session is deleted when a call meets it, and by a sweep every
+  `CALLER_SESSION_SWEEP_INTERVAL_MS` (2026-11-15; the records store's `expire` since 2026-12-02,
+  section 9): the document collection had no expiry of its
   own (`@leyyo/document` has no TTL), so the sweep finds at most `CALLER_SESSION_SWEEP_BATCH`
   ended sessions with `find` and removes them; every instance sweeps, a session another one
   removed first is ignored. The memory store keeps at most `CALLER_SESSION_MAX_RECORDS` sessions,
@@ -371,3 +372,54 @@ expireEveryMs, clockRefreshMs })` of `@leyyo/caller-idempotency-records`
   Queue and broker consumers (the key from message metadata) and the `leyyo.IdempotencyKey` type
   mark are the next step (server-40).
 - **Names.** `@Idempotent({ ttlMs, required })`: the draft's `ttl` carries its unit (`nam.2.10`).
+
+## 9. Sessions on the system records (`@leyyo/caller-session`, `@leyyo/caller-session-records`)
+
+Decided 2026-12-02 (entity-681 of leyyo/common-mono's `todo.md`, caller sessions among the users of
+the system record layer; caller-301 in the same round).
+
+- **The durable store** moves from `sessionStores.document(collection)` of
+  `@leyyo/caller-session` to `recordsSessionStore({ store, clockRefreshMs })` of
+  `@leyyo/caller-session-records` (`workspaces/session-records`), a package of its own for the
+  reasons of section 8 (peers `@leyyo/entity` and `@leyyo/entity-records`, four entity adapters
+  for its tests). Its collection is `sessions` in the namespace `caller`: `leyyo_caller_sessions`.
+  `@leyyo/caller-session` keeps only the memory store; the document store and its
+  `SessionCollection` and `SessionQuery` are removed. Sessions were never kept in Redis only; a
+  cache in front of the records store may only be cache-aside (caller-7).
+- **The store's clock.** `SessionStore` gains an optional `now()`. When a store has it, the
+  middleware takes every time from it (the creation and the end of a session, whether a record
+  ended, the time handed to the sweep), never from the pod, so every pod ends a session at the
+  same moment. The records store answers the collection's `now()` (the offset kept for
+  `clockRefreshMs`); the memory store has none and uses the pod's clock.
+- **The body** is `{ data, expiresAt, createdAt }`, the fields the document store wrote;
+  `expiresAt` is the TTL field. `set` is `insertIfAbsent`, else an `update` at the revision found;
+  `update` reads the live record and writes at its revision, `false` when there is none (an ended
+  or destroyed session is never made again); `destroy` reads and removes at the revision. A write
+  that lost a race (`RecordConflictError`) is read and written again after a random wait of up to
+  5 ms, ten times in all, then thrown: the last writer wins, as on the memory store.
+- **Expiry** is the middleware's sweep (`CALLER_SESSION_SWEEP_INTERVAL_MS`), which calls the
+  store's `sweep`, the collection's `expire()`: every ended record by the store's clock, safe on
+  every pod at once. No `EntityLoop` of its own: the sweep of the middleware already runs and stops
+  with the lifecycle.
+- **Data of the document store** (`@leyyo/caller-session` up to 2.0.17) is never read, moved or
+  dropped by the new store: without a copy its users sign in again once; an application that
+  keeps them copies the live documents once into the collection (`insertIfAbsent`, same fields);
+  the old collection is dropped by hand after the longest session lifetime. No leyyo package drops
+  a table or a collection on its own.
+- **The published id (caller-301).** `load()` wrote the id of every new session into
+  `caller.sessionId`, also of one never stored, so `rateLimiter.consume(ctx, { by: 'session' })`
+  after `@CallerSession()` counted a fresh random id on every call of a client that drops its
+  cookie. Now a new session's id is published only once it is going to be stored: at its first
+  value (a new session without values is never stored), or at `regenerate()`, a step of the
+  application; a loaded session's id at once, as before. The CSRF token of a new session is bound
+  to it when it is issued after the first value. A client that drops its cookie still gets a new
+  session wherever a handler writes into one before the count; counting by session is meant for
+  stored sessions, by IP for the rest.
+- **IPv4 inside IPv6** (caller-301's rest). Besides the mapped form (`::ffff:a.b.c.d`), the
+  translated (`::ffff:0:a.b.c.d`, RFC 2765) and the deprecated compatible form (`::a.b.c.d`, not
+  `::` and `::1`) are counted as their IPv4 address, never in one /64 bucket.
+- **Tests.** The shared session suite (caller-t302 to t310, `sessionStoreSuite` of
+  `@leyyo/caller-testing/suite`) on the memory store, on the records store on the memory entity
+  store (a fake clock and the real one) and on PostgreSQL, MySQL, MongoDB and Couchbase when their
+  keys are set; the records store's own tests are caller-t311 and t312, the published id
+  caller-t313, the IPv4 forms caller-t314, and a bulk request counted by IP caller-t315.

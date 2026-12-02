@@ -44,11 +44,12 @@ currencies and time zones.
 | `workspaces/gateway`             | `@leyyo/caller-gateway`             | `@CallerFromGateway`: the caller fields a gateway sends in one header (`Caller`); `callerGateway` writes it on the gateway              |
 | `workspaces/cookie`              | `@leyyo/caller-cookie`              | `@CallerCookie`: cookies read and signed (encrypted with `@leyyo/protect` when set up), the secure defaults of the answer's cookies     |
 | `workspaces/limit`               | `@leyyo/caller-limit`               | `@RateLimit`: rate limiting and slowing down, in memory or in Redis; `RateLimit` and `RateLimit-Policy` headers, 429 with `Retry-After` |
-| `workspaces/session`             | `@leyyo/caller-session`             | `@CallerSession`: sessions, their id in a signed cookie, kept in memory or a document collection                                        |
+| `workspaces/session`             | `@leyyo/caller-session`             | `@CallerSession`: sessions, their id in a signed cookie, kept in memory or a durable store                                              |
 | `workspaces/csrf`                | `@leyyo/caller-csrf`                | `@CallerCsrf`: CSRF protection by Fetch Metadata (`Sec-Fetch-Site`) first, then a double-submit token (`Csrf-Token`)                    |
 | `workspaces/idempotency`         | `@leyyo/caller-idempotency`         | `@Idempotent`: the `Idempotency-Key` header; a repeat gets the first answer, 422 with another body, 409 while it runs (experimental)    |
-| `workspaces/testing`             | `@leyyo/caller-testing`             | the memory idempotency store and the shared store tests (Vitest), for tests only (experimental)                                         |
+| `workspaces/testing`             | `@leyyo/caller-testing`             | the memory idempotency store and the shared idempotency and session store tests (Vitest), for tests only (experimental)                 |
 | `workspaces/idempotency-records` | `@leyyo/caller-idempotency-records` | the durable idempotency store on the system records of `@leyyo/entity-records`, on any entity store (experimental)                      |
+| `workspaces/session-records`     | `@leyyo/caller-session-records`     | the durable session store on the system records of `@leyyo/entity-records`, on any entity store (experimental)                          |
 
 ## Commands
 
