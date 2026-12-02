@@ -196,9 +196,9 @@ describe('caller', () => {
     testMatch.same(OriginKindItems, ['known', 'forbidden', 'dev', 'other']);
   });
 
-  test('[caller-t63] propagates every field but the personal data and the token fields', () => {
+  test('[caller-t63] propagates every field but the personal data, the token fields and isTimeZoneStated', () => {
     const kept = caller.fields.filter((f) => f.rule.propagate !== true).map((f) => f.name);
-    testMatch.same(kept, ['ip', 'userId', 'clientId', 'sessionId', 'actorId']);
+    testMatch.same(kept, ['ip', 'isTimeZoneStated', 'userId', 'clientId', 'sessionId', 'actorId']);
   });
 
   test('[caller-t64] the language and locale from baggage go through the language policy', () => {

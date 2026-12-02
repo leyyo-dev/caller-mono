@@ -1,10 +1,10 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, ConfigLoadError } from '@leyyo/core';
+import { config, ConfigLoadError, registry } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { caller } from '@leyyo/caller';
 import { CallerIp, ipResolver, proxyAddr } from '@leyyo/caller-ip';
-import { enrich } from '../../../test/support.ts';
+import { enrich, inCall } from '../../../test/support.ts';
 
 afterEach(() => {
   config.$testReset();
@@ -294,5 +294,24 @@ describe('Forwarded (RFC 7239)', () => {
       ipResolver.resolve('127.0.0.1', { forwarded: ' For =  "198.51.100.7"  ;proto=https' }),
       '198.51.100.7',
     );
+  });
+});
+
+describe('a stated time zone', () => {
+  test('[caller-t291] the zone of the IP never replaces the one the caller stated in Timezone', async () => {
+    const located = await enrich(CallerIp, { peer: '8.8.8.8' });
+    assert.equal(typeof located.fields['timeZone'], 'string');
+    assert.notEqual(located.fields['timeZone'], 'Asia/Tokyo');
+    const { result } = await inCall({ peer: '8.8.8.8' }, async (ctx) => {
+      // What @CallerLanguage writes for `Timezone: Asia/Tokyo`, before @CallerIp runs.
+      caller.setAll({ timeZone: 'Asia/Tokyo', isTimeZoneStated: true });
+      await registry.get(CallerIp).invoke(ctx, undefined);
+      return { timeZone: caller.timeZone, ip: caller.ip, country: caller.country };
+    });
+    testMatch.like(result, {
+      timeZone: 'Asia/Tokyo',
+      ip: '8.8.8.8',
+      country: located.fields['country'],
+    });
   });
 });

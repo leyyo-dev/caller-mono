@@ -387,7 +387,8 @@ rateLimiter.useRedis({ client: redis }); // ioredis; isNodeRedis: true for node-
 
 **What it brings.**
 
-- `RateLimit-*` headers, 429 with `Retry-After`; outside HTTP the error has `retryAfterSeconds`.
+- `RateLimit-Policy` and `RateLimit` headers (the IETF draft's structured form), 429 with
+  `Retry-After`; outside HTTP the error has `retryAfterSeconds`.
 - When Redis fails, the instance's own counters take over until it is back.
 - Callers that cannot be told apart follow `CALLER_LIMIT_ANONYMOUS` (`by-ip` by default), so one
   client cannot use up the limit of every anonymous caller.
@@ -513,3 +514,147 @@ countries, currencies and time zones (`@leyyo/caller-geo` wraps `i18n-iso-countr
 gain there is the shared `caller` context and one copy of each library per process.
 
 **caller-u27**
+
+## A repeated request runs once (`Idempotency-Key`, 2026-12-02)
+
+**Situation.** A client posts a payment, the connection drops before the answer, and the client
+sends it again. Without a guard the order is placed twice; with a guard that only checks "seen
+before", the retry gets nothing useful back, and two pods that see the retry and the original at
+the same moment both run it.
+
+**In NestJS.** Nothing built in: a hand-written interceptor around a Redis `SET NX`, or a
+community package that keeps answers in a cache. Neither tells a retry with another body from a
+real retry, holds a running request across pods with a lease, or keeps personal data out of the
+stored answer.
+
+**What Leyyo offers.** `@Idempotent()` of `@leyyo/caller-idempotency` on a route: the first call
+with a key runs under a lease of `@leyyo/lock`, its answer (a success or a 4xx) is kept in a durable
+store for 24 hours, and a repeat with the same body and route parameters gets it again with
+`Idempotent-Replayed: true`.
+
+```ts
+import { idempotency, Idempotent } from '@leyyo/caller-idempotency';
+
+idempotency.use(store); // a durable store; memoryIdempotencyStore() of @leyyo/caller-testing in tests
+locks.use(sqlLockStore('main'));
+
+@Post('/payments')
+@Idempotent({ required: true })
+pay(input: PaymentInput): Promise<PaymentDto> { ... }
+```
+
+**What it brings.**
+
+- A retry gets the first answer again, its status, `Location` and body, so the client can go on.
+- Another body with the same key is 422 `IdempotencyKeyReusedError`; a repeat while the first
+  still runs is 409 `IdempotencyKeyRunningError` with `Retry-After`, on every pod at once.
+- A pod that dies while it runs does not lock the key for a day: the key is taken over once its
+  lease ended.
+- A 5xx frees the key, so the client's retry runs again; a 4xx is kept, so a refused request stays
+  refused.
+- Keys are scoped by tenant, caller and route: two users who pick the same key never meet.
+- `@Pii` fields of the stored answer are encrypted with `@leyyo/protect`; the store never holds
+  them in clear, and the replay is whole.
+
+**Why it is shaped this way.** The lock and the record are two things: the lease says who runs now
+(and ends by itself when a pod dies), the record says what the answer was, written with a
+revision check, so a late answer of a dead pod never overwrites the one that took over.
+
+**caller-u275** caller-t245, caller-t246, caller-t247, caller-t248, caller-t250, caller-t251, caller-t252, caller-t253, caller-t255, caller-t256
+
+**caller-d276** caller-t250 — Keeping "in progress" in the answer store only, with no lease: a pod that dies while the request runs leaves the key running until the record ends (24 hours), and every retry is refused with 409. The running call is held with a lease of `@leyyo/lock`, renewed while the handler runs; once it ends the next call takes the key over.
+
+**caller-d277** caller-t256, caller-t257 — Storing the answer of an idempotent route as it is: the store then holds the personal data of every answer for a day, in clear, outside the tables whose access is controlled. `@Pii` and `@Secret` fields are encrypted with `@leyyo/protect`; without a key ring the answer is sent but not stored.
+
+## A client sees its quota before it runs out (`RateLimit`, 2026-12-02)
+
+**Situation.** A client of a public API calls in bursts. It learns about the limit only from a
+429, so it backs off too late, or it guesses a pause. Libraries that read the headers expect the
+IETF names, not each server's own.
+
+**In NestJS.** `@nestjs/throttler` writes `X-RateLimit-Limit`, `X-RateLimit-Remaining` and
+`X-RateLimit-Reset`, the names of no standard; the draft's `RateLimit-Policy` and `RateLimit`
+are written by hand.
+
+**What Leyyo offers.** `@RateLimit` writes the headers of the IETF draft "RateLimit header fields
+for HTTP" (draft-ietf-httpapi-ratelimit-headers-12) on every counted answer:
+`RateLimit-Policy: "app";q=100;w=60` and `RateLimit: "app";a=99;w=42`, with `Retry-After` on the
+refused one.
+
+**What it brings.**
+
+- A client knows its quota and how long until the window ends on every answer, and slows down
+  before the 429.
+- A call counted by the app's limit and its route's lists both policies.
+- The headers name no class, method, IP or user: a route's own bucket is `route`, and there is no
+  partition key.
+
+**Why it is shaped this way.** The draft lets a server send the fields on every answer or only
+near the limit (5.1). Every answer: two short headers cost nothing next to a call, and a client
+that sees them only near the limit cannot tell "far from it" from "no limit".
+
+**caller-u292** caller-t278, caller-t279, caller-t280
+
+## A cross-site request refused without a token (Fetch Metadata, 2026-12-02)
+
+**Situation.** A single-page app posts to its own API with a cookie session. The double-submit
+token works, but every call has to carry it, and a page that forgot it gets a 403 that looks like
+an attack.
+
+**In NestJS.** `csurf` is deprecated; the tokens are a community package (`csrf-csrf`), and Fetch
+Metadata is a hand-written middleware.
+
+**What Leyyo offers.** `@CallerCsrf()` reads the browser's `Sec-Fetch-Site` first: a call of the
+page's own origin passes without a token, a cross-site one that changes something is refused with
+`CrossSiteRequestError` (403), and the rest (a sibling subdomain, an old browser, another client)
+falls back to the token.
+
+**What it brings.**
+
+- The classic CSRF, a form or a script on another site posting with the user's cookie, is refused
+  by a header no page can forge, also when a token leaked.
+- Same-origin calls need no token.
+- A partner origin can be let through to the token check (`CALLER_CSRF_CROSS_SITE_ORIGINS`).
+
+**caller-u293** caller-t281, caller-t282, caller-t283, caller-t284
+
+## The real browser behind a reduced User-Agent (Client Hints, 2026-12-02)
+
+**Situation.** Chrome freezes its `User-Agent`: the minor version is `0.0.0`, Android devices are
+all `K`, and Edge, Opera and Brave look like Chrome. Statistics and support screens show the wrong
+browser and miss phones.
+
+**In NestJS.** Nothing built in; a UA parser in an interceptor, the hints read by hand.
+
+**What Leyyo offers.** `@CallerAgent()` reads `Sec-CH-UA`, `Sec-CH-UA-Platform` and
+`Sec-CH-UA-Mobile` next to `User-Agent`: the significant brand, the platform and the mobile flag
+win over the reduced agent.
+
+**What it brings.**
+
+- `caller.browser` is `Edge` for Edge, `caller.os` the real platform, `caller.deviceType` `mobile`
+  for a phone behind `Android 10; K`.
+- No `Accept-CH`, so no high-entropy hints are asked for: no new fingerprinting surface.
+
+**caller-u294** caller-t285, caller-t286, caller-t287
+
+## The caller's own time zone (`Timezone`, 2026-12-02)
+
+**Situation.** A report shows "today" or a reminder fires at 9:00 in the user's time. The zone of
+the IP is a guess that is wrong behind a VPN, a mobile network or a travelling user; the app knows
+the real one.
+
+**In NestJS.** Nothing built in; the app sends a custom header and every handler reads and checks
+it.
+
+**What Leyyo offers.** `@CallerLanguage()` reads a `Timezone` header with an IANA name into
+`caller.timeZone`, checked against the runtime's time zone data, and marks it
+`caller.isTimeZoneStated`; `@CallerIp()` never replaces it with the IP's guess.
+
+**What it brings.**
+
+- One place for the caller's zone, `caller.timeZone`, whichever middleware wrote it.
+- A value that is not a known zone (an offset, a typo, an injection attempt) is ignored, never
+  stored or passed on.
+
+**caller-u295** caller-t288, caller-t289, caller-t290, caller-t291

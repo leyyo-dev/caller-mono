@@ -33,7 +33,9 @@
     "workspaces/cookie",
     "workspaces/limit",
     "workspaces/session",
-    "workspaces/csrf"
+    "workspaces/csrf",
+    "workspaces/idempotency",
+    "workspaces/testing"
   ],
   "engines": {
     "node": ">=24"

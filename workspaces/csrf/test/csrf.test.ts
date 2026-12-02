@@ -5,6 +5,7 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   config,
   DeveloperError,
+  ForbiddenError,
   Field,
   Input,
   NoInput,
@@ -22,7 +23,13 @@ import {
 } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
-import { CallerCsrf, csrfContext, csrfGuard, CsrfTokenError } from '@leyyo/caller-csrf';
+import {
+  CallerCsrf,
+  CrossSiteRequestError,
+  csrfContext,
+  csrfGuard,
+  CsrfTokenError,
+} from '@leyyo/caller-csrf';
 import { CallerSession, sessions } from '@leyyo/caller-session';
 import { dataProtection, keyRing } from '@leyyo/protect';
 import { MemoryKeyStore } from '@leyyo/protect/testing';
@@ -494,5 +501,95 @@ describe('with the key ring of @leyyo/protect', () => {
     const after = await pageOf('s1');
     assert.notEqual(after.token, before.token);
     assert.equal(await postOf('s1', after.cookie, after.token), undefined);
+  });
+});
+
+describe('Fetch Metadata', () => {
+  /** The cookie and the token of a page. */
+  async function page(): Promise<{ cookie: string; token: string }> {
+    let token = '';
+    const opened = await call('GET', {}, (ctx) => {
+      token = csrfGuard.token(ctx);
+    });
+    return { cookie: opened.set[0] ?? '', token };
+  }
+
+  test('[caller-t281] a same-origin call or one the user started passes without a token', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    const sameOrigin = {
+      'sec-fetch-site': 'same-origin',
+      'sec-fetch-mode': 'cors',
+      'sec-fetch-dest': 'empty',
+    };
+    assert.equal((await call('POST', sameOrigin)).error, undefined);
+    assert.equal((await call('DELETE', { 'sec-fetch-site': 'none' })).error, undefined);
+    // Without the header, the token decides as before.
+    assert.ok((await call('POST', {})).error instanceof CsrfTokenError);
+  });
+
+  test('[caller-t282] a cross-site call that changes something is refused, also with a good token or as a navigation', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    const { cookie, token } = await page();
+    const fetched = await call('POST', {
+      cookie,
+      'csrf-token': token,
+      'sec-fetch-site': 'cross-site',
+      'sec-fetch-mode': 'cors',
+      'sec-fetch-dest': 'empty',
+      origin: 'https://evil.example',
+    });
+    assert.ok(fetched.error instanceof CrossSiteRequestError);
+    testMatch.like(fetched.error.params, { site: 'cross-site', mode: 'cors', dest: 'empty' });
+    assert.ok(fetched.error instanceof ForbiddenError);
+    const posted = await call('POST', {
+      'sec-fetch-site': 'cross-site',
+      'sec-fetch-mode': 'navigate',
+      'sec-fetch-dest': 'document',
+    });
+    assert.ok(posted.error instanceof CrossSiteRequestError);
+    // A safe method is never checked: a link from another site still opens the page.
+    assert.equal((await call('GET', { 'sec-fetch-site': 'cross-site' })).error, undefined);
+  });
+
+  test('[caller-t283] same-site, an allowed cross-site origin and an unknown value fall back to the token', async () => {
+    config.load({
+      sources: [
+        testTool.source({
+          CALLER_COOKIE_SECRETS: 'secret',
+          CALLER_CSRF_CROSS_SITE_ORIGINS: 'https://Partner.example/',
+        }),
+      ],
+    });
+    const { cookie, token } = await page();
+    for (const headers of [
+      { 'sec-fetch-site': 'same-site' },
+      { 'sec-fetch-site': 'cross-site', origin: 'https://partner.example' },
+      { 'sec-fetch-site': 'other' },
+    ]) {
+      assert.equal(
+        (await call('POST', { ...headers, cookie, 'csrf-token': token })).error,
+        undefined,
+      );
+      assert.ok((await call('POST', { ...headers, cookie })).error instanceof CsrfTokenError);
+    }
+    const nullOrigin = await call('POST', { 'sec-fetch-site': 'cross-site', origin: 'null' });
+    assert.ok(nullOrigin.error instanceof CrossSiteRequestError);
+  });
+
+  test('[caller-t284] CALLER_CSRF_SHOULD_USE_FETCH_METADATA=false checks the token only', async () => {
+    config.load({
+      sources: [
+        testTool.source({
+          CALLER_COOKIE_SECRETS: 'secret',
+          CALLER_CSRF_SHOULD_USE_FETCH_METADATA: 'false',
+        }),
+      ],
+    });
+    const { cookie, token } = await page();
+    assert.ok(
+      (await call('POST', { 'sec-fetch-site': 'same-origin' })).error instanceof CsrfTokenError,
+    );
+    const crossSite = { 'sec-fetch-site': 'cross-site', cookie, 'csrf-token': token };
+    assert.equal((await call('POST', crossSite)).error, undefined);
   });
 });

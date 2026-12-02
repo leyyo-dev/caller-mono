@@ -17,6 +17,15 @@ const log = logger.named('leyyo.caller.RateLimiter');
 /** The caller of the calls that cannot be told apart, with `anonymous: 'shared'`. */
 const ANONYMOUS = 'anonymous';
 
+/** The name of a route's own bucket in the headers: its class and method stay inside the service. */
+const ROUTE_POLICY = 'route';
+
+/** What one limiter of a call said, by policy name: `RateLimit-Policy` and `RateLimit` items. */
+interface PolicyState {
+  readonly policy: string;
+  readonly limit: string;
+}
+
 /** The calls let through uncounted are warned about at most this often. */
 const SKIP_WARN_INTERVAL_MS = 60_000;
 
@@ -73,8 +82,8 @@ export interface RateLimiter {
    */
   useRedis(redis: RateLimitRedis): void;
   /**
-   * Counts a call of `ctx` against `options` (and the settings): writes the `RateLimit-*` headers,
-   * waits when the call is over `delayAfter`. Without `options` it counts in the bucket `app`,
+   * Counts a call of `ctx` against `options` (and the settings): writes `RateLimit-Policy` and
+   * `RateLimit` (`hasHeaders`), waits when the call is over `delayAfter`. Without `options` it counts in the bucket `app`,
    * with them in the route's own unless `bucket` names one.
    * @throws {TooManyRequestsError} over the limit, with `Retry-After`; `{ retryAfterSeconds }`.
    */
@@ -88,6 +97,8 @@ export interface RateLimiter {
 class RateLimiterImpl implements RateLimiter {
   readonly settings = new CallerSettings(CallerLimitConfig);
   private readonly _limiters = new Map<string, CallLimiter>();
+  /** The policies counted in each call so far, so two limiters of one call answer both. */
+  private readonly _policies = new WeakMap<HandlerContext, Map<string, PolicyState>>();
   private _redis: RateLimitRedis | undefined;
   private _skipped = 0;
   private _skippedSinceWarn = 0;
@@ -131,12 +142,12 @@ class RateLimiterImpl implements RateLimiter {
       const retryAfterSeconds = Math.max(1, Math.ceil(e.msBeforeNext / 1000));
       control?.setHeader('Retry-After', String(retryAfterSeconds));
       if (settings.hasHeaders) {
-        this._headers(ctx, points, e);
+        this._headers(ctx, this._policyOf(bucket, given), points, windowMs, e);
       }
       throw new TooManyRequestsError({ retryAfterSeconds });
     }
     if (settings.hasHeaders) {
-      this._headers(ctx, points, state);
+      this._headers(ctx, this._policyOf(bucket, given), points, windowMs, state);
     }
     const delayAfter = options.delayAfter ?? settings.delayAfter;
     if (delayAfter !== undefined && state.consumedPoints > delayAfter) {
@@ -335,11 +346,64 @@ class RateLimiterImpl implements RateLimiter {
     return limiter;
   }
 
-  private _headers(ctx: HandlerContext, points: number, state: RateLimiterRes): void {
+  /**
+   * The name of a bucket in the headers: `app` for the limiter of every call, the name a route
+   * gave (`bucket`), else `route`, so the class and method of a route never leave the service.
+   */
+  private _policyOf(bucket: string, given: RateLimitOptions | undefined): string {
+    return given === undefined || given.bucket !== undefined ? bucket : ROUTE_POLICY;
+  }
+
+  /**
+   * Writes the standard headers of the call's limits, on every answer that was counted (the draft
+   * leaves it to the server, 5.1; on every one, so a client sees the quota before it runs out and
+   * tells "far from the limit" from "no limit"): `RateLimit-Policy: "app";q=100;w=60` (the quota
+   * and the window in seconds) and `RateLimit: "app";a=99;w=42` (what is left and the seconds until
+   * the window ends). Both are Structured Field lists; a call counted by two limiters (the app's
+   * and its route's) lists both. No partition key (`pk`): it would be the caller's IP or user id.
+   * A refused call has `a=0` and `Retry-After` no earlier than the end of the window (draft 5).
+   * @see draft-ietf-httpapi-ratelimit-headers-12 2
+   * @see draft-ietf-httpapi-ratelimit-headers-12 3
+   * @see draft-ietf-httpapi-ratelimit-headers-12 5
+   * @see RFC 9651 3.1
+   */
+  private _headers(
+    ctx: HandlerContext,
+    name: string,
+    points: number,
+    windowMs: number,
+    state: RateLimiterRes,
+  ): void {
     const control = ctx.find(HTTP_RESPONSE);
-    control?.setHeader('RateLimit-Limit', String(points));
-    control?.setHeader('RateLimit-Remaining', String(Math.max(0, state.remainingPoints)));
-    control?.setHeader('RateLimit-Reset', String(Math.ceil(state.msBeforeNext / 1000)));
+    if (control === undefined) {
+      return;
+    }
+    let policies = this._policies.get(ctx);
+    if (policies === undefined) {
+      policies = new Map();
+      this._policies.set(ctx, policies);
+    }
+    const item = this._item(name);
+    const window = Math.max(1, Math.ceil(windowMs / 1000));
+    const available = Math.max(0, state.remainingPoints);
+    const left = Math.max(0, Math.ceil(state.msBeforeNext / 1000));
+    policies.set(name, {
+      policy: `${item};q=${String(points)};w=${String(window)}`,
+      limit: `${item};a=${String(available)};w=${String(left)}`,
+    });
+    const states = [...policies.values()];
+    control.setHeader('RateLimit-Policy', states.map((p) => p.policy).join(', '));
+    control.setHeader('RateLimit', states.map((p) => p.limit).join(', '));
+  }
+
+  /**
+   * A policy name as a Structured Field String (`"app"`): printable ASCII, `\` and `"` escaped,
+   * anything else dropped.
+   * @see RFC 9651 3.3.3
+   */
+  private _item(name: string): string {
+    const printable = name.replace(/[^\x20-\x7e]/g, '');
+    return `"${printable.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
   }
 }
 

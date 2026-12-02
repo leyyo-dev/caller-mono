@@ -50,8 +50,19 @@ login(input: LoginDto): Promise<TokenDto> { ... }
 rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for node-redis
 ```
 
-- Every answer carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds);
-  the refused one `Retry-After` too, and `TooManyRequestsError` has `{ retryAfterSeconds }`.
+- Every counted answer carries the standard headers of the IETF draft "RateLimit header fields
+  for HTTP" (draft-ietf-httpapi-ratelimit-headers-12, Structured Field lists):
+  `RateLimit-Policy: "app";q=100;w=60` (the quota and the window in seconds) and
+  `RateLimit: "app";a=99;w=42` (what is left and the seconds until the window ends). The refused
+  one has `a=0` and `Retry-After` too, never earlier than the end of the window, and
+  `TooManyRequestsError` has `{ retryAfterSeconds }` (caller-t278, caller-t279).
+- They are sent on every counted answer, not only near the limit (the draft leaves it to the
+  server): a client sees its quota before it runs out and tells "far from the limit" from "no
+  limit", for two short headers. A call counted by the app's limiter and its route's lists both
+  policies; a route's own bucket is named `route` (its class and method stay inside the service),
+  one shared by `bucket` its name. No partition key (`pk`): it would be the caller's IP or user id
+  (caller-t280). The old `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` of the
+  draft's early versions are no longer sent.
 - A bulk request of `@leyyo/app-bulk` counts once in the app-wide limit, and each of its entries
   counts as a call of its own, in the app-wide limit and in the limit of the route it names.
 - `pipeline.use(registry.get(RateLimit))` comes before the routes are mounted (at startup, before
@@ -101,4 +112,4 @@ rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for nod
 | `CALLER_LIMIT_DELAY_MS`         | `100`   | each slowed call waits this much more                  |
 | `CALLER_LIMIT_MAX_DELAY_MS`     | `5000`  | the longest wait                                       |
 | `CALLER_LIMIT_REDIS_TIMEOUT_MS` | `1000`  | the longest wait for Redis; `0`: no limit              |
-| `CALLER_LIMIT_HAS_HEADERS`      | `true`  | the `RateLimit-*` headers                              |
+| `CALLER_LIMIT_HAS_HEADERS`      | `true`  | `RateLimit-Policy` and `RateLimit`                     |

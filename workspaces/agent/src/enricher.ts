@@ -1,15 +1,30 @@
 import { caller, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
-import { agentParser, type AgentInfo } from './agent-parser.ts';
+import { agentParser, type AgentInfo, type ClientHints } from './agent-parser.ts';
 
 const def = defineCallerEnricher(
   'leyyo.caller.CallerAgent',
   (ctx) => {
-    const header = agentParser.settings.current?.header;
-    const value = header === undefined ? undefined : callerHeaders.read(ctx, header);
-    if (value === undefined) {
+    const settings = agentParser.settings.current;
+    if (settings === undefined) {
       return;
     }
-    const info = agentParser.parse(value);
+    const value = callerHeaders.read(ctx, settings.header);
+    const hints: ClientHints = {};
+    if (settings.hasClientHints) {
+      const brands = callerHeaders.read(ctx, 'Sec-CH-UA');
+      const platform = callerHeaders.read(ctx, 'Sec-CH-UA-Platform');
+      const mobile = callerHeaders.read(ctx, 'Sec-CH-UA-Mobile');
+      Object.assign(
+        hints,
+        brands === undefined ? {} : { brands },
+        platform === undefined ? {} : { platform },
+        mobile === undefined ? {} : { mobile },
+      );
+    }
+    if (value === undefined && Object.keys(hints).length === 0) {
+      return;
+    }
+    const info = agentParser.parse(value, hints);
     for (const [field, found] of Object.entries(info) as [keyof AgentInfo, string | undefined][]) {
       if (found !== undefined) {
         caller.set(field, found);
@@ -21,7 +36,13 @@ const def = defineCallerEnricher(
 
 /**
  * Middleware that writes the browser, OS, device, engine and CPU of the caller
- * (`caller.browser`, `caller.deviceType`, ...): `@CallerAgent()` on a controller or a route, or
- * `pipeline.use(registry.get(CallerAgent))` for every call.
+ * (`caller.browser`, `caller.deviceType`, ...) from `User-Agent`, corrected by the User-Agent
+ * Client Hints the browser sent (`Sec-CH-UA`, `Sec-CH-UA-Platform`, `Sec-CH-UA-Mobile`;
+ * `CALLER_AGENT_HAS_CLIENT_HINTS`): `@CallerAgent()` on a controller or a route, or
+ * `pipeline.use(registry.get(CallerAgent))` for every call. It sends no `Accept-CH`: these three
+ * hints come on every HTTPS request of a Chromium browser without it, and the high-entropy ones
+ * it would ask for (full version, platform version, model) are fingerprinting surface the
+ * caller fields do not need.
+ * @see W3C User-Agent Client Hints
  */
 export const CallerAgent = def.factory(() => def.decorate());

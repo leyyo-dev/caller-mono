@@ -1,0 +1,15 @@
+import './guard.ts';
+
+export { CallerIdempotencyConfig } from './config/idempotency.config.ts';
+export { IdempotencyKeyInvalidError } from './errors/idempotency-key-invalid.error.ts';
+export { IdempotencyKeyMissingError } from './errors/idempotency-key-missing.error.ts';
+export { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
+export { IdempotencyKeyRunningError } from './errors/idempotency-key-running.error.ts';
+export {
+  idempotency,
+  type Idempotency,
+  type IdempotencyTenantReader,
+  type IdempotentOptions,
+} from './idempotency.ts';
+export type { IdempotencyStore, StoredIdempotencyRecord } from './store.ts';
+export { Idempotent } from './interceptor.ts';

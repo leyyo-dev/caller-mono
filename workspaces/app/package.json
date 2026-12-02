@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-app",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "Caller middleware of the Leyyo platform: the name and version of the calling mobile app, with minimum versions and a check that refuses outdated apps",
   "keywords": [
     "leyyo",
@@ -59,12 +59,12 @@
   },
   "peerDependencies": {
     "@leyyo/caller": "^2.0.0",
-    "@leyyo/core": "^2.0.107",
+    "@leyyo/core": "^2.0.138",
     "@leyyo/server": "^2.0.41"
   },
   "devDependencies": {
     "@leyyo/caller": "*",
-    "@leyyo/core": "^2.0.107",
+    "@leyyo/core": "^2.0.138",
     "@leyyo/server": "^2.0.41"
   },
   "dependencies": {

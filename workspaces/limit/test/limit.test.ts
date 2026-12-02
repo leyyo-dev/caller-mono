@@ -47,15 +47,15 @@ describe('limits', () => {
   test('[caller-t159] counts the calls of a caller, writes the headers, refuses the one over with 429', async () => {
     const options = { points: 2, windowMs: 60_000 };
     testMatch.like((await call(options)).headers, {
-      'RateLimit-Limit': '2',
-      'RateLimit-Remaining': '1',
+      'RateLimit-Policy': '"route";q=2;w=60',
+      RateLimit: testMatch.text(/^"route";a=1;w=\d+$/),
     });
     await call(options);
     const over = await call(options);
     assert.ok(over.error instanceof TooManyRequestsError);
     assert.ok(Number(over.error.params['retryAfterSeconds']) > 0);
     assert.notEqual(over.headers['Retry-After'], undefined);
-    assert.equal(over.headers['RateLimit-Remaining'], '0');
+    assert.match(over.headers['RateLimit'] ?? '', /;a=0;/);
   });
 
   test('[caller-t160] callers are counted apart; with anonymous shared, unknown callers share one counter', async () => {
@@ -152,7 +152,7 @@ describe('limits', () => {
     const first = await call(options);
     assert.equal(first.error, undefined);
     assert.ok(first.ms < 1_000);
-    assert.equal(first.headers['RateLimit-Remaining'], '0');
+    assert.match(first.headers['RateLimit'] ?? '', /^"hang";a=0;w=\d+$/);
     assert.ok((await call(options)).error instanceof TooManyRequestsError);
     const warned = lines.filter(
       (l) => l.message === 'rate limit counter in Redis timed out; the instance counts the call',
@@ -288,5 +288,47 @@ describe('IPv6 prefixes', () => {
     assert.ok(await passes(options, '192.0.2.3'));
     assert.ok(await passes(options, 'fe80::1%eth0'));
     assert.equal(await passes(options, 'fe80::2'), false);
+  });
+});
+
+describe('standard headers', () => {
+  test('[caller-t278] every counted answer carries RateLimit-Policy and RateLimit in their structured form', async () => {
+    config.load({ sources: [testTool.source({ CALLER_LIMIT_POINTS: '3' })] });
+    const first = await call(undefined);
+    assert.equal(first.headers['RateLimit-Policy'], '"app";q=3;w=60');
+    assert.match(first.headers['RateLimit'] ?? '', /^"app";a=2;w=(59|60)$/);
+    assert.equal(first.headers['RateLimit-Limit'], undefined);
+    assert.equal(first.headers['RateLimit-Remaining'], undefined);
+    const second = await call({ bucket: 'search', points: 5, windowMs: 1_500 });
+    assert.equal(second.headers['RateLimit-Policy'], '"search";q=5;w=2');
+    assert.match(second.headers['RateLimit'] ?? '', /^"search";a=4;w=[12]$/);
+    rateLimiter.settings.configure({ hasHeaders: false });
+    const quiet = await call(undefined);
+    assert.equal(quiet.headers['RateLimit-Policy'], undefined);
+    assert.equal(quiet.headers['RateLimit'], undefined);
+  });
+
+  test('[caller-t279] a refused call has a=0 and a Retry-After no earlier than the end of the window', async () => {
+    const options = { bucket: 'login', points: 1, windowMs: 30_000 };
+    await call(options);
+    const over = await call(options);
+    assert.ok(over.error instanceof TooManyRequestsError);
+    const window = /;a=0;w=(\d+)$/.exec(over.headers['RateLimit'] ?? '');
+    assert.ok(window !== null);
+    assert.ok(Number(over.headers['Retry-After']) >= Number(window[1]));
+    assert.equal(over.headers['RateLimit-Policy'], '"login";q=1;w=30');
+  });
+
+  test('[caller-t280] two limiters of one call list both policies; a route bucket and the caller stay hidden', async () => {
+    config.load({ sources: [testTool.source({ CALLER_LIMIT_POINTS: '10' })] });
+    const { answer } = await inCall({}, async (ctx) => {
+      caller.setAll({ ip: '10.0.0.7', userId: 'alice' });
+      await registry.get(RateLimit).invoke(ctx, undefined);
+      await registry.get(RateLimit).invoke(ctx, { points: 2, windowMs: 60_000, by: 'user' });
+    });
+    assert.equal(answer.headers['RateLimit-Policy'], '"app";q=10;w=60, "route";q=2;w=60');
+    assert.match(answer.headers['RateLimit'] ?? '', /^"app";a=9;w=\d+, "route";a=1;w=\d+$/);
+    const all = Object.values(answer.headers).join(' ');
+    assert.ok(!all.includes('alice') && !all.includes('10.0.0.7') && !all.includes('Probe'));
   });
 });

@@ -122,3 +122,51 @@ describe('locales end to end', () => {
     testMatch.same(await call('en-Foo-Bar, tr;q=0.5'), { language: 'en', locale: 'en-x-foo-bar' });
   });
 });
+
+describe('the Timezone header', () => {
+  test('[caller-t288] an IANA name goes into caller.timeZone, as the runtime names it, marked stated', async () => {
+    const { fields } = await enrich(CallerLanguage, {
+      headers: { 'accept-language': 'tr', timezone: ' europe/istanbul ' },
+    });
+    testMatch.same(fields, {
+      language: 'tr',
+      locale: 'tr',
+      timeZone: 'Europe/Istanbul',
+      isTimeZoneStated: true,
+    });
+    assert.equal(languageReader.timeZoneOf('America/Argentina/Salta'), 'America/Argentina/Salta');
+    assert.equal(languageReader.timeZoneOf('UTC'), 'UTC');
+    assert.equal(languageReader.timeZoneOf('Etc/GMT+3'), 'Etc/GMT+3');
+  });
+
+  test('[caller-t289] anything but a known IANA name is ignored', async () => {
+    for (const given of [
+      'Mars/Olympus_Mons',
+      '+03:00',
+      'Europe/../etc/passwd',
+      '<script>',
+      'Europe/Istanbul; drop',
+      `Europe/${'x'.repeat(70)}`,
+      '',
+    ]) {
+      assert.equal(languageReader.timeZoneOf(given), undefined, given);
+    }
+    const { fields } = await enrich(CallerLanguage, { headers: { timezone: 'Nowhere/Land' } });
+    assert.ok(!('timeZone' in fields) && !('isTimeZoneStated' in fields));
+  });
+
+  test('[caller-t290] CALLER_LANGUAGE_TIME_ZONE_HEADER renames the header; HAS_TIME_ZONE=false reads none', async () => {
+    config.load({
+      sources: [testTool.source({ CALLER_LANGUAGE_TIME_ZONE_HEADER: 'Time-Zone' })],
+    });
+    const renamed = await enrich(CallerLanguage, {
+      headers: { 'time-zone': 'Asia/Tokyo', timezone: 'Europe/Paris' },
+    });
+    assert.equal(renamed.fields['timeZone'], 'Asia/Tokyo');
+    config.$testReset();
+    languageReader.settings.$testReset();
+    config.load({ sources: [testTool.source({ CALLER_LANGUAGE_HAS_TIME_ZONE: 'false' })] });
+    const off = await enrich(CallerLanguage, { headers: { timezone: 'Asia/Tokyo' } });
+    assert.ok(!('timeZone' in off.fields));
+  });
+});

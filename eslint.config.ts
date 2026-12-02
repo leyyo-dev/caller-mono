@@ -107,9 +107,10 @@ export default defineConfig(
     ...vitest.configs.recommended,
   },
   {
-    // Tests and the testing entry points may create native errors (standing in for third-party
-    // code) and call $test methods.
-    files: ['**/test/**/*.ts', '**/src/testing/**/*.ts'],
+    // Tests, the testing entry points and the shared store suites of @leyyo/caller-testing (tests
+    // themselves, on node:assert) may create native errors (standing in for third-party code) and
+    // call $test methods.
+    files: ['**/test/**/*.ts', '**/src/testing/**/*.ts', 'workspaces/testing/src/suite/**/*.ts'],
     rules: {
       'no-restricted-syntax': ['error', ...ERROR_RULES],
       'no-restricted-imports': 'off',

@@ -18,6 +18,11 @@ runs needs it. The decisions are in `docs/design.md`, open work in `docs/todo.md
   `csrf`, `limit`, `origin`, `session`); `agent`, `gateway`, `ip` and `language` read the
   caller's request of `@leyyo/core` only. `csrf` and `session` build on `@leyyo/caller-cookie`.
   `@leyyo/caller-geo` needs only `@leyyo/core`.
+- `@leyyo/caller-idempotency` builds on `@leyyo/lock` (a peer: the application attaches the lock
+  store) and has `@leyyo/protect` as an optional peer, found on `globalThis` like
+  `@leyyo/caller-cookie` does. `@leyyo/caller-testing` holds the memory stores and the shared store
+  suites (`/suite`, the only package with `vitest` as a peer, `mon.4.6`); packages take it as a dev
+  dependency.
 - Each package is the only one that installs its library, and re-exports it, in the spirit of
   `prv.3.2`. The exception is geoip-lite in `@leyyo/caller-ip`: importing it loads about 100 MB of
   data, so it is loaded on the first lookup and not re-exported.

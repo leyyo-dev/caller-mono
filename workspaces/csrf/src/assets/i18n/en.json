@@ -1,5 +1,6 @@
 {
   "leyyo.caller.error": {
+    "CrossSiteRequestError": "This request came from another site and was refused",
     "CsrfTokenError": "The request could not be verified; reload the page and try again"
   }
 }

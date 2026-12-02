@@ -97,6 +97,10 @@ export class CallerLimitConfig {
    * without a limit. A call Redis does not answer in time is counted by the instance instead.
    */
   @Field('leyyo.core.Integer') redisTimeoutMs = 1_000;
-  /** Writes `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` on every answer. */
+  /**
+   * Writes the standard `RateLimit-Policy` and `RateLimit` headers on every answer it counted,
+   * `"app";q=100;w=60` and `"app";a=99;w=42` (the IETF draft's Structured Field form).
+   * @see draft-ietf-httpapi-ratelimit-headers-12
+   */
   @Field('boolean') hasHeaders = true;
 }

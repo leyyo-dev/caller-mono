@@ -59,7 +59,7 @@ import { caller } from '@leyyo/caller';
 
 caller.ip; // '203.0.113.7', personal data: masked in logs
 caller.country; // 'TR'
-caller.timeZone; // 'Europe/Istanbul'
+caller.timeZone; // 'Europe/Istanbul'; the caller's own `Timezone` header wins (@CallerLanguage)
 caller.isVpn; // false
 ```
 

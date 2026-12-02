@@ -289,3 +289,64 @@ Decided 2026-11-24 (caller-5, caller-6, caller-10).
   none). The insurance limiter of `rate-limiter-flexible` takes over only when Redis fails, not
   when it hangs, so a Redis that hangs held every call. Past the limit the counter of the instance
   (the same insurance limiter) counts the call, and a warning is logged per call.
+
+## 8. Idempotent calls (`@leyyo/caller-idempotency`, `@leyyo/caller-testing`)
+
+Decided 2026-12-02 (server-40 of leyyo/common-mono's `todo.md`, the user's decisions on Claude's
+proposal; built the same day).
+
+- **Scope.** The id of a key is SHA-256 of the tenant (`idempotency.useTenant(reader)`; none by
+  default), the caller (`caller.userId`, else `caller.clientId`; never the IP, never the session),
+  the route (the FQN of the controller and its method) and the key. A caller without an identity
+  shares the scope of the route. The store sees only the digest.
+- **Fingerprint.** SHA-256 of the body and the route parameters of an HTTP call, object keys sorted
+  (the raw input of the handler on other transports). Another fingerprint with the same key is
+  422 `IdempotencyKeyReusedError`, after the call and while it runs. Uploaded files are not part of
+  it.
+- **The key.** `Idempotency-Key` (`CALLER_IDEMPOTENCY_HEADER`), read from `CALL_REQUEST` only,
+  never from a query stand-in. The draft writes it as an sf-string (`"abc"`); a quoted value is
+  unquoted, a bare one taken as it is. 1 to `CALLER_IDEMPOTENCY_MAX_KEY_LENGTH` (255) printable
+  ASCII characters, else 400 `IdempotencyKeyInvalidError`; none on a `required` route is 400
+  `IdempotencyKeyMissingError`; none elsewhere runs the call as usual.
+- **Running.** The running call is held by a lease of `@leyyo/lock`
+  (`caller-idempotency:<digest>`, `CALLER_IDEMPOTENCY_LEASE_MS`, 30 s, renewed every third), next
+  to a `running` record with the fingerprint. A call that finds the lock held answers 409
+  `IdempotencyKeyRunningError` with `Retry-After` (`CALLER_IDEMPOTENCY_RETRY_AFTER_SECONDS`, 1).
+  A call that gets the lock reads the record again: a `completed` one is replayed, a `running` one
+  belongs to a holder that died (its lease ended) and is taken over with an update by revision.
+- **Finished.** A success or a 4xx is written as `completed` with an update by the revision of the
+  running record, so a holder whose lease ended and whose key was taken over cannot overwrite the
+  new answer (its write is refused and logged). A 5xx (thrown, or a status the handler set), a
+  stream and an answer that cannot be stored remove the record. A store that fails after the
+  handler is logged, never turned into another answer: the work is done.
+- **The stored answer.** A success keeps the status the handler set (none keeps the route's
+  default on the replay), its media type, the headers of `CALLER_IDEMPOTENCY_KEPT_HEADERS`
+  (`Location`, `Content-Location`, `ETag`, `Last-Modified`, `Link`, `Content-Disposition`; never
+  `Set-Cookie`) and the result serialized; bytes as base64. The replay returns the result through
+  the output pipeline of the route again, so the body is the same. A 4xx keeps the error's public
+  JSON, its status and its headers; the replay throws the revived error (`reviveError`), so its
+  text is in the language of the repeat.
+- **Replay headers.** `Idempotent-Replayed: true`, the key header echoed as it came, and
+  `Cache-Status: leyyo-idempotency; hit` (RFC 9211, `CALLER_IDEMPOTENCY_CACHE_NAME`; server-436's
+  caller part), on a replayed success and a replayed error.
+- **Personal data.** The fields of the result marked `@Pii` or `@Secret`, at any depth of its DTOs,
+  are encrypted with `@leyyo/protect` (purpose `leyyo.caller.idempotency`, one payload per field)
+  and decrypted on the replay. `@leyyo/protect` is an optional peer found on `globalThis`, as in
+  `@leyyo/caller-cookie`; an answer with such fields and no loaded key ring is sent, not stored
+  (`leyyo.caller.idempotency.no-protection` logged), so a repeat runs again.
+- **The store contract** is small, so a store of system records can carry it: `now()`, `get`,
+  `insert` if absent, `update` and `remove` by revision, each record with its time to live by the
+  store's clock (`CALLER_IDEMPOTENCY_TTL_MS`, 24 h; `@Idempotent({ ttlMs })` per route). There is
+  no default store and never Redis: answers are data that must survive. The memory store for tests
+  and the shared store suite (`idempotencyStoreSuite`, under `@leyyo/caller-testing/suite`) are in
+  `@leyyo/caller-testing` (`mon.4.6`).
+- **The durable store** (2026-12-02, the user): not SQL and document drivers of this repository but
+  a records store on `@leyyo/entity-records` of leyyo/entity-mono, the shared layer of system
+  records, written here once that package exists (`workspaces/idempotency-records`, or a store
+  inside the package); its collection is named `idempotency` in the namespace `caller`, which the
+  layer writes as `leyyo_caller_idempotency`.
+- **Transports.** HTTP on every provider and the function platforms, through the call layer of the
+  core (`CALL_REQUEST`, the handler interceptor, `HTTP_RESPONSE` only for the status and headers).
+  Queue and broker consumers (the key from message metadata) and the `leyyo.IdempotencyKey` type
+  mark are the next step (server-40).
+- **Names.** `@Idempotent({ ttlMs, required })`: the draft's `ttl` carries its unit (`nam.2.10`).

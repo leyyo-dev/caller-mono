@@ -43,10 +43,17 @@ export interface CallerFields {
    */
   country: string;
   /**
-   * IANA time zone of the IP, `Europe/Istanbul` (`@leyyo/caller-ip`).
+   * IANA time zone of the caller, `Europe/Istanbul`: the one its `Timezone` header states
+   * (`@leyyo/caller-language`), else the one of its IP (`@leyyo/caller-ip`).
    * @see IANA Time Zone Database
    */
   timeZone: string;
+  /**
+   * `timeZone` came from the caller's own `Timezone` header, not from its IP; the IP's never
+   * replaces it (`@leyyo/caller-language`). Not propagated: a service that reads a propagated
+   * `timeZone` treats it as a suggestion either way.
+   */
+  isTimeZoneStated: boolean;
   /** The IP is in the known address list (`@leyyo/caller-ip`). */
   isKnownIp: boolean;
   /** The IP is in the VPN address list (`@leyyo/caller-ip`). */
@@ -88,8 +95,8 @@ export interface CallerFields {
  * The caller of the running call, read anywhere below the handler: `caller.language`,
  * `caller.deviceType`. The middleware packages write it; services never read the headers.
  *
- * Every field but the personal data and the token's (`ip`, `userId`, `clientId`, `sessionId`,
- * `actorId`) is `propagate`d: it travels on to the services this call calls in the W3C `baggage`
+ * Every field but the personal data, the token's (`ip`, `userId`, `clientId`, `sessionId`,
+ * `actorId`) and `isTimeZoneStated` is `propagate`d: it travels on to the services this call calls in the W3C `baggage`
  * header (`propagation` of `@leyyo/core`), where a service that trusts baggage reads it as a
  * suggestion its own middleware may replace; `language` and `locale` go through the language
  * policy first. The same fields are the ones the gateway's `Caller`
@@ -112,6 +119,7 @@ export const caller: AslRuleSet<CallerFields> = defineAslRules<CallerFields>(
     ip: { type: 'leyyo.core.PlainText', pii: true },
     country: { type: 'leyyo.core.PlainText', propagate: true },
     timeZone: { type: 'leyyo.core.PlainText', propagate: true },
+    isTimeZoneStated: 'boolean',
     isKnownIp: { type: 'boolean', propagate: true },
     isVpn: { type: 'boolean', propagate: true },
     appName: { type: 'leyyo.core.PlainText', propagate: true },

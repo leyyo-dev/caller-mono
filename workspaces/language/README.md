@@ -70,6 +70,17 @@ caller.language; // 'pt'
 caller.locale; // 'pt-BR' with @leyyo/i18n-locale, 'pt' without it
 ```
 
+The caller's time zone comes from its `Timezone` header, an IANA name (`Timezone:
+Europe/Istanbul`): checked against the time zones the runtime knows (`Intl`) and written as the
+runtime names it into `caller.timeZone`, with `caller.isTimeZoneStated: true`; the zone of the IP
+(`@leyyo/caller-ip`) never replaces it, whatever the order of the two. Offsets (`+03:00`), unknown
+names and anything else are ignored (caller-t288 to caller-t291). `languageReader.timeZoneOf(value)`
+gives the name outside a call.
+
+```ts
+caller.timeZone; // 'Asia/Tokyo' for `Timezone: asia/tokyo`
+```
+
 A caller asking for nothing the policy accepts gets the default language
 (`callLanguage.setDefault('tr')` of leyyo/core, `en` unless set).
 
@@ -78,10 +89,12 @@ enricher reads nothing while `@CallerFromGateway` is on; the fields come from th
 
 ## Settings
 
-| Key                      | Default           | What               |
-| ------------------------ | ----------------- | ------------------ |
-| `CALLER_LANGUAGE`        | on                | `off` turns it off |
-| `CALLER_LANGUAGE_HEADER` | `Accept-Language` | the header read    |
+| Key                                | Default           | What               |
+| ---------------------------------- | ----------------- | ------------------ |
+| `CALLER_LANGUAGE`                  | on                | `off` turns it off |
+| `CALLER_LANGUAGE_HEADER`           | `Accept-Language` | the header read    |
+| `CALLER_LANGUAGE_HAS_TIME_ZONE`    | `true`            | read the time zone |
+| `CALLER_LANGUAGE_TIME_ZONE_HEADER` | `Timezone`        | its header         |
 
 In code: `languageReader.settings.configure({ header: 'Language' })`; code wins over the
 environment. The languages the application speaks (`allowed`) and aliases are set on

@@ -6,12 +6,24 @@ import type { CookieOptions } from '@leyyo/server';
 import { HTTP_REQUEST, HTTP_RESPONSE } from '@leyyo/server';
 import { CallerCsrfConfig } from './config/csrf.config.ts';
 import { csrfContext } from './csrf.ctx.ts';
+import { CrossSiteRequestError } from './errors/cross-site-request.error.ts';
 
 /** The media types of a form a browser posts; only they carry the token in a field. */
 const FORM_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data'];
 
 /** The prefix of a cookie the browser keeps to this host only, sent only over HTTPS. */
 const HOST_PREFIX = '__Host-';
+
+/** The `Sec-Fetch-Site` values a browser sends; another value counts as no header. */
+const FETCH_SITES: ReadonlySet<string> = new Set([
+  'cross-site',
+  'same-site',
+  'same-origin',
+  'none',
+]);
+
+/** The `Sec-Fetch-Site` values that pass without a token: the page's own origin, or the user. */
+const TRUSTED_SITES: ReadonlySet<string> = new Set(['same-origin', 'none']);
 
 /** The purpose of the session binding of a token, with the key ring of `@leyyo/protect`. */
 const PURPOSE = 'caller.csrf';
@@ -50,13 +62,26 @@ export interface CsrfGuard {
    */
   renew(ctx: HandlerContext): string;
   /**
-   * Whether the call of `ctx` may pass: a safe method, or the token sent back equal to the
-   * cookie's and, when the call has a session (`caller.sessionId`), bound to that session. The token comes in the `Csrf-Token` header, or in the field `_csrf` of a form
-   * (url-encoded or multipart), which a plain HTML form can send; the header wins when both are
-   * there. A call that passes has its token in the context (`csrfContext.token`), a safe one gets
-   * one (`token`), so its page can write it into a form.
+   * Whether the call of `ctx` may pass. A safe method always passes. For one that changes
+   * something the browser's Fetch Metadata decides first (`shouldUseFetchMetadata`, a resource
+   * isolation policy): `Sec-Fetch-Site: same-origin` or `none` passes without a token, as no other
+   * site can make a browser send it (a forbidden header name, which scripts cannot set);
+   * `cross-site` is refused, whatever its `Sec-Fetch-Mode` and `Sec-Fetch-Dest` (a cross-site form
+   * post is a navigation, and the classic CSRF), unless its `Origin` is in `crossSiteOrigins`.
+   * Everything else falls back to the token: `same-site` (a sibling subdomain, such as an app on
+   * `app.example.com` calling `api.example.com`), an allowed origin, and a browser or client that
+   * sends no `Sec-Fetch-Site`. The token passes when it equals the cookie's and, when the call has
+   * a session (`caller.sessionId`), is bound to that session; it comes in the `Csrf-Token` header,
+   * or in the field `_csrf` of a form (url-encoded or multipart), which a plain HTML form can send;
+   * the header wins when both are there. A call that passes by its token has it in the context
+   * (`csrfContext.token`), a safe one gets one (`token`), so its page can write it into a form.
+   * @throws {CrossSiteRequestError} for a cross-site call that changes something; params `site`,
+   * `mode`, `dest`.
    * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` for a safe call without protection
    * and `CALLER_COOKIE_SECRETS`.
+   * @see W3C Fetch Metadata Request Headers 2
+   * @see W3C Fetch Metadata Request Headers 5
+   * @see Fetch Standard 2.2.2
    */
   verify(ctx: HandlerContext): boolean;
 }
@@ -106,6 +131,9 @@ class CsrfGuardImpl implements CsrfGuard {
       this._keep(this.token(ctx));
       return true;
     }
+    if (settings.shouldUseFetchMetadata && this._isTrustedSite(request.headers, settings)) {
+      return true;
+    }
     const expected = cookieJar.read(ctx).signed[this._cookie(settings.cookieName).name];
     const given =
       request.headers[settings.headerName.toLowerCase()] ??
@@ -118,6 +146,44 @@ class CsrfGuardImpl implements CsrfGuard {
       this._keep(expected);
     }
     return isValid;
+  }
+
+  /**
+   * Whether Fetch Metadata lets the call pass without a token: `true` for `same-origin` and
+   * `none`, `false` for the token to decide (`same-site`, an allowed cross-site origin, no or an
+   * unknown `Sec-Fetch-Site`).
+   * @throws {CrossSiteRequestError} for `cross-site` from an origin not allowed.
+   */
+  private _isTrustedSite(
+    headers: Readonly<Record<string, string | undefined>>,
+    settings: CallerCsrfConfig,
+  ): boolean {
+    const site = headers['sec-fetch-site']?.trim().toLowerCase();
+    if (site === undefined || !FETCH_SITES.has(site)) {
+      return false;
+    }
+    if (TRUSTED_SITES.has(site)) {
+      return true;
+    }
+    if (site === 'cross-site' && !this._isAllowedOrigin(headers['origin'], settings)) {
+      throw new CrossSiteRequestError({
+        site,
+        mode: headers['sec-fetch-mode'] ?? '',
+        dest: headers['sec-fetch-dest'] ?? '',
+      });
+    }
+    return false;
+  }
+
+  /** Whether `origin` (`https://partner.example`) is one of `crossSiteOrigins`, in any case. */
+  private _isAllowedOrigin(origin: string | undefined, settings: CallerCsrfConfig): boolean {
+    const given = origin?.trim().toLowerCase().replace(/\/+$/, '');
+    return (
+      given !== undefined &&
+      given !== '' &&
+      given !== 'null' &&
+      settings.crossSiteOrigins.some((o) => o.trim().toLowerCase().replace(/\/+$/, '') === given)
+    );
   }
 
   /**

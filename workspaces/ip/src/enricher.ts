@@ -27,7 +27,8 @@ const def = defineCallerEnricher('leyyo.caller.CallerIp', async (ctx) => {
     if (location?.country !== undefined) {
       caller.set('country', location.country);
     }
-    if (location?.timeZone !== undefined) {
+    // The zone the caller stated in its `Timezone` header (`@CallerLanguage`) wins over a guess.
+    if (location?.timeZone !== undefined && caller.isTimeZoneStated !== true) {
       caller.set('timeZone', location.timeZone);
     }
   }
@@ -35,7 +36,7 @@ const def = defineCallerEnricher('leyyo.caller.CallerIp', async (ctx) => {
 
 /**
  * Middleware that writes `caller.ip`, `caller.isKnownIp`, `caller.isVpn`, `caller.country` and
- * `caller.timeZone` (only `caller.ip` while `@CallerFromGateway` of `@leyyo/caller-gateway` fills the
+ * `caller.timeZone` (not over a zone the caller stated in `Timezone`; only `caller.ip` while `@CallerFromGateway` of `@leyyo/caller-gateway` fills the
  * others): `@CallerIp()` on a controller or a route, or
  * `pipeline.use(registry.get(CallerIp))` for every call.
  */

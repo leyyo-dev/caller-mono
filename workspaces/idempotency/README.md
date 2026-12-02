@@ -1,0 +1,133 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                    ░██░██
+                    ░██░██
+ ░███████  ░██████  ░██░██ ░███████ ░██░████
+░██    ░██      ░██ ░██░██░██    ░██░███
+░██        ░███████ ░██░██░█████████░██
+░██    ░██░██   ░██ ░██░██░██       ░██
+ ░███████  ░█████░██░██░██ ░███████ ░██
+
+░██       ░██                                               ░██
+          ░██                                               ░██
+░██ ░████████ ░███████ ░█████████████ ░████████  ░███████░████████░███████ ░████████  ░███████ ░██    ░██
+░██░██    ░██░██    ░██░██   ░██   ░██░██    ░██░██    ░██  ░██  ░██    ░██░██    ░██░██    ░██░██    ░██
+░██░██    ░██░█████████░██   ░██   ░██░██    ░██░██    ░██  ░██  ░█████████░██    ░██░██       ░██    ░██
+░██░██   ░███░██       ░██   ░██   ░██░███   ░██░██    ░██  ░██  ░██       ░██    ░██░██    ░██░██   ░███
+░██ ░█████░██ ░███████ ░██   ░██   ░██░██░█████  ░███████    ░████░███████ ░██    ░██ ░███████  ░█████░██
+                                      ░██                                                             ░██
+                                      ░██                                                       ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 caller
+🟩 middleware
+🟩 idempotency
+🟩 idempotency-key
+🟩 experimental
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+Stability: experimental — 0.x, the API may still change.
+
+# @leyyo/caller-idempotency
+
+Idempotent routes by the `Idempotency-Key` header (IETF draft): the first call with a key runs and
+its answer is kept; a repeat with the same request gets that answer again, one with another
+request is refused with 422, one while the first still runs with 409. Transport-agnostic: it works
+on every provider of `@leyyo/server` and the function platforms, through the call layer of
+`@leyyo/core`.
+
+```ts
+import { pipeline } from '@leyyo/core';
+import { locks } from '@leyyo/lock';
+import { idempotency, Idempotent } from '@leyyo/caller-idempotency';
+
+idempotency.use(store); // where the answers are kept (see "Stores")
+locks.use(lockStore); // the running calls are held with leases of @leyyo/lock
+idempotency.useTenant(() => tenantContext.id); // optional: keys never meet across tenants
+
+@Post('/payments')
+@Idempotent({ required: true }) // or @Idempotent({ ttlMs: 3_600_000 })
+@Input(PaymentInput)
+@Output(PaymentDto)
+pay(input: PaymentInput): Promise<PaymentDto> { ... }
+```
+
+## What a call gets
+
+| Call                                                 | Answer                                                                |
+| ---------------------------------------------------- | --------------------------------------------------------------------- |
+| no key                                               | runs as usual; 400 `IdempotencyKeyMissingError` with `required: true` |
+| a key that is empty, too long or not printable ASCII | 400 `IdempotencyKeyInvalidError`                                      |
+| a new key                                            | runs; a success or a 4xx is kept, a 5xx frees the key                 |
+| the key again, same body and route parameters        | the kept answer: status, kept headers, body (or the same 4xx error)   |
+| the key again, another body or route parameters      | 422 `IdempotencyKeyReusedError`                                       |
+| the key again while the first call runs              | 409 `IdempotencyKeyRunningError`, `Retry-After`                       |
+| the key of a call whose pod died                     | taken over once the lease of the dead call ended, and run             |
+
+A replay carries `Idempotent-Replayed: true`, the key header as it came and
+`Cache-Status: leyyo-idempotency; hit` (RFC 9211).
+
+- **Scope.** A key belongs to the tenant (when `useTenant` is set), the caller (`caller.userId`,
+  else `caller.clientId`, of `@leyyo/caller`; never the IP) and the route. A caller without an
+  identity shares the keys of the route with every other one. The store keeps only a SHA-256 of
+  the scope and the key.
+- **The request** is told apart by a SHA-256 of its body and route parameters, object keys sorted,
+  so the order of the fields never counts. Uploaded files are not part of it.
+- **The key** may be sent as the draft writes it, a quoted sf-string (`Idempotency-Key: "8e03"`),
+  or bare; both are the same key. It is read from the header only, never from the query.
+- **The kept answer**: the status the handler set (none: the route's default again), its media
+  type, the headers of `CALLER_IDEMPOTENCY_KEPT_HEADERS` (never `Set-Cookie`) and the body; a 4xx
+  keeps the error's name, params and status, and is answered in the language of the repeat.
+  Streams are not kept: the key is freed.
+- **Personal data.** Fields of the answer marked `@Pii` or `@Secret` are encrypted with
+  `@leyyo/protect` before they reach the store, and decrypted on the replay. Set up
+  `@leyyo/protect` for routes whose answers hold them; without a loaded key ring such an answer is
+  sent but not kept (logged as `leyyo.caller.idempotency.no-protection`), so a repeat runs again.
+- **Running calls** are held by a lease of `@leyyo/lock` (`CALLER_IDEMPOTENCY_LEASE_MS`), renewed
+  while the handler runs. A handler that runs longer than a lease whose renewals failed loses the
+  key to the next call; its own answer is then not written over the newer one.
+
+## Stores
+
+The store comes from the application: `idempotency.use(store)`, an `IdempotencyStore` (`now`,
+`get`, `insert` if absent, `update` and `remove` by revision, each record with its time to live).
+Answers are data that must survive, so the store is durable, never a cache only; there is no
+Redis store. A records store on the shared system records of leyyo/entity-mono comes next. In
+tests: `memoryIdempotencyStore()` of `@leyyo/caller-testing`, whose `idempotencyStoreSuite` (under
+`@leyyo/caller-testing/suite`) also checks a store of your own.
+
+## Config
+
+| Key                                      | Default                                                                 | What                                             |
+| ---------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------ |
+| `CALLER_IDEMPOTENCY`                     | on                                                                      | `off`: every call runs, nothing is kept          |
+| `CALLER_IDEMPOTENCY_TTL_MS`              | `86400000`                                                              | how long the answer of a key is kept (24 h)      |
+| `CALLER_IDEMPOTENCY_LEASE_MS`            | `30000`                                                                 | the lease of a running call, renewed every third |
+| `CALLER_IDEMPOTENCY_RETRY_AFTER_SECONDS` | `1`                                                                     | `Retry-After` of the 409                         |
+| `CALLER_IDEMPOTENCY_HEADER`              | `Idempotency-Key`                                                       | the header of the key                            |
+| `CALLER_IDEMPOTENCY_MAX_KEY_LENGTH`      | `255`                                                                   | the longest key                                  |
+| `CALLER_IDEMPOTENCY_KEPT_HEADERS`        | `Location;Content-Location;ETag;Last-Modified;Link;Content-Disposition` | the headers of the handler kept with the answer  |
+| `CALLER_IDEMPOTENCY_CACHE_NAME`          | `leyyo-idempotency`                                                     | the cache name in `Cache-Status`                 |
+
+`idempotency.settings.configure({ ... })` sets them in code, over the environment. A header or
+cache name that is not a token of RFC 9110, or a number below 1, fails the config load.
+
+## Errors
+
+| Error                        | Status | When                                              |
+| ---------------------------- | ------ | ------------------------------------------------- |
+| `IdempotencyKeyMissingError` | 400    | a `required` route got no key                     |
+| `IdempotencyKeyInvalidError` | 400    | the key is empty, too long or not printable ASCII |
+| `IdempotencyKeyReusedError`  | 422    | the key was used with another request             |
+| `IdempotencyKeyRunningError` | 409    | the first call with the key still runs            |
+
+Developer errors: `leyyo.caller.idempotency.no-store`, `store-set`, `no-protection`,
+`invalid-header`, `invalid-number`; and those of `@leyyo/lock` without a lock store.
