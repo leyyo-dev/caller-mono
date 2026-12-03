@@ -52,6 +52,8 @@ export interface Idempotency {
   readonly settings: CallerSettings<CallerIdempotencyConfig>;
   /** Whether a store is attached. */
   readonly isConfigured: boolean;
+  /** The name of the attached store (`memory` for the test store); `undefined` without one. */
+  readonly storeName: string | undefined;
   /**
    * Attaches the store of the keys, once, before the first call.
    * @throws {DeveloperError} `leyyo.caller.idempotency.store-set` when one is attached already.
@@ -151,6 +153,10 @@ class IdempotencyImpl implements Idempotency {
 
   get isConfigured(): boolean {
     return this._store !== undefined;
+  }
+
+  get storeName(): string | undefined {
+    return this._store?.name;
   }
 
   use(store: IdempotencyStore): void {

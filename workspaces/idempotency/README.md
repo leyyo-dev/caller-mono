@@ -76,6 +76,12 @@ pay(input: PaymentInput): Promise<PaymentDto> { ... }
 A replay carries `Idempotent-Replayed: true`, the key header as it came and
 `Cache-Status: leyyo-idempotency; hit` (RFC 9211).
 
+Only what the handler answers is kept. An input that fails its checks (422
+`leyyo.core.ValidationError`, a 400 of the body) is refused before `@Idempotent` runs, so it is not
+kept: the same invalid body answers the same error again without `Idempotent-Replayed`, and a
+corrected body under the same key runs. A 5xx frees the key, so a retry after a failure that came
+after a side effect runs it again; keep such work behind an outbox or make it idempotent itself.
+
 - **Scope.** A key belongs to the tenant (when `useTenant` is set), the caller (`caller.userId`,
   else `caller.clientId`, of `@leyyo/caller`; never the IP) and the route (caller-t255, caller-t348). A caller without an
   identity shares the keys of the route with every other one. The store keeps only a SHA-256 of
@@ -177,6 +183,12 @@ Redis store. The durable store is `recordsIdempotencyStore()` of
 `@leyyo/caller-idempotency-records`, on the system records of `@leyyo/entity-records` (any entity
 store). In tests: `memoryIdempotencyStore()` of `@leyyo/caller-testing`, whose `idempotencyStoreSuite` (under
 `@leyyo/caller-testing/suite`) also checks a store of your own.
+
+The start checks the setup (`IdempotencyHost`, an `@OnVerify` hook that joins when the package is
+imported): `@Idempotent` on a class with no store attached stops the start with
+`leyyo.caller.idempotency.no-store`, and the memory store in production (`DEPLOY_ENV`, by
+`deployment.environment`) is logged as a warning, since it is lost on a restart and not shared by
+the pods.
 
 ## Config
 

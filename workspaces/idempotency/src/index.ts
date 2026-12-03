@@ -13,4 +13,5 @@ export {
   type IdempotentOptions,
 } from './idempotency.ts';
 export type { IdempotencyStore, StoredIdempotencyRecord } from './store.ts';
+export { IdempotencyHost } from './idempotency.host.ts';
 export { Idempotent } from './interceptor.ts';
