@@ -45,7 +45,15 @@ export function idempotencyStoreSuite(
     return {
       store: given.store,
       advance: async (ms) => {
-        await (advance === undefined ? sleep(ms) : advance(ms));
+        if (advance !== undefined) {
+          await advance(ms);
+          return;
+        }
+        // A timer may wake a millisecond before Date.now() has moved on by `ms`: wait until it has.
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          await sleep(end - Date.now());
+        }
       },
     };
   };
