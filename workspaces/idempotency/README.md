@@ -113,7 +113,8 @@ import '@leyyo/caller-idempotency'; // defines the format
 
 class SendReceipt {
   @Field('leyyo.caller.IdempotencyKey') requestId!: string; // printable ASCII
-  @Field('leyyo.core.PlainText') orderId!: string;
+  @Field('leyyo.core.PlainText')
+  orderId!: string;
 }
 
 @Worker()
