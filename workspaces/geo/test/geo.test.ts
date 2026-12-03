@@ -92,6 +92,33 @@ describe('validators', () => {
     assert.equal(passes(IsTimeZone(), 'Europe/Istanbul'), true);
     assert.equal(passes(IsTimeZone(), 'GMT+3'), false);
   });
+
+  test('[caller-t346] a value that passes a validator is always found by geo', () => {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    let countries = 0;
+    for (const first of letters) {
+      for (const second of letters) {
+        const code = first + second;
+        if (passes(IsCountry(), code)) {
+          countries++;
+          assert.notEqual(geo.findCountry(code), undefined, code);
+        }
+      }
+    }
+    assert.equal(countries, geo.countries().length);
+    const currencies = [...currencyCodes.codes(), 'XXA', 'EUR', 'eur'];
+    for (const code of currencies) {
+      if (passes(IsCurrency(), code)) {
+        assert.notEqual(geo.findCurrency(code), undefined, code);
+      }
+    }
+    const zones = [...Object.keys(countriesAndTimezones.getAllTimezones()), 'GMT+3', 'Mars/Base'];
+    for (const name of zones) {
+      if (passes(IsTimeZone(), name)) {
+        assert.notEqual(geo.findTimeZone(name), undefined, name);
+      }
+    }
+  });
 });
 
 describe('libraries', () => {

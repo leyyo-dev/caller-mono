@@ -87,6 +87,20 @@ describe('the records idempotency store', () => {
     assert.deepEqual(raw?.value, { value: { state: 'running' }, expiresAt: clock.now() + 60_000 });
   });
 
+  test("[caller-t350] a record's end comes from the store's clock, never from the pod's", async () => {
+    // The database's clock is an hour ahead of the pod's.
+    const clock = fakeClock();
+    clock.advance(3_600_000);
+    const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);
+    await store.insert(KEY, { n: 1 }, 60_000);
+    const raw = await store.records.collection.get(KEY);
+    assert.deepEqual(raw?.value, { value: { n: 1 }, expiresAt: clock.now() + 60_000 });
+    assert.deepEqual((await store.get(KEY))?.value, { n: 1 });
+    // The store's clock passes the end; the pod's has not moved.
+    clock.advance(61_000);
+    assert.equal(await store.get(KEY), undefined);
+  });
+
   test('[caller-t297] expire removes the ended records and leaves the live ones', async () => {
     const clock = fakeClock();
     const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);

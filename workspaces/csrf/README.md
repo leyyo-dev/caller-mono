@@ -104,7 +104,7 @@ to it; the default (`strip`) drops it.
 - With the session package, `regenerate()` and `destroy()` need `CALLER_COOKIE_SECRETS` or
   `@leyyo/protect` while this package is loaded: without them they fail with
   `leyyo.caller.cookie.no-secret`.
-- `GET`, `HEAD` and `OPTIONS` are never checked (`CALLER_CSRF_SAFE_METHODS`).
+- `GET`, `HEAD` and `OPTIONS` are never checked (`CALLER_CSRF_SAFE_METHODS`; caller-t353).
 - Fetch Metadata first (W3C Fetch Metadata Request Headers, a resource isolation policy): a
   browser says where a call comes from in `Sec-Fetch-Site`, a header no page can set. A call that
   changes something with `same-origin` (the page's own origin) or `none` (started by the user)

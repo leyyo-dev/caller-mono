@@ -112,6 +112,31 @@ describe('the records session store', () => {
     assert.deepEqual((await store.get(OTHER))?.data, { user: 'u2' });
   });
 
+  test('[caller-t355] never reads, moves or drops the collection of the old document store', async () => {
+    const clock = fakeClock();
+    const entity = MemoryEntityStore.create('sessions-old').clock(clock.now).attach();
+    await entity.connect();
+    // What sessionStores.document('sessions') of @leyyo/caller-session up to 2.0.17 left behind.
+    const old = entity.docs('sessions');
+    old.set(ID, { value: { data: { user: 'old' }, expiresAt: clock.now() + 60_000 }, cas: '1' });
+    old.set(OTHER, { value: { data: { user: 'ended' }, expiresAt: clock.now() - 1 }, cas: '2' });
+    const before = structuredClone([...old.entries()]);
+    const store = recordsSessionStore({ store: 'sessions-old' });
+    await store.open();
+    await store.ensure();
+    // The ids of the old sessions are not found, and nothing written to them reaches the old table.
+    assert.equal(await store.get(ID), undefined);
+    assert.equal(
+      await store.update(ID, { data: { user: 'new' }, expiresAt: clock.now() + 1000 }),
+      false,
+    );
+    await store.set(ID, { data: { user: 'new' }, expiresAt: clock.now() + 1000 });
+    await store.destroy(OTHER);
+    clock.advance(2000);
+    await store.sweep(clock.now(), 10);
+    assert.deepEqual([...entity.docs('sessions').entries()], before);
+  });
+
   test("[caller-t312] the middleware takes the session's times from the store's clock, not the pod's", async () => {
     // The database's clock is an hour ahead of the pod's.
     const clock = fakeClock(Date.now() + 3_600_000);

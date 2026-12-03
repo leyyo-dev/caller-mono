@@ -66,7 +66,7 @@ form (alpha-2 / alpha codes in upper case, IANA names).
 | `leyyo.rule.IsCountry`   | alpha-2, or alpha-3 with `{ alpha: 3 }`; lower case passes too (`tr`) | validator.js      |
 
 Use this one when the value is looked up with `geo` afterwards (the same data, so a code that
-passes is always found) or must be stored in one form. Use the one of `@leyyo/rule-format` for a
+passes is always found, caller-t346) or must be stored in one form. Use the one of `@leyyo/rule-format` for a
 plain code field that needs alpha-3 or a looser case, or when the application does not need `geo`;
 it also puts its pattern and samples into the schema.
 
@@ -76,4 +76,4 @@ it also puts its pattern and samples into the schema.
 the currencies every multi-currency amount is stored in (`MoneyDimension`, `@Exchange` of
 `@leyyo/entity`).
 `ExchangeCurrencyItems` is its runtime list; the names are in `assets/i18n/en.json`. The list may
-grow, never shrink: a test fails when a published value is gone.
+grow, never shrink: a test fails when a published value is gone (caller-t126).

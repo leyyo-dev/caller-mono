@@ -163,6 +163,35 @@ describe('limits', () => {
     testMatch.like(warned[0]?.fields, { bucket: 'hang', timeoutMs: 20 });
   });
 
+  test('[caller-t352] a late Redis answer still counts the call the instance counted: strict, never loose', async () => {
+    rateLimiter.settings.configure({ redisTimeoutMs: 20 });
+    let redisCount = 0;
+    rateLimiter.useRedis({
+      client: {
+        status: 'ready',
+        defineCommand: () => undefined,
+        // A Redis that answers, but only after the timeout.
+        rlflxIncr: ([, points]: string[]): Promise<[number, number]> => {
+          redisCount += Number(points);
+          const count = redisCount;
+          return new Promise((resolve) =>
+            setTimeout(() => {
+              resolve([count, 60_000]);
+            }, 60),
+          );
+        },
+      },
+    });
+    const options = { bucket: 'late', points: 1, windowMs: 60_000 };
+    assert.equal((await call(options)).error, undefined);
+    await testTool.settle(80);
+    // Counted by the instance and by Redis alike.
+    assert.equal(redisCount, 1);
+    assert.ok((await call(options)).error instanceof TooManyRequestsError);
+    await testTool.settle(80);
+    assert.equal(redisCount, 2);
+  });
+
   test('[caller-t167] an unknown CALLER_LIMIT_BY fails the load and configure', () => {
     assert.throws(
       () => config.load({ sources: [testTool.source({ CALLER_LIMIT_BY: 'usr' })] }),

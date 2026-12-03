@@ -83,7 +83,7 @@ its body `{ value, expiresAt }`: the value as idempotency wrote it and the time 
   a write by revision alone would also take an ended record nobody wrote over, which the contract
   of `IdempotencyStore` treats as absent.
 - **Times** come from the store's clock, never from the pod's, so every pod ends a record at the
-  same moment.
+  same moment (caller-t350).
 - **Expiry.** The store is a loop of `@leyyo/entity` (`EntityLoop`): `entityLoops.add(store)`
   starts it when the application is ready (it checks the entity store, then removes the ended
   records every `expireEveryMs`) and stops it when the application drains; on a platform cron

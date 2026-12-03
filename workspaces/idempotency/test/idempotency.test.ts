@@ -41,6 +41,13 @@ class OrderInput {
   @Field('leyyo.core.Integer') qty!: number;
 }
 
+/** An order input that carries its key in a field of the key format. */
+class KeyedOrderInput {
+  @Field('leyyo.core.PlainText') shop!: string;
+  @Field('leyyo.caller.IdempotencyKey') requestId!: string;
+  @Field('leyyo.core.PlainText') item!: string;
+}
+
 class OrderDto {
   @Field('leyyo.core.PlainText') id!: string;
   @Field('leyyo.core.PlainText') item!: string;
@@ -79,6 +86,22 @@ class OrderController {
       email: 'buyer@shop.example',
     });
     return order;
+  }
+
+  @Post('/:shop/keyed')
+  @Idempotent()
+  @Input(KeyedOrderInput)
+  @Output(OrderDto)
+  keyed(input: KeyedOrderInput): Promise<OrderDto> {
+    handler.runs++;
+    return Promise.resolve(
+      Object.assign(new OrderDto(), {
+        id: `o-k${String(handler.runs)}`,
+        item: input.item,
+        qty: 1,
+        email: 'a@b.example',
+      }),
+    );
   }
 
   @Post('/:shop/strict')
@@ -231,6 +254,49 @@ describe('replays', () => {
     assert.equal(handler.runs, 1);
   });
 
+  test('[caller-t347] the key is read from the header only, never from the query', async () => {
+    await open();
+    const query = { '--idempotency-key': 'k-q', 'idempotency-key': 'k-q' };
+    const first = await server.inject({
+      method: 'POST',
+      path: '/orders/main',
+      query,
+      headers: { 'content-type': 'application/json' },
+      body: { item: 'tyre', qty: 2 },
+    });
+    const second = await server.inject({
+      method: 'POST',
+      path: '/orders/main',
+      query,
+      headers: { 'content-type': 'application/json' },
+      body: { item: 'tyre', qty: 2 },
+    });
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 201);
+    assert.equal(second.headers['Idempotent-Replayed'], undefined);
+    assert.equal(handler.runs, 2);
+    assert.equal(store.size, 0);
+  });
+
+  test('[caller-t349] a key from a field of the input is never echoed as a header', async () => {
+    await open();
+    const body = { requestId: 'r-1', item: 'tyre' };
+    const keyed = (): ReturnType<MemoryHttpProvider['inject']> =>
+      server.inject({
+        method: 'POST',
+        path: '/orders/main/keyed',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+    const first = await keyed();
+    const second = await keyed();
+    assert.equal(first.status, 201);
+    assert.equal(handler.runs, 1);
+    assert.equal(second.headers['Idempotent-Replayed'], 'true');
+    assert.deepEqual(second.body, first.body);
+    assert.equal(second.headers['Idempotency-Key'], undefined);
+  });
+
   test('[caller-t249] a quoted key (an sf-string, as the draft writes it) is the same key as a bare one', async () => {
     await open();
     await post('"k-6"');
@@ -325,6 +391,25 @@ describe('keys', () => {
     await post('k-10', undefined, { user: 'u1', tenant: 't2' });
     await post('k-10', undefined, { tenant: 't1' });
     assert.equal(handler.runs, 4);
+  });
+});
+
+describe('scope without an identity', () => {
+  test('[caller-t348] the address never scopes a key: callers without an identity share it across IPs', async () => {
+    await open();
+    const from = (ip: string): ReturnType<MemoryHttpProvider['inject']> =>
+      server.inject({
+        method: 'POST',
+        path: '/orders/main',
+        headers: { 'content-type': 'application/json', 'idempotency-key': 'k-ip' },
+        body: { item: 'tyre', qty: 2 },
+        ip,
+      });
+    const first = await from('198.51.100.1');
+    const other = await from('203.0.113.9');
+    assert.equal(first.status, 201);
+    assert.equal(other.headers['Idempotent-Replayed'], 'true');
+    assert.equal(handler.runs, 1);
   });
 });
 

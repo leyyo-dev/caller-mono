@@ -73,7 +73,7 @@ caller.locale; // 'pt-BR' with @leyyo/i18n-locale, 'pt' without it
 The caller's time zone comes from its `Timezone` header, an IANA name (`Timezone:
 Europe/Istanbul`): checked against the time zones the runtime knows (`Intl`) and written as the
 runtime names it into `caller.timeZone`, with `caller.isTimeZoneStated: true`; the zone of the IP
-(`@leyyo/caller-ip`) never replaces it, whatever the order of the two. Offsets (`+03:00`), unknown
+(`@leyyo/caller-ip`) never replaces it, whatever the order of the two (caller-t291, caller-t351). Offsets (`+03:00`), unknown
 names and anything else are ignored (caller-t288 to caller-t291). `languageReader.timeZoneOf(value)`
 gives the name outside a call.
 

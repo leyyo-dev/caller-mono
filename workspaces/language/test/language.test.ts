@@ -10,6 +10,7 @@ import {
   testResets,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
+import { caller } from '@leyyo/caller';
 import { CallerLanguage, languageReader } from '@leyyo/caller-language';
 import { locales } from '@leyyo/i18n-locale';
 import { enrich, inCall } from '../../../test/support.ts';
@@ -153,6 +154,16 @@ describe('the Timezone header', () => {
     }
     const { fields } = await enrich(CallerLanguage, { headers: { timezone: 'Nowhere/Land' } });
     assert.ok(!('timeZone' in fields) && !('isTimeZoneStated' in fields));
+  });
+
+  test('[caller-t351] a stated zone replaces the zone of the IP written before it', async () => {
+    const { result } = await inCall({ headers: { timezone: 'Asia/Tokyo' } }, async (ctx) => {
+      // What @CallerIp writes for the location of the address, before @CallerLanguage runs.
+      caller.set('timeZone', 'Europe/Istanbul');
+      await registry.get(CallerLanguage).invoke(ctx, undefined);
+      return { timeZone: caller.timeZone, isTimeZoneStated: caller.isTimeZoneStated };
+    });
+    testMatch.same(result, { timeZone: 'Asia/Tokyo', isTimeZoneStated: true });
   });
 
   test('[caller-t290] CALLER_LANGUAGE_TIME_ZONE_HEADER renames the header; HAS_TIME_ZONE=false reads none', async () => {

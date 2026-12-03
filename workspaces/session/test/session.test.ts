@@ -262,6 +262,27 @@ describe('sessions', () => {
     testMatch.like(full[0]?.fields, { maxRecords: 3 });
   });
 
+  test('[caller-t354] a full memory store warns at most once a minute, with the sessions evicted since', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const lines = logger.$testCapture();
+    const store = sessionStores.memory({ maxRecords: 1 });
+    const record = (): { data: Record<string, unknown>; expiresAt: number } => ({
+      data: { n: 1 },
+      expiresAt: Date.now() + 600_000,
+    });
+    for (let index = 0; index < 4; index++) {
+      await store.set(`s-${String(index)}`, record());
+    }
+    assert.equal(store.evicted, 3);
+    const full = (): typeof lines =>
+      lines.filter((l) => l.message === 'session store full, sessions evicted');
+    assert.equal(full().length, 1);
+    vi.setSystemTime(Date.now() + 61_000);
+    await store.set('s-4', record());
+    assert.equal(full().length, 2);
+    testMatch.like(full()[1]?.fields, { evicted: 3 });
+  });
+
   test('[caller-t197] the memory store warns once outside a local run; never on a developer machine', async () => {
     const lines = logger.$testCapture();
     const warned = (): number =>

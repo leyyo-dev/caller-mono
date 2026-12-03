@@ -96,6 +96,18 @@ describe('the double-submit token', () => {
     assert.equal((await call('POST', {})).error, undefined);
   });
 
+  test('[caller-t353] GET, HEAD and OPTIONS are never checked: no token, a wrong one or cross-site', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    // HEAD and OPTIONS reach the check at run time; the type lists only the methods of a route.
+    const safe: readonly string[] = ['GET', 'HEAD', 'OPTIONS'];
+    for (const method of safe) {
+      for (const headers of [{}, { 'csrf-token': 'other' }, { 'sec-fetch-site': 'cross-site' }]) {
+        assert.equal((await call(method as HttpMethod, headers)).error, undefined, method);
+      }
+    }
+    assert.ok((await call('POST', {})).error instanceof CsrfTokenError);
+  });
+
   test('[caller-t84] the cookie is __Host-csrf with Path=/ while Secure applies without a Domain', async () => {
     const options: unknown[] = [];
     const named = async (): Promise<string> => {

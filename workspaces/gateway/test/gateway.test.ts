@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   callLanguage,
@@ -303,6 +303,31 @@ describe('trusted gateways', () => {
       warning?.message,
       'the caller header of a peer that is not a trusted gateway is ignored',
     );
+  });
+
+  test('[caller-t345] the ignored header of an untrusted peer is warned about at most once a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Past the minute of any warning an earlier test gave.
+      vi.setSystemTime(Date.now() + 120_000);
+      const lines = logger.$testCapture();
+      const untrusted = { headers: { caller: 'country=TR' }, peer: '198.51.100.9' };
+      for (let index = 0; index < 3; index++) {
+        testMatch.same((await enrich(CallerFromGateway, untrusted)).fields, {});
+      }
+      const warned = (): typeof lines =>
+        lines.filter(
+          (l) =>
+            l.message === 'the caller header of a peer that is not a trusted gateway is ignored',
+        );
+      assert.equal(warned().length, 1);
+      vi.setSystemTime(Date.now() + 61_000);
+      await enrich(CallerFromGateway, untrusted);
+      assert.equal(warned().length, 2);
+      testMatch.like(warned()[1]?.fields, { ignoredSince: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('[caller-t113] without a trusted list, or without a peer, the header is never believed', async () => {

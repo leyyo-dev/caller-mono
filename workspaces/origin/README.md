@@ -102,7 +102,7 @@ host ends with `ForbiddenOriginError` (403, params `host`), in HTTP, GraphQL, We
 upgrade request) and gRPC calls. Off, every call passes, so the switch can be turned on per
 environment. An HTTP call that changes something (not `CALLER_ORIGIN_SAFE_METHODS`) without a
 host (no `Origin` and no `Referer`, or `Origin: null`) ends with `MissingOriginError` (403, params
-`method`): a browser always sends `Origin` with such a call, and a page that hides it must not get
+`method`; caller-t183): a browser always sends `Origin` with such a call, and a page that hides it must not get
 past the check. Safe calls and calls without an HTTP request (gRPC, a WebSocket message) pass
 without the headers. `Origin` and `Referer` are read from the request only, never from their
-query stand-in. The check classifies the host itself and needs no `@CallerOrigin()`.
+query stand-in (caller-t182, caller-t183). The check classifies the host itself and needs no `@CallerOrigin()`.
