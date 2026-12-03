@@ -309,13 +309,16 @@ describe('the double-submit token', () => {
 });
 
 class FormDto {
-  @Field('leyyo.core.PlainText') title!: string;
+  @Field('leyyo.core.PlainText')
+  title!: string;
 }
 
 /** The answer of a saved form: its title and the token of the call. */
 class FormSavedDto {
-  @Field('leyyo.core.PlainText') title!: string;
-  @Field('string | undefined') token: string | undefined;
+  @Field('leyyo.core.PlainText')
+  title!: string;
+  @Field('string | undefined')
+  token: string | undefined;
 }
 
 @HttpApi('/forms')

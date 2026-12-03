@@ -4,11 +4,13 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.caller.CallerAgentConfig', { prefix: 'CALLER_AGENT', switchable: true })
 export class CallerAgentConfig {
   /** The header read. */
-  @Field('leyyo.core.PlainText') header = 'User-Agent';
+  @Field('leyyo.core.PlainText')
+  header = 'User-Agent';
   /**
    * Reads the User-Agent Client Hints too (`Sec-CH-UA`, `Sec-CH-UA-Platform`,
    * `Sec-CH-UA-Mobile`): they win over what a reduced `User-Agent` says.
    * @see W3C User-Agent Client Hints
    */
-  @Field('boolean') hasClientHints = true;
+  @Field('boolean')
+  hasClientHints = true;
 }

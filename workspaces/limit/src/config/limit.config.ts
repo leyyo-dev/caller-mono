@@ -57,23 +57,27 @@ import { RateLimitFieldItems, type RateLimitField } from '../rate-limit-field.ts
 })
 export class CallerLimitConfig {
   /** Calls a caller may make in a window. */
-  @Field('leyyo.core.Integer') points = 100;
+  @Field('leyyo.core.Integer')
+  points = 100;
   /** The window in milliseconds. */
-  @Field('leyyo.core.Integer') windowMs = 60_000;
+  @Field('leyyo.core.Integer')
+  windowMs = 60_000;
   /**
    * Who counts as one caller: `ip` (default), `user`, `client` or `session`. Calls whose field is
    * not set (no user on a login route, no `@CallerIp()` before) follow `anonymous`.
    */
   // Typed by the literal, so an unknown value fails the load at the field's check; `validate`
   // still refuses one given to `configure(...)` in code, naming CALLER_LIMIT_BY.
-  @Field('leyyo.caller.RateLimitField') by: RateLimitField = 'ip';
+  @Field('leyyo.caller.RateLimitField')
+  by: RateLimitField = 'ip';
   /**
    * A call whose `by` field is not set: `by-ip` (default) counts it by its IP address, and lets it
    * through uncounted when the IP is unknown too; `skip` lets it through uncounted; `shared`
    * counts all such calls in one counter, so one client can use up the limit of all of them (on
    * platforms that give no IP, every caller). Calls let through are warned about once a minute.
    */
-  @Field('leyyo.caller.RateLimitAnonymous') anonymous: RateLimitAnonymous = 'by-ip';
+  @Field('leyyo.caller.RateLimitAnonymous')
+  anonymous: RateLimitAnonymous = 'by-ip';
   /**
    * How many leading bits of an IPv6 address are one caller, when a caller is counted by its IP
    * (`by: 'ip'`, or `anonymous: 'by-ip'`): 64 by default, so every address of one /64 shares a
@@ -85,22 +89,28 @@ export class CallerLimitConfig {
    * @see RFC 4291
    * @see RFC 6177
    */
-  @Field('leyyo.core.Integer') ipv6Prefix = 64;
+  @Field('leyyo.core.Integer')
+  ipv6Prefix = 64;
   /** Slowing down: calls after this many in a window wait; none by default. */
-  @Field('leyyo.core.Integer | undefined') delayAfter: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  delayAfter: number | undefined;
   /** How long each call over `delayAfter` waits more, in milliseconds. */
-  @Field('leyyo.core.Integer') delayMs = 100;
+  @Field('leyyo.core.Integer')
+  delayMs = 100;
   /** The longest wait of a slowed call, in milliseconds. */
-  @Field('leyyo.core.Integer') maxDelayMs = 5_000;
+  @Field('leyyo.core.Integer')
+  maxDelayMs = 5_000;
   /**
    * How long a counter in Redis may take, in milliseconds; one second by default, `0` waits
    * without a limit. A call Redis does not answer in time is counted by the instance instead.
    */
-  @Field('leyyo.core.Integer') redisTimeoutMs = 1_000;
+  @Field('leyyo.core.Integer')
+  redisTimeoutMs = 1_000;
   /**
    * Writes the standard `RateLimit-Policy` and `RateLimit` headers on every answer it counted,
    * `"app";q=100;w=60` and `"app";a=99;w=42` (the IETF draft's Structured Field form).
    * @see draft-ietf-httpapi-ratelimit-headers-12
    */
-  @Field('boolean') hasHeaders = true;
+  @Field('boolean')
+  hasHeaders = true;
 }

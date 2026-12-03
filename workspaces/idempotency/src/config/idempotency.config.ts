@@ -54,24 +54,30 @@ export class CallerIdempotencyConfig {
    * How long the answer of a key is kept, in milliseconds; 24 hours by default. A repeat after it
    * runs again. `@Idempotent({ ttlMs })` gives a route its own.
    */
-  @Field('leyyo.core.Integer') ttlMs = 86_400_000;
+  @Field('leyyo.core.Integer')
+  ttlMs = 86_400_000;
   /**
    * The lease of a running call, in milliseconds (30 seconds), renewed every third of it while the
    * handler runs; the key of a pod that died is taken over once its lease ended.
    */
-  @Field('leyyo.core.Integer') leaseMs = 30_000;
+  @Field('leyyo.core.Integer')
+  leaseMs = 30_000;
   /** The `Retry-After` of a 409 while the first call runs, in seconds. */
-  @Field('leyyo.core.Integer') retryAfterSeconds = 1;
+  @Field('leyyo.core.Integer')
+  retryAfterSeconds = 1;
   /** The header that carries the key (IETF draft `Idempotency-Key`). */
-  @Field('leyyo.core.PlainText') header = 'Idempotency-Key';
+  @Field('leyyo.core.PlainText')
+  header = 'Idempotency-Key';
   /** The longest key taken; a longer one is refused with 400. */
-  @Field('leyyo.core.Integer') maxKeyLength = 255;
+  @Field('leyyo.core.Integer')
+  maxKeyLength = 255;
   /**
    * The headers the handler set that are kept with the answer and sent again on a replay
    * (`Set-Cookie` never is: a cookie of the first call, a session among them, is not handed out
    * twice).
    */
-  @Field('List<leyyo.core.PlainText>') keptHeaders: string[] = [
+  @Field('List<leyyo.core.PlainText>')
+  keptHeaders: string[] = [
     'Location',
     'Content-Location',
     'ETag',
@@ -80,5 +86,6 @@ export class CallerIdempotencyConfig {
     'Content-Disposition',
   ];
   /** The cache name in `Cache-Status` of a replayed answer (RFC 9211). */
-  @Field('leyyo.core.PlainText') cacheName = 'leyyo-idempotency';
+  @Field('leyyo.core.PlainText')
+  cacheName = 'leyyo-idempotency';
 }

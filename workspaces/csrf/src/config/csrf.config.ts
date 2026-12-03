@@ -14,13 +14,17 @@ export class CallerCsrfConfig {
    * The cookie that holds the signed token; written as `__Host-<name>` when the cookie defaults
    * are `Secure` without a `Domain` (`CALLER_COOKIE_IS_SECURE`, `CALLER_COOKIE_DOMAIN`).
    */
-  @Field('leyyo.core.PlainText') cookieName = 'csrf';
+  @Field('leyyo.core.PlainText')
+  cookieName = 'csrf';
   /** The header the page sends the token back in; it wins over the form field. */
-  @Field('leyyo.core.PlainText') headerName = 'Csrf-Token';
+  @Field('leyyo.core.PlainText')
+  headerName = 'Csrf-Token';
   /** The field of a form (url-encoded or multipart) a plain HTML form sends the token back in. */
-  @Field('leyyo.core.PlainText') fieldName = '_csrf';
+  @Field('leyyo.core.PlainText')
+  fieldName = '_csrf';
   /** Methods that change nothing and are never checked. */
-  @Field('List<leyyo.core.PlainText>') safeMethods: string[] = ['GET', 'HEAD', 'OPTIONS'];
+  @Field('List<leyyo.core.PlainText>')
+  safeMethods: string[] = ['GET', 'HEAD', 'OPTIONS'];
   /**
    * Fetch Metadata first (a resource isolation policy): a call that changes something and whose
    * browser says `Sec-Fetch-Site: same-origin` (or `none`, typed by the user) passes without a
@@ -29,11 +33,13 @@ export class CallerCsrfConfig {
    * the header fall back to the token. `false` checks the token only, as before.
    * @see W3C Fetch Metadata Request Headers
    */
-  @Field('boolean') shouldUseFetchMetadata = true;
+  @Field('boolean')
+  shouldUseFetchMetadata = true;
   /**
    * Origins (`https://partner.example`) whose cross-site calls are not refused by Fetch Metadata
    * but checked by the token, as any other; none by default.
    * @see RFC 6454
    */
-  @Field('List<leyyo.core.PlainText>') crossSiteOrigins: string[] = [];
+  @Field('List<leyyo.core.PlainText>')
+  crossSiteOrigins: string[] = [];
 }

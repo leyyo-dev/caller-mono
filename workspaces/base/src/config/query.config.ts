@@ -8,5 +8,6 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.caller.CallerQueryConfig', { prefix: 'CALLER_QUERY', switchable: true })
 export class CallerQueryConfig {
   /** What a query key starts with to stand for a header. */
-  @Field('leyyo.core.PlainText') prefix = '--';
+  @Field('leyyo.core.PlainText')
+  prefix = '--';
 }

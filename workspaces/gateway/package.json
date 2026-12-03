@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-gateway",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "Caller middleware of the Leyyo platform: the caller fields a gateway works out once and sends in one header (Caller), written on the gateway and read in the apps behind it",
   "keywords": [
     "leyyo",

@@ -31,20 +31,27 @@ import {
 } from '@leyyo/caller-idempotency';
 
 class ChargeCard {
-  @Field('leyyo.core.PlainText') orderId!: string;
-  @Field('leyyo.core.Integer') amount!: number;
+  @Field('leyyo.core.PlainText')
+  orderId!: string;
+  @Field('leyyo.core.Integer')
+  amount!: number;
 }
 
 /** A job whose producer writes the key into its data. */
 class SendReceipt {
-  @Field('leyyo.caller.IdempotencyKey') requestId!: string;
-  @Field('leyyo.core.PlainText') orderId!: string;
+  @Field('leyyo.caller.IdempotencyKey')
+  requestId!: string;
+  @Field('leyyo.core.PlainText')
+  orderId!: string;
 }
 
 /** A job whose key field is a plain string with the validator of the key format on it. */
 class SendInvoice {
-  @Field('string') @IdempotencyKey() requestId!: string;
-  @Field('leyyo.core.PlainText') orderId!: string;
+  @Field('string')
+  @IdempotencyKey()
+  requestId!: string;
+  @Field('leyyo.core.PlainText')
+  orderId!: string;
 }
 
 /**

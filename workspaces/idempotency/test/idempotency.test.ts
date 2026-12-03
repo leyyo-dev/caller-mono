@@ -36,23 +36,34 @@ const userDef = defineCallerEnricher('test.TestUser', (ctx) => {
 const TestUser = userDef.factory(() => userDef.decorate());
 
 class OrderInput {
-  @Field('leyyo.core.PlainText') shop!: string;
-  @Field('leyyo.core.PlainText') item!: string;
-  @Field('leyyo.core.Integer') qty!: number;
+  @Field('leyyo.core.PlainText')
+  shop!: string;
+  @Field('leyyo.core.PlainText')
+  item!: string;
+  @Field('leyyo.core.Integer')
+  qty!: number;
 }
 
 /** An order input that carries its key in a field of the key format. */
 class KeyedOrderInput {
-  @Field('leyyo.core.PlainText') shop!: string;
-  @Field('leyyo.caller.IdempotencyKey') requestId!: string;
-  @Field('leyyo.core.PlainText') item!: string;
+  @Field('leyyo.core.PlainText')
+  shop!: string;
+  @Field('leyyo.caller.IdempotencyKey')
+  requestId!: string;
+  @Field('leyyo.core.PlainText')
+  item!: string;
 }
 
 class OrderDto {
-  @Field('leyyo.core.PlainText') id!: string;
-  @Field('leyyo.core.PlainText') item!: string;
-  @Field('leyyo.core.Integer') qty!: number;
-  @Field('leyyo.core.PlainText') @Pii() email!: string;
+  @Field('leyyo.core.PlainText')
+  id!: string;
+  @Field('leyyo.core.PlainText')
+  item!: string;
+  @Field('leyyo.core.Integer')
+  qty!: number;
+  @Field('leyyo.core.PlainText')
+  @Pii()
+  email!: string;
 }
 
 /** What the handler does on its next run: answer, wait, or throw. */

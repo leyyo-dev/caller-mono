@@ -10,18 +10,25 @@ import type { CookieSameSite } from '../cookie-same-site.ts';
 @Config('leyyo.caller.CallerCookieConfig', { prefix: 'CALLER_COOKIE', switchable: true })
 export class CallerCookieConfig {
   /** `Secure`: sent over HTTPS only. On by default; turn it off only on a developer machine. */
-  @Field('boolean') isSecure = true;
+  @Field('boolean')
+  isSecure = true;
   /** `HttpOnly`: not readable by the page's scripts. */
-  @Field('boolean') isHttpOnly = true;
+  @Field('boolean')
+  isHttpOnly = true;
   /** `SameSite`: `lax` (default), `strict` or `none` (`none` needs `Secure`). */
-  @Field('leyyo.caller.CookieSameSite') sameSite: CookieSameSite = 'lax';
+  @Field('leyyo.caller.CookieSameSite')
+  sameSite: CookieSameSite = 'lax';
   /** `Path` of a cookie that gives none. */
-  @Field('leyyo.core.PlainText') path = '/';
+  @Field('leyyo.core.PlainText')
+  path = '/';
   /** `Domain` of a cookie that gives none; none by default (the host of the answer). */
-  @Field('leyyo.core.PlainText | undefined') domain: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  domain: string | undefined;
   /**
    * The secrets of signed cookies, newest first: the first signs, every one verifies, so a secret
    * is rotated by putting the new one in front.
    */
-  @Field('List<leyyo.core.PlainText>') @Secret() secrets: string[] = [];
+  @Field('List<leyyo.core.PlainText>')
+  @Secret()
+  secrets: string[] = [];
 }

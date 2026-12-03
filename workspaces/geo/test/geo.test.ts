@@ -18,7 +18,9 @@ type FieldDecorator = (value: undefined, context: ClassFieldDecoratorContext) =>
 /** Whether `value` passes `rule` in the input pipeline of leyyo/core. */
 function passes(rule: FieldDecorator, value: unknown): boolean {
   class Probe {
-    @Field('unknown') @rule value: unknown;
+    @Field('unknown')
+    @rule
+    value: unknown;
   }
   try {
     parseInput<Probe>({ value }, Probe);

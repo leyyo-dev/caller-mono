@@ -48,9 +48,15 @@ geo.findCurrency('EUR')?.countries; // ['AD', 'AT', 'BE', ...]
 geo.findTimeZone('Europe/Istanbul')?.utcOffsetMinutes; // 180
 
 class AddressDto {
-  @Field('leyyo.core.PlainText') @IsCountry() country!: string; // 'TR'
-  @Field('leyyo.core.PlainText') @IsCurrency() currency!: string; // 'TRY'
-  @Field('leyyo.core.PlainText') @IsTimeZone() timeZone!: string; // 'Europe/Istanbul'
+  @Field('leyyo.core.PlainText')
+  @IsCountry()
+  country!: string; // 'TR'
+  @Field('leyyo.core.PlainText')
+  @IsCurrency()
+  currency!: string; // 'TRY'
+  @Field('leyyo.core.PlainText')
+  @IsTimeZone()
+  timeZone!: string; // 'Europe/Istanbul'
 }
 ```
 

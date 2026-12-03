@@ -132,10 +132,13 @@ of the format on the field's own value):
 
 ```ts
 class SendReceipt {
-  @Field('leyyo.caller.IdempotencyKey') requestId!: string; // the format type
+  @Field('leyyo.caller.IdempotencyKey')
+  requestId!: string; // the format type
 }
 class SendReceipt {
-  @Field('string') @IdempotencyKey() requestId!: string; // the validator on a field of another type
+  @Field('string')
+  @IdempotencyKey()
+  requestId!: string; // the validator on a field of another type
 }
 
 // An interface, with no class: the format type of @leyyo/rule-types, read from its record (leyyo gen)
