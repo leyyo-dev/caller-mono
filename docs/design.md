@@ -342,14 +342,14 @@ proposal; built the same day).
   and the shared store suite (`idempotencyStoreSuite`, under `@leyyo/caller-testing/suite`) are in
   `@leyyo/caller-testing` (`mon.4.6`).
 - **The durable store** (2026-12-02, the user): not SQL and document drivers of this repository but
-  a records store on `@leyyo/entity-records` of leyyo/entity-mono, the shared layer of system
+  a records store on `@leyyo/record` of leyyo/entity-mono, the shared layer of system
   records; its collection is named `idempotency` in the namespace `caller`, which the layer writes
   as `leyyo_caller_idempotency`. Built the same day as `recordsIdempotencyStore({ store,
 expireEveryMs, clockRefreshMs })` of `@leyyo/caller-idempotency-records`
   (`workspaces/idempotency-records`):
   - **A package of its own**, not a store inside `@leyyo/caller-idempotency`: the store needs
-    `@leyyo/entity` and `@leyyo/entity-records` as peers, and an application on another store (or
-    a function platform without entity stores) should not install entity-mono for idempotency;
+    `@leyyo/entity` and `@leyyo/record` as peers, and an application on another store (or
+    a function platform without record stores) should not install entity-mono for idempotency;
     its server tests also need four entity adapters and their drivers as dev dependencies.
   - **The body** is `{ value, expiresAt }`; `expiresAt` is the TTL field (indexed as `ttl`), set
     to the store's `now() + ttlMs` on every write. `open()` is the collection's `start()`,
@@ -360,11 +360,11 @@ expireEveryMs, clockRefreshMs })` of `@leyyo/caller-idempotency-records`
     record and compare its revision (one more read per write; the window between the read and
     the write only lets a record that ended in it be written, as if a moment earlier).
   - **Expiry.** The store is an `EntityLoop` of `@leyyo/entity`: `entityLoops.add(store)` starts
-    it when the application is ready (`start()` checks the entity store, then `expire()` every
+    it when the application is ready (`start()` checks the record store, then `expire()` every
     `expireEveryMs`, 10 minutes, one at a time, a failure logged as a warning) and stops it when
     it drains; a platform cron ticks it once (`tick`) when it runs no loop. Every pod expires:
     one `DELETE` on SQL, a sweep by CAS on the document stores, both safe to run at once.
-  - **Tests.** The shared suite (caller-t235 to t243) on the memory entity store, with a fake
+  - **Tests.** The shared suite (caller-t235 to t243) on the memory record store, with a fake
     clock and the real one, and on PostgreSQL, MySQL, MongoDB and Couchbase when their keys are
     set (each test on an emptied collection); the store's own tests are caller-t296 to t300.
 - **Transports.** HTTP on every provider and the function platforms, through the call layer of the
@@ -398,7 +398,7 @@ the system record layer; caller-301 in the same round).
 - **The durable store** moves from `sessionStores.document(collection)` of
   `@leyyo/caller-session` to `recordsSessionStore({ store, clockRefreshMs })` of
   `@leyyo/caller-session-records` (`workspaces/session-records`), a package of its own for the
-  reasons of section 8 (peers `@leyyo/entity` and `@leyyo/entity-records`, four entity adapters
+  reasons of section 8 (peers `@leyyo/entity` and `@leyyo/record`, four entity adapters
   for its tests). Its collection is `sessions` in the namespace `caller`: `leyyo_caller_sessions`.
   `@leyyo/caller-session` keeps only the memory store; the document store and its
   `SessionCollection` and `SessionQuery` are removed. Sessions were never kept in Redis only; a

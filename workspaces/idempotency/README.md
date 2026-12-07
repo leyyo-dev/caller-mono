@@ -180,7 +180,7 @@ The store comes from the application: `idempotency.use(store)`, an `IdempotencyS
 `get`, `insert` if absent, `update` and `remove` by revision, each record with its time to live).
 Answers are data that must survive, so the store is durable, never a cache only; there is no
 Redis store. The durable store is `recordsIdempotencyStore()` of
-`@leyyo/caller-idempotency-records`, on the system records of `@leyyo/entity-records` (any entity
+`@leyyo/caller-idempotency-records`, on the system records of `@leyyo/record` (any entity
 store). In tests: `memoryIdempotencyStore()` of `@leyyo/caller-testing`, whose `idempotencyStoreSuite` (under
 `@leyyo/caller-testing/suite`) also checks a store of your own.
 

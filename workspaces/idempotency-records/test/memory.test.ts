@@ -2,8 +2,8 @@ import { beforeAll, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, SchemaConfig } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { entityStores } from '@leyyo/entity';
-import { MemoryEntityStore } from '@leyyo/entity/testing';
+import { recordStores } from '@leyyo/record';
+import { MemoryRecordStore } from '@leyyo/record/testing';
 import { idempotencyStoreSuite } from '@leyyo/caller-testing/suite';
 import {
   recordsIdempotencyStore,
@@ -26,14 +26,14 @@ function fakeClock(): { now: () => number; advance: (ms: number) => void } {
   };
 }
 
-/** A records store, opened and ensured, on a new memory entity store of its own. */
+/** A records store, opened and ensured, on a new memory record store of its own. */
 async function memoryStore(
   options: RecordsIdempotencyStoreOptions = {},
   clock?: () => number,
 ): Promise<RecordsIdempotencyStore> {
   count++;
   const name = `idempotency-${String(count)}`;
-  const setup = MemoryEntityStore.create(name);
+  const setup = MemoryRecordStore.create(name);
   const entity = (clock === undefined ? setup : setup.clock(clock)).attach();
   await entity.connect();
   const store = recordsIdempotencyStore({ store: name, ...options });
@@ -49,9 +49,9 @@ beforeAll(() => {
   }
 });
 
-describe('on the memory entity store', () => {
+describe('on the memory record store', () => {
   beforeEach(() => {
-    entityStores.$testReset();
+    recordStores.$testReset();
   });
 
   idempotencyStoreSuite('records on memory', async () => {
@@ -71,10 +71,10 @@ describe('on the memory entity store', () => {
 
 describe('the records idempotency store', () => {
   beforeEach(() => {
-    entityStores.$testReset();
+    recordStores.$testReset();
   });
 
-  test('[caller-t296] keeps the records in caller.idempotency of the entity store, named by it', async () => {
+  test('[caller-t296] keeps the records in caller.idempotency of the record store, named by it', async () => {
     const clock = fakeClock();
     const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);
     assert.equal(store.name, `records:idempotency-${String(count)}`);
@@ -143,20 +143,20 @@ describe('the records idempotency store', () => {
     }
   });
 
-  test('[caller-t300] opening it without the entity store is a developer error', async () => {
+  test('[caller-t300] opening it without the record store is a developer error', async () => {
     const store = recordsIdempotencyStore({ store: 'missing' });
-    assert.equal(await testTool.rejectionCodeOf(store.open()), 'leyyo.entity.store.not-found');
-    assert.equal(await testTool.rejectionCodeOf(store.start()), 'leyyo.entity.store.not-found');
+    assert.equal(await testTool.rejectionCodeOf(store.open()), 'leyyo.record.store.not-found');
+    assert.equal(await testTool.rejectionCodeOf(store.start()), 'leyyo.record.store.not-found');
   });
 
   test('[caller-t322] on a store whose tables exist only once made, the start makes the table in development and test, and stops with missing-collection where the schema is not made at start', async () => {
-    const entity = MemoryEntityStore.create('idempotency-strict').strictSchema(true).attach();
+    const entity = MemoryRecordStore.create('idempotency-strict').strictSchema(true).attach();
     await entity.connect();
     const store = recordsIdempotencyStore({ store: 'idempotency-strict', expireEveryMs: 20 });
     try {
       // Staging and production: the table waits for leyyo run core.schema.
       config.$testSet(SchemaConfig, { onStart: false });
-      const missing = 'leyyo.entity.records.missing-collection';
+      const missing = 'leyyo.record.missing-collection';
       assert.equal(await testTool.rejectionCodeOf(store.open()), missing);
       assert.equal(await testTool.rejectionCodeOf(store.start()), missing);
       // Nothing was made.

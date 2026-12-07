@@ -1,7 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { StoreValue } from '@leyyo/entity';
-import { RecordCollection, RecordConflictError } from '@leyyo/entity-records';
+import { RecordCollection, RecordConflictError, type StoreValue } from '@leyyo/record';
 import type { SessionRecord, SessionStore } from '@leyyo/caller-session';
 
 /** The namespace of the collection: the table is `{prefix}caller_sessions`. */
@@ -21,7 +20,7 @@ export interface SessionRecordBody extends StoreValue {
 
 /** Options of `recordsSessionStore`. */
 export interface RecordsSessionStoreOptions {
-  /** The entity store the sessions live in, by name; `main` when left out. */
+  /** The record store the sessions live in, by name; `main` when left out. */
   readonly store?: string;
   /**
    * How long the offset to the store's clock is used before it is read again, in milliseconds
@@ -31,8 +30,8 @@ export interface RecordsSessionStoreOptions {
 }
 
 /**
- * The durable session store on the system records of `@leyyo/entity-records`: the collection
- * `caller.sessions` (`leyyo_caller_sessions`) on any entity store. Its clock is the store's
+ * The durable session store on the system records of `@leyyo/record`: the collection
+ * `caller.sessions` (`leyyo_caller_sessions`) on any record store. Its clock is the store's
  * (`now()`), so the middleware ends a session at the same moment on every pod, and its sweep is
  * the collection's `expire`.
  */
@@ -44,14 +43,14 @@ export interface RecordsSessionStore extends SessionStore {
   /** The record collection, for a schema plan or a look at the records. */
   readonly records: RecordCollection<SessionRecordBody>;
   /**
-   * Finds the entity store and checks it has a clock and `expire` (`start()` of the record layer).
+   * Finds the record store and checks it has a clock and `expire` (`start()` of the record layer).
    * In development and test (`schemaSteps.isOnStart()` of `@leyyo/core`, `SCHEMA_ON_START`) it
    * makes the table and its indexes first; then it checks that they exist, so in staging and
    * production it stops until `leyyo run core.schema` (the step `records.caller.{store}`) made
-   * them. Call it at bootstrap, after the entity store connects, so a missing store or table
+   * them. Call it at bootstrap, after the record store connects, so a missing store or table
    * fails the start; the first use finds the store too, without the check.
-   * @throws {DeveloperError} `leyyo.entity.records.missing-collection`,
-   * `leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability`.
+   * @throws {DeveloperError} `leyyo.record.missing-collection`,
+   * `leyyo.record.store.not-found`, `leyyo.record.store.no-capability`.
    */
   open(): Promise<void>;
   /**
@@ -196,11 +195,11 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
 }
 
 /**
- * A new session store on the system records of an entity store:
+ * A new session store on the system records of a record store:
  * `sessions.useStore(recordsSessionStore({ store: 'main' }))`. Its table is made by the step
  * `records.caller.{store}` of `leyyo run core.schema` (in development and test by `open()`); the
  * middleware's sweep removes the ended sessions.
- * @throws {DeveloperError} `leyyo.entity.records.invalid-name` for a configured table prefix that
+ * @throws {DeveloperError} `leyyo.record.invalid-name` for a configured table prefix that
  * makes the name too long (at the first use).
  */
 export function recordsSessionStore(options: RecordsSessionStoreOptions = {}): RecordsSessionStore {

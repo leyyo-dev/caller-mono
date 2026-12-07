@@ -1,7 +1,7 @@
 {
   "name": "@leyyo/caller-idempotency-records",
-  "version": "0.1.7",
-  "description": "The durable store of the Leyyo idempotency keys on the system records of @leyyo/entity-records: one collection on any entity store, writes by revision, the store's clock and a scheduled expiry",
+  "version": "0.1.8",
+  "description": "The durable store of the Leyyo idempotency keys on the system records of @leyyo/record: one collection on any record store, writes by revision, the store's clock and a scheduled expiry",
   "keywords": [
     "leyyo",
     "caller",
@@ -35,7 +35,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
@@ -59,8 +60,8 @@
   "peerDependencies": {
     "@leyyo/caller-idempotency": "^0.1.0",
     "@leyyo/core": "^2.0.144",
-    "@leyyo/entity": "^2.0.61",
-    "@leyyo/entity-records": "^2.0.0"
+    "@leyyo/entity": "^2.0.75",
+    "@leyyo/record": "^0.1.1"
   },
   "devDependencies": {
     "@leyyo/caller-idempotency": "*",
@@ -69,14 +70,14 @@
     "@leyyo/document": "^2.0.31",
     "@leyyo/document-couchbase": "^2.0.15",
     "@leyyo/document-mongodb": "^2.0.17",
-    "@leyyo/entity": "^2.0.61",
-    "@leyyo/entity-couchbase": "^2.0.24",
-    "@leyyo/entity-mongodb": "^2.0.24",
-    "@leyyo/entity-mssql": "^2.0.27",
-    "@leyyo/entity-mysql": "^2.0.23",
-    "@leyyo/entity-oracle": "^2.0.27",
-    "@leyyo/entity-postgres": "^2.0.23",
-    "@leyyo/entity-records": "^2.0.0",
+    "@leyyo/entity": "^2.0.75",
+    "@leyyo/record": "^0.1.1",
+    "@leyyo/record-couchbase": "^0.1.0",
+    "@leyyo/record-mongodb": "^0.1.0",
+    "@leyyo/record-mssql": "^0.1.0",
+    "@leyyo/record-mysql": "^0.1.0",
+    "@leyyo/record-oracle": "^0.1.0",
+    "@leyyo/record-postgres": "^0.1.0",
     "@leyyo/sql": "^2.0.33",
     "@leyyo/sql-mssql": "^2.0.22",
     "@leyyo/sql-mysql": "^2.0.20",

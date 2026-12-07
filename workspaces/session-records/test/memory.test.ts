@@ -2,8 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { backgroundWork, config, registry, SchemaConfig, type HandlerContext } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { entityStores } from '@leyyo/entity';
-import { MemoryEntityStore } from '@leyyo/entity/testing';
+import { recordStores } from '@leyyo/record';
+import { MemoryRecordStore } from '@leyyo/record/testing';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerSession, sessions } from '@leyyo/caller-session';
 import { sessionStoreSuite } from '@leyyo/caller-testing/suite';
@@ -29,14 +29,14 @@ function fakeClock(start = Date.now()): { now: () => number; advance: (ms: numbe
   };
 }
 
-/** A records store, opened and ensured, on a new memory entity store of its own. */
+/** A records store, opened and ensured, on a new memory record store of its own. */
 async function memoryStore(
   options: RecordsSessionStoreOptions = {},
   clock?: () => number,
 ): Promise<RecordsSessionStore> {
   count++;
   const name = `sessions-${String(count)}`;
-  const setup = MemoryEntityStore.create(name);
+  const setup = MemoryRecordStore.create(name);
   const entity = (clock === undefined ? setup : setup.clock(clock)).attach();
   await entity.connect();
   const store = recordsSessionStore({ store: name, ...options });
@@ -63,9 +63,9 @@ beforeAll(() => {
   }
 });
 
-describe('on the memory entity store', () => {
+describe('on the memory record store', () => {
   beforeEach(() => {
-    entityStores.$testReset();
+    recordStores.$testReset();
   });
 
   sessionStoreSuite('records on memory', async () => {
@@ -83,7 +83,7 @@ describe('on the memory entity store', () => {
 
 describe('the records session store', () => {
   beforeEach(() => {
-    entityStores.$testReset();
+    recordStores.$testReset();
   });
 
   afterEach(() => {
@@ -93,7 +93,7 @@ describe('the records session store', () => {
     backgroundWork.$testReset();
   });
 
-  test('[caller-t311] keeps the sessions in caller.sessions of the entity store; its sweep is expire', async () => {
+  test('[caller-t311] keeps the sessions in caller.sessions of the record store; its sweep is expire', async () => {
     const clock = fakeClock();
     const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);
     assert.equal(store.name, `records:sessions-${String(count)}`);
@@ -114,7 +114,7 @@ describe('the records session store', () => {
 
   test('[caller-t355] never reads, moves or drops the collection of the old document store', async () => {
     const clock = fakeClock();
-    const entity = MemoryEntityStore.create('sessions-old').clock(clock.now).attach();
+    const entity = MemoryRecordStore.create('sessions-old').clock(clock.now).attach();
     await entity.connect();
     // What sessionStores.document('sessions') of @leyyo/caller-session up to 2.0.17 left behind.
     const old = entity.docs('sessions');
@@ -166,16 +166,13 @@ describe('the records session store', () => {
   });
 
   test('[caller-t323] on a store whose tables exist only once made, open makes the table in development and test, and stops with missing-collection where the schema is not made at start', async () => {
-    const entity = MemoryEntityStore.create('sessions-strict').strictSchema(true).attach();
+    const entity = MemoryRecordStore.create('sessions-strict').strictSchema(true).attach();
     await entity.connect();
     const store = recordsSessionStore({ store: 'sessions-strict' });
     try {
       // Staging and production: the table waits for leyyo run core.schema.
       config.$testSet(SchemaConfig, { onStart: false });
-      assert.equal(
-        await testTool.rejectionCodeOf(store.open()),
-        'leyyo.entity.records.missing-collection',
-      );
+      assert.equal(await testTool.rejectionCodeOf(store.open()), 'leyyo.record.missing-collection');
       assert.equal((await store.records.collection.inspect())?.hasCollection, false);
       // Development and test (the default of a test run): open makes it, then checks it.
       config.$testSet(SchemaConfig, {});

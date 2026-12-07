@@ -59,7 +59,7 @@ session.createdAt; // when it was made (milliseconds since the epoch)
 
 - Stores: `sessionStores.memory()` (the default; tests and one instance) and
   `recordsSessionStore()` of `@leyyo/caller-session-records`, the durable store on the system
-  records of `@leyyo/entity-records` (the table `leyyo_caller_sessions` on any entity store).
+  records of `@leyyo/record` (the table `leyyo_caller_sessions` on any record store).
   Sessions are data that must survive, so they are kept in the database, never in a cache only;
   a cache in front of the database store may only be cache-aside. The document store
   (`sessionStores.document(collection)`) was removed on 2026-12-02: its sessions stay in their

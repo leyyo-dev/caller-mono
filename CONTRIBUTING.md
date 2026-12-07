@@ -25,8 +25,8 @@ runs needs it. The decisions are in `docs/design.md`, open work in `docs/todo.md
   as a dev dependency, to run routes on the memory provider. Its tests take `@leyyo/broker` and `@leyyo/queue` as dev
   dependencies, for their memory drivers. `@leyyo/caller-testing` holds the memory stores and the shared store
   suites (`/suite`, the only package with `vitest` as a peer, `mon.4.6`); packages take it as a dev
-  dependency. `@leyyo/caller-idempotency-records` is the durable store on `@leyyo/entity-records`
-  (peers `@leyyo/entity` and `@leyyo/entity-records`), a package of its own so
+  dependency. `@leyyo/caller-idempotency-records` is the durable store on `@leyyo/record`
+  (peers `@leyyo/entity` and `@leyyo/record`), a package of its own so
   `@leyyo/caller-idempotency` never depends on entity-mono; its tests take the entity adapters of
   PostgreSQL, MySQL, MongoDB and Couchbase as dev dependencies. `@leyyo/caller-session-records`
   is the durable session store on the same layer, for the same reasons; `@leyyo/caller-session`

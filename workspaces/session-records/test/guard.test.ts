@@ -5,6 +5,5 @@ guardSuite(2, '@leyyo/caller-session-records', () => import('@leyyo/caller-sessi
   '@leyyo/server',
   '@leyyo/caller',
   '@leyyo/caller-session',
-  '@leyyo/entity',
-  '@leyyo/entity-records',
+  '@leyyo/record',
 ]);

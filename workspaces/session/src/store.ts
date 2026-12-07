@@ -173,7 +173,7 @@ class SessionStoresImpl implements SessionStores {
 }
 
 /**
- * The stores of sessions: `sessionStores.memory()`. The durable store, on the system records of an
- * entity store, is `recordsSessionStore()` of `@leyyo/caller-session-records`.
+ * The stores of sessions: `sessionStores.memory()`. The durable store, on the system records of a
+ * record store, is `recordsSessionStore()` of `@leyyo/caller-session-records`.
  */
 export const sessionStores: SessionStores = new SessionStoresImpl();

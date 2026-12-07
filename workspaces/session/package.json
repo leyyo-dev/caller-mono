@@ -1,7 +1,7 @@
 {
   "name": "@leyyo/caller-session",
-  "version": "2.0.21",
-  "description": "Caller middleware of the Leyyo platform: sessions of HTTP calls, their id in a signed cookie, kept in a store (memory, or the system records of an entity store with @leyyo/caller-session-records)",
+  "version": "2.0.22",
+  "description": "Caller middleware of the Leyyo platform: sessions of HTTP calls, their id in a signed cookie, kept in a store (memory, or the system records of a record store with @leyyo/caller-session-records)",
   "keywords": [
     "leyyo",
     "caller",
@@ -34,7 +34,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
@@ -56,17 +57,17 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.144",
-    "@leyyo/server": "^2.0.41",
     "@leyyo/caller": "^2.0.6",
-    "@leyyo/caller-cookie": "^2.0.0"
+    "@leyyo/caller-cookie": "^2.0.0",
+    "@leyyo/core": "^2.0.144",
+    "@leyyo/server": "^2.0.41"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.144",
-    "@leyyo/server": "^2.0.41",
     "@leyyo/caller": "*",
     "@leyyo/caller-cookie": "*",
     "@leyyo/caller-limit": "*",
-    "@leyyo/caller-testing": "*"
+    "@leyyo/caller-testing": "*",
+    "@leyyo/core": "^2.0.144",
+    "@leyyo/server": "^2.0.41"
   }
 }

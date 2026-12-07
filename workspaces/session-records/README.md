@@ -44,18 +44,18 @@ Stability: experimental, the API may still change.
 
 # @leyyo/caller-session-records
 
-The durable store of `@leyyo/caller-session` on the system records of `@leyyo/entity-records`:
-the sessions live in one collection of an entity store, so the store runs on every database the
-entity stores run on (PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Couchbase, Cosmos DB,
+The durable store of `@leyyo/caller-session` on the system records of `@leyyo/record`:
+the sessions live in one collection of a record store, so the store runs on every database the
+record stores run on (PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Couchbase, Cosmos DB,
 Firestore, DynamoDB) without a driver of its own.
 
 ```ts
 import { sessions } from '@leyyo/caller-session';
 import { recordsSessionStore } from '@leyyo/caller-session-records';
 
-const store = recordsSessionStore({ store: 'main' }); // the entity store, by name
+const store = recordsSessionStore({ store: 'main' }); // the record store, by name
 sessions.useStore(store);
-// at bootstrap, after the entity store connects: makes the table in development and test, then
+// at bootstrap, after the record store connects: makes the table in development and test, then
 // checks that it exists (the first use finds the store too, without the check)
 await store.open();
 ```
@@ -65,7 +65,7 @@ The table comes from the schema, not from the code above: see [Schema](#schema).
 ## What it keeps
 
 The collection `caller.sessions`, written `leyyo_caller_sessions` (the prefix is
-`LEYYO_TABLE_PREFIX` of `@leyyo/entity-records`). A record's key is the session id, its body
+`LEYYO_TABLE_PREFIX` of `@leyyo/record`). A record's key is the session id, its body
 `{ data, expiresAt, createdAt }`: the values of the session, the time it ends, `expiresAt`, the TTL
 field of the collection (indexed as `ttl`), and the time it was made.
 
@@ -96,7 +96,7 @@ field of the collection (indexed as `ttl`), and the time it was made.
 
 The collection is in the schema step `records.caller.{store}` of `@leyyo/core` (`records.caller.main`
 for the store `main`; the idempotency records of `@leyyo/caller-idempotency-records` share it),
-which `RecordCollection.define` of `@leyyo/entity-records` registers when the store is made:
+which `RecordCollection.define` of `@leyyo/record` registers when the store is made:
 
 - **Plain `leyyo run core.schema`**, the deploy step, makes the table and its index with every other step (a deploy Job
   or an init container); `--step records.caller.main` runs this one, `--dry-run` prints its plan.
@@ -104,9 +104,9 @@ which `RecordCollection.define` of `@leyyo/entity-records` registers when the st
   `development` and `test` only) `open()` makes them itself before its check, so a developer needs
   neither the command nor a call of `ensure()`.
 - **In staging and production** `open()` checks that they exist and stops the start with the
-  developer error `leyyo.entity.records.missing-collection` until the step has run, instead of
+  developer error `leyyo.record.missing-collection` until the step has run, instead of
   failing at the first write of a session. Call `open()` at bootstrap for that check; a store never
-  opened finds its entity store at the first use, without it.
+  opened finds its record store at the first use, without it.
 
 `store.ensure()` makes them at once, for a script of your own; a second `ensure` finds them made.
 
@@ -114,12 +114,12 @@ which `RecordCollection.define` of `@leyyo/entity-records` registers when the st
 
 | Option           | Default | What                                                                                    |
 | ---------------- | ------- | --------------------------------------------------------------------------------------- |
-| `store`          | `main`  | the entity store the sessions live in, by name; the store's `name` is `records:{store}` |
+| `store`          | `main`  | the record store the sessions live in, by name; the store's `name` is `records:{store}` |
 | `clockRefreshMs` | `10000` | how long the offset to the store's clock is used; `0` reads it every time               |
 
-Developer errors: those of `@leyyo/entity-records` and `@leyyo/entity`
-(`leyyo.entity.records.missing-collection`, `leyyo.entity.store.not-found`,
-`leyyo.entity.store.no-capability`, `leyyo.entity.records.invalid-name`).
+Developer errors: those of `@leyyo/record`
+(`leyyo.record.missing-collection`, `leyyo.record.store.not-found`,
+`leyyo.record.store.no-capability`, `leyyo.record.invalid-name`).
 
 ## Moving from the document store
 
@@ -141,7 +141,7 @@ in a collection the application named (often `sessions`), each document
 ## Testing
 
 The shared suite of `@leyyo/caller-testing/suite` (`sessionStoreSuite`) runs on it on the memory
-entity store always, with a fake clock and the real one, and on PostgreSQL, MySQL, SQL Server, Oracle, MongoDB and
+record store always, with a fake clock and the real one, and on PostgreSQL, MySQL, SQL Server, Oracle, MongoDB and
 Couchbase when their keys are set: the containers `ly-postgres` (PostgreSQL 16), `ly-mysql`
 (MySQL 8.4), `ly-mongo` (MongoDB 8) and `ly-couchbase` (Couchbase Server 8) of leyyo/docker-compose
 (`test-containers/compose.yaml`; `test-containers/README.md` gives their ports and env values),
