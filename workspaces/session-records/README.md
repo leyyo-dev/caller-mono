@@ -65,7 +65,7 @@ The table comes from the schema, not from the code above: see [Schema](#schema).
 ## What it keeps
 
 The collection `caller.sessions`, written `leyyo_caller_sessions` (the prefix is
-`LEYYO_TABLE_PREFIX` of `@leyyo/record`). A record's key is the session id, its body
+`RECORD_TABLE_PREFIX` of `@leyyo/record`). A record's key is the session id, its body
 `{ data, expiresAt, createdAt }`: the values of the session, the time it ends, `expiresAt`, the TTL
 field of the collection (indexed as `ttl`), and the time it was made.
 

@@ -66,7 +66,7 @@ The table comes from the schema, not from the code above: see [Schema](#schema).
 ## What it keeps
 
 The collection `caller.idempotency`, written `leyyo_caller_idempotency` (the prefix is
-`LEYYO_TABLE_PREFIX` of `@leyyo/record`). A record's key is the digest idempotency gives,
+`RECORD_TABLE_PREFIX` of `@leyyo/record`). A record's key is the digest idempotency gives,
 its body `{ value, expiresAt }`: the value as idempotency wrote it and the time it ends,
 `expiresAt`, the TTL field of the collection (indexed as `ttl`).
 

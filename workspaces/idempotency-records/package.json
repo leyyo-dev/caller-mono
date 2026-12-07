@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-idempotency-records",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "The durable store of the Leyyo idempotency keys on the system records of @leyyo/record: one collection on any record store, writes by revision, the store's clock and a scheduled expiry",
   "keywords": [
     "leyyo",
