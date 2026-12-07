@@ -1,0 +1,14 @@
+{
+  "leyyo.caller.CallerIdempotencyConfig": "2.0.0",
+  "leyyo.caller.CallerIdempotencyConfig.cacheName": "2.0.0",
+  "leyyo.caller.CallerIdempotencyConfig.header": "2.0.0",
+  "leyyo.caller.CallerIdempotencyConfig.keptHeaders": "2.0.0",
+  "leyyo.caller.CallerIdempotencyConfig.leaseMs": "2.0.0",
+  "leyyo.caller.CallerIdempotencyConfig.maxKeyLength": "2.0.0",
+  "leyyo.caller.CallerIdempotencyConfig.retryAfterSeconds": "2.0.0",
+  "leyyo.caller.CallerIdempotencyConfig.ttlMs": "2.0.0",
+  "leyyo.caller.IdempotencyKeyInvalidError": "2.0.0",
+  "leyyo.caller.IdempotencyKeyMissingError": "2.0.0",
+  "leyyo.caller.IdempotencyKeyReusedError": "2.0.0",
+  "leyyo.caller.IdempotencyKeyRunningError": "2.0.0"
+}
