@@ -1,9 +1,11 @@
+import type { CurrencyCode } from './currency-code.ts';
+
 // leyyo-define:literal
-const ITEMS = ['try', 'usd', 'eur', 'inr'] as const;
+const ITEMS = ['TRY', 'USD', 'EUR', 'INR'] as const satisfies readonly CurrencyCode[];
 /**
  * The currencies every multi-currency amount is stored in (`MoneyDimension`, `@Exchange` of
- * `@leyyo/entity`), as lower-case ISO 4217 codes. The list may grow but never shrinks: stored amounts keep the
- * currencies they were written in.
+ * `@leyyo/entity`): a part of `CurrencyCode`, upper case like it. The list may grow but never
+ * shrinks: stored amounts keep the currencies they were written in.
  * @see ISO 4217
  */
 export type ExchangeCurrency = (typeof ITEMS)[number];

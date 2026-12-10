@@ -76,10 +76,19 @@ passes is always found, caller-t346) or must be stored in one form. Use the one 
 plain code field that needs alpha-3 or a looser case, or when the application does not need `geo`;
 it also puts its pattern and samples into the schema.
 
+## Currency codes
+
+`CurrencyCode` (FQN `leyyo.caller.CurrencyCode`) is every ISO 4217 alpha code, in upper case as
+the standard writes it (`'TRY'`, `'USD'`, 179 codes from the data of `currency-codes`; a test
+keeps them equal, caller-t364). `CurrencyCodeItems` is its runtime list, for a list to pick from or
+a check; the English names are in `assets/i18n/en.json` (caller-t365). It agrees with
+`@IsCurrency()`, which takes the same upper-case codes. Every currency field takes its values from
+it.
+
 ## Exchange currencies
 
-`ExchangeCurrency` (`'try' | 'usd' | 'eur' | 'inr'`, FQN `leyyo.caller.ExchangeCurrency`) lists
+`ExchangeCurrency` (`'TRY' | 'USD' | 'EUR' | 'INR'`, FQN `leyyo.caller.ExchangeCurrency`) lists
 the currencies every multi-currency amount is stored in (`MoneyDimension`, `@Exchange` of
-`@leyyo/entity`).
-`ExchangeCurrencyItems` is its runtime list; the names are in `assets/i18n/en.json`. The list may
-grow, never shrink: a test fails when a published value is gone (caller-t126).
+`@leyyo/entity`); it is a part of `CurrencyCode`, upper case like it (until 2026-12-10 it was lower
+case). `ExchangeCurrencyItems` is its runtime list; the names are in `assets/i18n/en.json`. The list
+may grow, never shrink: a test fails when a published value is gone (caller-t126).

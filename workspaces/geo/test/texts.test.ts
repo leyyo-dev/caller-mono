@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { ExchangeCurrencyItems } from '@leyyo/caller-geo';
+import { testMatch } from '@leyyo/core/testing';
+import { CurrencyCodeItems, currencyCodes, ExchangeCurrencyItems } from '@leyyo/caller-geo';
 
 const en = JSON.parse(
   readFileSync(new URL('../src/assets/i18n/en.json', import.meta.url), 'utf8'),
 ) as Record<string, Record<string, unknown>>;
 
 /** Every value ever published; the list may grow, never shrink. Add new values here too. */
-const PUBLISHED = ['try', 'usd', 'eur', 'inr'];
+const PUBLISHED = ['TRY', 'USD', 'EUR', 'INR'];
 
 describe('exchange currencies', () => {
   test('[caller-t125] every ExchangeCurrency value has a text', () => {
@@ -25,9 +26,26 @@ describe('exchange currencies', () => {
     }
   });
 
-  test('[caller-t127] values are lower-case ISO 4217 codes', () => {
+  test('[caller-t127] values are currency codes (upper case, ISO 4217)', () => {
+    const codes: readonly string[] = CurrencyCodeItems;
     for (const value of ExchangeCurrencyItems) {
-      assert.equal(/^[a-z]{3}$/.test(value), true, value);
+      assert.equal(codes.includes(value), true, value);
+    }
+  });
+});
+
+describe('currency codes', () => {
+  test('[caller-t364] CurrencyCode is every ISO 4217 code of currency-codes, in upper case', () => {
+    testMatch.same([...CurrencyCodeItems].sort(), [...currencyCodes.codes()].sort());
+    for (const value of CurrencyCodeItems) {
+      assert.equal(/^[A-Z]{3}$/.test(value), true, value);
+    }
+  });
+
+  test('[caller-t365] every CurrencyCode value has a text', () => {
+    const texts = en['leyyo.caller.CurrencyCode'] ?? {};
+    for (const value of CurrencyCodeItems) {
+      assert.equal(typeof texts[value] === 'string' && texts[value] !== '', true, value);
     }
   });
 });
