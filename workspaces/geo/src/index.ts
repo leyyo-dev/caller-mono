@@ -2,10 +2,13 @@ import './guard.ts';
 import './literals.ts';
 
 export type { Country, Currency, Geo, TimeZone } from './types.ts';
-export type { CurrencyCode } from './currency-code.ts';
-export { CurrencyCodeItems } from './currency-code.ts';
-export type { ExchangeCurrency } from './exchange-currency.ts';
-export { ExchangeCurrencyItems } from './exchange-currency.ts';
+// The literals of @leyyo/caller-types, so a backend imports them from one place.
+export {
+  CurrencyCodeItems,
+  ExchangeCurrencyItems,
+  type CurrencyCode,
+  type ExchangeCurrency,
+} from '@leyyo/caller-types';
 export { geo } from './geo.ts';
 export { IsCountry, IsCurrency, IsTimeZone } from './rules.ts';
 export { default as countriesAndTimezones } from 'countries-and-timezones';

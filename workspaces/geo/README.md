@@ -78,6 +78,10 @@ it also puts its pattern and samples into the schema.
 
 ## Currency codes
 
+`CurrencyCode` and `ExchangeCurrency` live in `@leyyo/caller-types`, which imports neither
+Node.js nor the core, so a front end uses the same lists; this package re-exports them, gives
+them their FQNs and holds their texts.
+
 `CurrencyCode` (FQN `leyyo.caller.CurrencyCode`) is every ISO 4217 alpha code, in upper case as
 the standard writes it (`'TRY'`, `'USD'`, 179 codes from the data of `currency-codes`; a test
 keeps them equal, caller-t364). `CurrencyCodeItems` is its runtime list, for a list to pick from or

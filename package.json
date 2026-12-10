@@ -22,6 +22,7 @@
   },
   "type": "module",
   "workspaces": [
+    "workspaces/types",
     "workspaces/base",
     "workspaces/geo",
     "workspaces/language",
