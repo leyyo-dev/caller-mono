@@ -4,8 +4,10 @@ import './literals.ts';
 export type { Country, Currency, Geo, TimeZone } from './types.ts';
 // The literals of @leyyo/caller-types, so a backend imports them from one place.
 export {
+  CountryCodeItems,
   CurrencyCodeItems,
   ExchangeCurrencyItems,
+  type CountryCode,
   type CurrencyCode,
   type ExchangeCurrency,
 } from '@leyyo/caller-types';

@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { CurrencyCodeItems, currencyCodes, ExchangeCurrencyItems } from '@leyyo/caller-geo';
+import {
+  CountryCodeItems,
+  CurrencyCodeItems,
+  currencyCodes,
+  ExchangeCurrencyItems,
+  geo,
+  isoCountries,
+} from '@leyyo/caller-geo';
 
 const en = JSON.parse(
   readFileSync(new URL('../src/assets/i18n/en.json', import.meta.url), 'utf8'),
@@ -45,6 +52,23 @@ describe('currency codes', () => {
   test('[caller-t365] every CurrencyCode value has a text', () => {
     const texts = en['leyyo.caller.CurrencyCode'] ?? {};
     for (const value of CurrencyCodeItems) {
+      assert.equal(typeof texts[value] === 'string' && texts[value] !== '', true, value);
+    }
+  });
+});
+
+describe('country codes', () => {
+  test('[caller-t367] CountryCode is every alpha-2 code of i18n-iso-countries, in upper case', () => {
+    testMatch.same([...CountryCodeItems].sort(), Object.keys(isoCountries.getAlpha2Codes()).sort());
+    for (const value of CountryCodeItems) {
+      assert.equal(/^[A-Z]{2}$/.test(value), true, value);
+      assert.notEqual(geo.findCountry(value), undefined, value);
+    }
+  });
+
+  test('[caller-t368] every CountryCode value has a text', () => {
+    const texts = en['leyyo.caller.CountryCode'] ?? {};
+    for (const value of CountryCodeItems) {
       assert.equal(typeof texts[value] === 'string' && texts[value] !== '', true, value);
     }
   });

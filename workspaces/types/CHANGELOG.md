@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1 (2026-12-10)
+
+caller: CountryCode literal of every ISO 3166-1 alpha-2 code
+
 ## 2.0.0 (2026-12-10)
 
 caller-types: CurrencyCode and ExchangeCurrency for front ends; caller-geo re-exports them
