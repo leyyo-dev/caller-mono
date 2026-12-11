@@ -498,15 +498,17 @@ describe('with the key ring of @leyyo/protect', () => {
 
   test('[caller-t90] the cookie is encrypted and the token bound to the session by the key ring, without secrets', async () => {
     await useProtection();
-    const mine = await pageOf('s1');
+    // A session id with a `~`, which base64url never has: the token cannot hold it by chance.
+    const session = 'session~1';
+    const mine = await pageOf(session);
     assert.ok(decodeURIComponent(mine.cookie.split('=')[1] ?? '').startsWith('p:'));
     assert.ok(mine.token.includes('.'));
-    assert.equal(mine.token.includes('s1'), false);
-    assert.equal(await postOf('s1', mine.cookie, mine.token), undefined);
+    assert.equal(mine.token.includes(session), false);
+    assert.equal(await postOf(session, mine.cookie, mine.token), undefined);
     const attacker = await pageOf('s2');
-    assert.ok((await postOf('s1', attacker.cookie, attacker.token)) instanceof CsrfTokenError);
+    assert.ok((await postOf(session, attacker.cookie, attacker.token)) instanceof CsrfTokenError);
     const unbound = await pageOf(undefined);
-    assert.ok((await postOf('s1', unbound.cookie, unbound.token)) instanceof CsrfTokenError);
+    assert.ok((await postOf(session, unbound.cookie, unbound.token)) instanceof CsrfTokenError);
   });
 
   test('[caller-t91] a pair made with the secrets before the key ring was set up keeps working', async () => {

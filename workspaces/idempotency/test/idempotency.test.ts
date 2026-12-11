@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   CALL_REQUEST,
@@ -19,7 +19,7 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { Post } from '@leyyo/common-http';
 import { Controller, HTTP_RESPONSE, httpServer, MemoryHttpProvider } from '@leyyo/server';
 import { caller, defineCallerEnricher } from '@leyyo/caller';
-import { locks } from '@leyyo/lock';
+import { LockHost, locks } from '@leyyo/lock';
 import { fakeLockClock, type FakeLockClock } from '@leyyo/lock-testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
 import {
@@ -517,5 +517,39 @@ describe('the start', () => {
     await run.start();
     await run.stop();
     assert.equal(idempotency.find()?.name, 'memory');
+  });
+
+  test('[caller-t381] the lazy memory lock store is refused at the start, not at the first call with a key', async () => {
+    onTestFinished(() => {
+      locks.$testReset();
+    });
+    config.load({
+      sources: [
+        testTool.source({
+          DEPLOY_ENV: 'production',
+          CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
+        }),
+      ],
+    });
+    const error = await testTool.rejectionOf(
+      testTool.lifecycle([LockHost, IdempotencyHost]).start(),
+    );
+    testMatch.error({ code: 'leyyo.lock.memory-refused' })(error);
+    locks.$testReset();
+    idempotency.$testReset();
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({
+          DEPLOY_ENV: 'production',
+          CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
+          LOCK_MEMORY_REASON: 'a preview deploy',
+        }),
+      ],
+    });
+    const run = testTool.lifecycle([LockHost, IdempotencyHost]);
+    await run.start();
+    await run.stop();
+    assert.equal(locks.find()?.name, 'main');
   });
 });

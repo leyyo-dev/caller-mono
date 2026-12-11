@@ -197,8 +197,11 @@ with a reason: `attachMemory('main', { memory: { reason } })` or
 
 The start checks the setup (`IdempotencyHost`, an `@OnVerify` hook that joins when the package is
 imported): when `@Idempotent` is used it calls `idempotency.verify()`, which makes the memory
-`main` where none is attached and checks every memory store, so a refused one stops the start
-instead of the first call with a key.
+`main` where none is attached and checks every memory store, and resolves the lock store `main`
+of `@leyyo/lock` the calls hold their keys with (`locks.get()`): a refused memory store of either
+(`leyyo.caller.idempotency.memory-refused`, `leyyo.lock.memory-refused`; give
+`CALLER_IDEMPOTENCY_MEMORY_REASON` and `LOCK_MEMORY_REASON`, or attach durable stores) stops the
+start instead of the first call with a key (caller-t373, caller-t381).
 
 ## Config
 

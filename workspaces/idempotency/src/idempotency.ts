@@ -106,9 +106,11 @@ export interface Idempotency {
   /**
    * Checks the memory stores against the environment, and from now on every memory store when it
    * is made; `IdempotencyHost` calls it in the start when `@Idempotent` is used, making the memory
-   * `main` when none is attached.
+   * `main` when none is attached, and the lock store `main` of `@leyyo/lock` (`locks.get()`) the
+   * calls hold their keys with.
    * @throws {DeveloperError} `leyyo.caller.idempotency.memory-refused` for a memory store outside
-   * `development` and `test` without a reason.
+   * `development` and `test` without a reason;
+   * `leyyo.lock.memory-refused` for the lazy memory lock store so.
    */
   verify(): void;
   /**
@@ -249,6 +251,9 @@ class IdempotencyImpl implements Idempotency {
 
   verify(): void {
     this._entryOf(IDEMPOTENCY_DEFAULT_NAME);
+    // The lock store the calls hold their keys with: made now when it is the lazy memory `main`,
+    // so a refused one stops the start, not the first call with a key.
+    locks.get();
     for (const entry of this._stores.values()) {
       if (entry.isMemory) {
         this._checkMemory(entry);
