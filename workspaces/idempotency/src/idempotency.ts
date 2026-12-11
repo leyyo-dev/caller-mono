@@ -761,7 +761,7 @@ class IdempotencyImpl implements Idempotency {
           name: entry.name,
           environment,
           hint: 'A memory store is lost on a restart and not shared by the pods, so it runs outside development and test only with a stated reason.',
-          fix: `Attach a store (IdempotencyRecords.create('${entry.name}').configure({ store: 'main' }).attach()), or state why memory is fine: idempotency.attachMemory('${entry.name}', { memory: { reason: '...' } }) or CALLER_IDEMPOTENCY_MEMORY_REASON.`,
+          fix: `For an application that runs one pod, state why memory is fine; one line is enough:\nCALLER_IDEMPOTENCY_MEMORY_REASON='one pod'\n(or idempotency.attachMemory('${entry.name}', { memory: { reason: 'one pod' } })). With several pods, attach a shared store: IdempotencyRecords.create('${entry.name}').configure({ store: 'main' }).attach().`,
         },
       );
     }

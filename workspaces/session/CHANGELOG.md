@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-11)
+
+memory refusal: the fix leads with the one-line reason for a single-pod application, the shared store second (common-1872)
+
 ## 2.0.23 (2026-12-11)
 
 caller: trimmed and bounded baggage, callerWriter, -wide value types

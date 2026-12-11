@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.18 (2026-12-11)
+
+memory refusal: the fix leads with the one-line reason for a single-pod application, the shared store second (common-1872)
+
 ## 0.1.17 (2026-12-11)
 
 idempotency: the start says both refused memory stores (keys and locks) in one error
