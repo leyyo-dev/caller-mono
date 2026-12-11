@@ -454,12 +454,9 @@ class SessionsImpl implements Sessions {
       this._stopSweeps = backgroundWork.every(
         'leyyo.caller.Sessions.sweep',
         settings.sweepIntervalMs,
-        () => {
-          // Deferred work: the stop waits for a sweep still deleting before the store closes.
-          const work = this._sweep();
-          backgroundWork.defer(work);
-          return work;
-        },
+        () => this._sweep(),
+        // The stop waits for a sweep still deleting before the store closes.
+        { isPending: true },
       );
     }
     return store;
