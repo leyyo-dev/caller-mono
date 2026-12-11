@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
+import { getFqn } from '@leyyo/core';
 import {
   CountryCodeItems,
   CurrencyCodeItems,
@@ -9,6 +10,7 @@ import {
   ExchangeCurrencyItems,
   geo,
   isoCountries,
+  TimeZoneItems,
 } from '@leyyo/caller-geo';
 
 const en = JSON.parse(
@@ -64,6 +66,12 @@ describe('country codes', () => {
       assert.equal(/^[A-Z]{2}$/.test(value), true, value);
       assert.notEqual(geo.findCountry(value), undefined, value);
     }
+  });
+
+  test('[caller-t380] TimeZone is the list of IANA time zones of the engine, under its FQN', () => {
+    testMatch.same([...TimeZoneItems], Intl.supportedValuesOf('timeZone'));
+    assert.ok(TimeZoneItems.includes('Europe/Istanbul'));
+    assert.equal(getFqn(TimeZoneItems), 'leyyo.caller.TimeZone');
   });
 
   test('[caller-t368] every CountryCode value has a text', () => {

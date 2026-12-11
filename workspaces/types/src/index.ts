@@ -4,6 +4,9 @@ export { ExchangeCurrencyItems, type ExchangeCurrency } from './exchange-currenc
 export type {
   DateWide,
   DateWideInput,
+  FiscalPeriod,
+  FiscalWide,
+  FiscalWideInput,
   MoneyWide,
   MoneyWideInput,
   TimeZone,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.3 (2026-12-11)
+
+caller: FiscalWide and FiscalPeriod, the TimeZone lookup (leyyo.caller.TimeZone); the since record of limit
+
 ## 2.0.2 (2026-12-11)
 
 caller: trimmed and bounded baggage, callerWriter, -wide value types

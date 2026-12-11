@@ -5,6 +5,8 @@ import {
   CurrencyCodeItems,
   ExchangeCurrencyItems,
   type DateWide,
+  type FiscalWide,
+  type FiscalWideInput,
   type MoneyWide,
   type MoneyWideInput,
   type UnitWide,
@@ -39,5 +41,17 @@ describe('caller types', () => {
       [money.values.EUR, unit.values['km'], date.timeZone],
       [1250, 3, 'Europe/Istanbul'],
     );
+  });
+
+  test('[caller-t379] a fiscal-wide value keeps the day and the country entered', () => {
+    const sent: FiscalWideInput = { date: '2026-12-11', country: 'TR' };
+    const fiscal: FiscalWide = {
+      ...sent,
+      values: {
+        TR: { year: 2026, quarter: 4, period: 12 },
+        IN: { year: 2027, quarter: 3, period: 9 },
+      },
+    };
+    assert.deepEqual([fiscal.values.TR?.quarter, fiscal.values.IN?.year], [4, 2027]);
   });
 });

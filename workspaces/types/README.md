@@ -56,3 +56,7 @@ The literals of the Leyyo caller packages that a front end needs, without Node.j
   (`values.USD`). A client sends `MoneyWideInput`,
   `UnitWideInput` or `DateWideInput`, the same without `values`; whatever `values` it sent anyway
   is dropped and filled again.
+- `FiscalWide`, `FiscalPeriod` (caller-t379): the value of the `fiscal-wide` widget. The user
+  enters a day (`date`, `YYYY-MM-DD`) and the `country` it is for; the backend fills `values`, the
+  `year`, `quarter` and `period` of that day in the fiscal year of every shown country, the entered
+  one included. A client sends `FiscalWideInput`, without `values`.

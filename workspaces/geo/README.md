@@ -100,3 +100,11 @@ the currencies every multi-currency amount is stored in (`MoneyDimension`, `@Exc
 `@leyyo/entity`); it is a part of `CurrencyCode`, upper case like it (until 2026-12-10 it was lower
 case). `ExchangeCurrencyItems` is its runtime list; the names are in `assets/i18n/en.json`. The list
 may grow, never shrink: a test fails when a published value is gone (caller-t126).
+
+## Time zones
+
+`TimeZoneItems` (FQN `leyyo.caller.TimeZone`) is the list of IANA time zones of the running
+engine, `Intl.supportedValuesOf('timeZone')` (caller-t380): the lookup of a time zone field. The
+time zone database changes several times a year, so the list is the engine's and not a fixed one;
+`TimeZone` of `@leyyo/caller-types` stays a string. The ids have no texts: they are read as they
+are (`Europe/Istanbul`). A language is `leyyo.core.LanguageCode` of `@leyyo/core`.

@@ -1,0 +1,22 @@
+{
+  "leyyo.caller.CallerLimitConfig": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.anonymous": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.by": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.delayAfter": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.delayMs": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.hasHeaders": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.ipv6Prefix": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.maxDelayMs": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.points": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.redisTimeoutMs": "2.0.0",
+  "leyyo.caller.CallerLimitConfig.windowMs": "2.0.0",
+  "leyyo.caller.RateLimitAnonymous": "2.0.0",
+  "leyyo.caller.RateLimitAnonymous#by-ip": "2.0.0",
+  "leyyo.caller.RateLimitAnonymous#shared": "2.0.0",
+  "leyyo.caller.RateLimitAnonymous#skip": "2.0.0",
+  "leyyo.caller.RateLimitField": "2.0.0",
+  "leyyo.caller.RateLimitField#client": "2.0.0",
+  "leyyo.caller.RateLimitField#ip": "2.0.0",
+  "leyyo.caller.RateLimitField#session": "2.0.0",
+  "leyyo.caller.RateLimitField#user": "2.0.0"
+}

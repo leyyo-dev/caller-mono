@@ -1,5 +1,5 @@
 import './guard.ts';
-import './literals.ts';
+export { TimeZoneItems } from './literals.ts';
 
 export type { Country, Currency, Geo, TimeZone } from './types.ts';
 // The literals of @leyyo/caller-types, so a backend imports them from one place.

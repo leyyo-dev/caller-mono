@@ -1,3 +1,4 @@
+import type { CountryCode } from './country-code.ts';
 import type { CurrencyCode } from './currency-code.ts';
 
 /**
@@ -66,3 +67,34 @@ export interface UnitWide {
 
 /** A `UnitWide` as a client sends it: what the user entered, without `values`. */
 export type UnitWideInput = Omit<UnitWide, 'values'>;
+
+/** Where a day falls in a country's fiscal year. */
+export interface FiscalPeriod {
+  /** The fiscal year, by the year it is named after in that country (`2026`). */
+  readonly year: number;
+  /** The quarter of the fiscal year, `1` to `4`. */
+  readonly quarter: number;
+  /** The period of the fiscal year, from `1` (a month in most countries). */
+  readonly period: number;
+}
+
+/**
+ * The value of a `fiscal-wide` field: a day as the user entered it, for a country, and where the
+ * day falls in the fiscal year of every shown country, filled by the backend on save (`values`).
+ * Like `DateWide`, per country's fiscal year instead of per time zone. `values` holds the entered
+ * country too, so a report reads one field (`values.TR.quarter`). A client sends
+ * `FiscalWideInput`; whatever `values` it sent is dropped and filled again.
+ * @see ISO 8601
+ * @see ISO 3166-1
+ */
+export interface FiscalWide {
+  /** The day entered, `YYYY-MM-DD`. */
+  readonly date: string;
+  /** The country the day was entered for. */
+  readonly country: CountryCode;
+  /** The fiscal period of the day in each country, the entered one too, filled by the backend. */
+  readonly values: Readonly<Partial<Record<CountryCode, FiscalPeriod>>>;
+}
+
+/** A `FiscalWide` as a client sends it: what the user entered, without `values`. */
+export type FiscalWideInput = Omit<FiscalWide, 'values'>;
