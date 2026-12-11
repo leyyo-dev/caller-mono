@@ -3,6 +3,7 @@ import {
   CALL_REQUEST,
   deployment,
   DeveloperError,
+  MultipleError,
   developerWarnings,
   errorHeaders,
   fieldsOf,
@@ -250,14 +251,34 @@ class IdempotencyImpl implements Idempotency {
   }
 
   verify(): void {
-    this._entryOf(IDEMPOTENCY_DEFAULT_NAME);
+    // Both stores are checked before either refusal stops the start, so a setup missing both
+    // learns both in one start (vs-nestjs, 2026-12-11: two failed starts, one reason each).
+    const refusals: unknown[] = [];
+    const check = (run: () => void): void => {
+      try {
+        run();
+      } catch (e) {
+        refusals.push(e);
+      }
+    };
+    check(() => {
+      this._entryOf(IDEMPOTENCY_DEFAULT_NAME);
+      for (const entry of this._stores.values()) {
+        if (entry.isMemory) {
+          this._checkMemory(entry);
+        }
+      }
+    });
     // The lock store the calls hold their keys with: made now when it is the lazy memory `main`,
     // so a refused one stops the start, not the first call with a key.
-    locks.get();
-    for (const entry of this._stores.values()) {
-      if (entry.isMemory) {
-        this._checkMemory(entry);
-      }
+    check(() => {
+      locks.get();
+    });
+    if (refusals.length === 1) {
+      throw refusals[0];
+    }
+    if (refusals.length > 1) {
+      throw MultipleError.of(refusals, 'The stores of idempotency cannot start');
     }
     this._isVerified = true;
   }

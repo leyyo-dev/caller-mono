@@ -519,7 +519,7 @@ describe('the start', () => {
     assert.equal(idempotency.find()?.name, 'memory');
   });
 
-  test('[caller-t381] the lazy memory lock store is refused at the start, not at the first call with a key', async () => {
+  test('[caller-t381] the lazy memory lock store is refused at the start, not at the first call with a key, together with the key store', async () => {
     onTestFinished(() => {
       locks.$testReset();
     });
@@ -551,5 +551,15 @@ describe('the start', () => {
     await run.start();
     await run.stop();
     assert.equal(locks.find()?.name, 'main');
+    // Neither reason: one start says both refusals.
+    locks.$testReset();
+    idempotency.$testReset();
+    config.$testReset();
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
+    const both = JSON.stringify(
+      await testTool.rejectionOf(testTool.lifecycle([LockHost, IdempotencyHost]).start()),
+    );
+    assert.ok(both.includes('The idempotency store main would keep its keys in memory'), both);
+    assert.ok(both.includes('The locks of main would be held in memory'), both);
   });
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.17 (2026-12-11)
+
+idempotency: the start says both refused memory stores (keys and locks) in one error
+
 ## 0.1.16 (2026-12-11)
 
 idempotency: the start resolves the lock store too, so a refused memory lock stops the start; stores by name (idempotency.attach / attachMemory, CALLER_IDEMPOTENCY_MEMORY_REASON) replace idempotency.use and the no-store error; csrf test without a chance match

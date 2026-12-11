@@ -201,7 +201,9 @@ imported): when `@Idempotent` is used it calls `idempotency.verify()`, which mak
 of `@leyyo/lock` the calls hold their keys with (`locks.get()`): a refused memory store of either
 (`leyyo.caller.idempotency.memory-refused`, `leyyo.lock.memory-refused`; give
 `CALLER_IDEMPOTENCY_MEMORY_REASON` and `LOCK_MEMORY_REASON`, or attach durable stores) stops the
-start instead of the first call with a key (caller-t373, caller-t381).
+start instead of the first call with a key (caller-t373, caller-t381). Both are checked before
+either stops the start: when both are refused, one `MultipleError` holds the two, so one start
+says both reasons.
 
 ## Config
 
