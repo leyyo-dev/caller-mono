@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-agent",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "Caller middleware of the Leyyo platform: browser, OS, device, engine and CPU of the caller from User-Agent",
   "keywords": [
     "leyyo",
@@ -34,7 +34,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
@@ -57,11 +58,11 @@
   },
   "peerDependencies": {
     "@leyyo/caller": "^2.0.0",
-    "@leyyo/core": "^2.0.144"
+    "@leyyo/core": "^2.0.185"
   },
   "devDependencies": {
     "@leyyo/caller": "*",
-    "@leyyo/core": "^2.0.144"
+    "@leyyo/core": "^2.0.185"
   },
   "dependencies": {
     "@types/ua-parser-js": "^0.7.39",

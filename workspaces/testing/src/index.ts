@@ -1,10 +1,4 @@
-// The fakes of the caller packages, without Vitest, so a script or an application's test kit can
-// take them; the shared store suite, which needs Vitest, is under `@leyyo/caller-testing/suite`.
+// The shared store suites of the caller packages are under `@leyyo/caller-testing/suite` (they
+// need Vitest); the memory stores live in their packages (`memoryIdempotencyStore` of
+// `@leyyo/caller-idempotency`, `sessionStores.memory()` of `@leyyo/caller-session`).
 import './guard.ts';
-
-export {
-  memoryIdempotencyStore,
-  type IdempotencyClock,
-  type MemoryIdempotencyStore,
-  type MemoryIdempotencyStoreOptions,
-} from './memory-idempotency-store.ts';

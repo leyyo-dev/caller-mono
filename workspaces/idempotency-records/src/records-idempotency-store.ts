@@ -35,8 +35,8 @@ export interface RecordsIdempotencyStoreOptions {
 /**
  * The durable store of idempotency keys on the system records of `@leyyo/record`: the
  * collection `caller.idempotency` (`leyyo_caller_idempotency`) on any record store. It is also a
- * loop of `@leyyo/entity` (`entityLoops.add(store)`): started, it removes the ended records every
- * `expireEveryMs`; on a platform cron, each tick removes them once.
+ * loop of `@leyyo/entity`, added by `IdempotencyRecords.attach()`: started, it removes the ended
+ * records every `expireEveryMs`; on a platform cron, each tick removes them once.
  */
 export interface RecordsIdempotencyStore extends IdempotencyStore, EntityLoop {
   /** The record collection, for a schema plan or a look at the records. */
@@ -234,10 +234,9 @@ class RecordsIdempotencyStoreImpl implements RecordsIdempotencyStore {
 }
 
 /**
- * A new idempotency store on the system records of a record store:
- * `idempotency.use(recordsIdempotencyStore({ store: 'main' }))`. Its table is made by the step
- * `records.caller.{store}` of `leyyo run core.schema` (in development and test by the start); add
- * it to `entityLoops` (or call `expire()` from a job of your own) so ended records are removed.
+ * A new idempotency store on the system records of a record store; `IdempotencyRecords` makes and
+ * attaches it, tests make it here. Its table is made by the step `records.caller.{store}` of
+ * `leyyo run core.schema` (in development and test by the start).
  * @throws {DeveloperError} `leyyo.caller.idempotency.invalid-number` for an `expireEveryMs` below
  * 1, `leyyo.record.invalid-name` for a configured table prefix that makes the name too
  * long (at the first use).

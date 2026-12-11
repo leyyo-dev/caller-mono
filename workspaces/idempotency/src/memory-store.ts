@@ -1,4 +1,4 @@
-import type { IdempotencyStore, StoredIdempotencyRecord } from '@leyyo/caller-idempotency';
+import type { IdempotencyStore, StoredIdempotencyRecord } from './store.ts';
 
 /** A clock in milliseconds since the epoch; a test moves a fake one to end records. */
 export interface IdempotencyClock {
@@ -145,7 +145,10 @@ class MemoryIdempotencyStoreImpl implements MemoryIdempotencyStore {
   }
 }
 
-/** A new store in memory for tests: `idempotency.use(memoryIdempotencyStore())`. */
+/**
+ * A new store in memory, for a store suite or a test that reads it; `idempotency.attachMemory()`
+ * attaches one.
+ */
 export function memoryIdempotencyStore(
   options: MemoryIdempotencyStoreOptions = {},
 ): MemoryIdempotencyStore {

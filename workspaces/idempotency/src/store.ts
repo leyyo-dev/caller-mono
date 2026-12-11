@@ -8,8 +8,9 @@ export interface StoredIdempotencyRecord {
 
 /**
  * Where the records of idempotency keys are kept. The application attaches one
- * (`idempotency.use(store)`); a memory store for tests is `memoryIdempotencyStore` of
- * `@leyyo/caller-testing`. The contract is small on purpose, so any store of records with a
+ * (`IdempotencyRecords.create().configure({ store: 'main' }).attach()` of
+ * `@leyyo/caller-idempotency-records`, or `idempotency.attach(name, store)`); the memory store is
+ * `idempotency.attachMemory()`. The contract is small on purpose, so any store of records with a
  * revision and an expiry can carry it (a durable store of the database, never a cache only).
  *
  * - Keys are lower-case hex SHA-256 digests (64 characters); values are plain JSON objects.

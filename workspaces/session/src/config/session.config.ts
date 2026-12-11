@@ -43,4 +43,11 @@ export class CallerSessionConfig {
    */
   @Field('leyyo.core.Integer')
   maxRecords = 100_000;
+  /**
+   * `CALLER_SESSION_MEMORY_REASON`: why a memory store is fine in this environment (a demo, a
+   * preview deploy). A memory store is not shared by the instances and a restart loses it; without
+   * a reason it is refused outside `development` and `test`.
+   */
+  @Field('string | undefined')
+  memoryReason?: string;
 }

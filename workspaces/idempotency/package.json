@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-idempotency",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "Caller middleware of the Leyyo platform: the Idempotency-Key header, a repeated call answered with the stored answer of the first, refused while it runs or with another body",
   "keywords": [
     "leyyo",
@@ -59,22 +59,22 @@
   },
   "peerDependencies": {
     "@leyyo/caller": "^2.0.6",
-    "@leyyo/common-http": "^2.0.62",
-    "@leyyo/core": "^2.0.144",
-    "@leyyo/lock": "^2.0.0",
-    "@leyyo/protect": "^2.0.0"
+    "@leyyo/common-http": "^2.0.71",
+    "@leyyo/core": "^2.0.185",
+    "@leyyo/lock": "^2.0.4",
+    "@leyyo/protect": "^2.0.20"
   },
   "devDependencies": {
     "@leyyo/broker": "^2.0.60",
     "@leyyo/caller": "*",
     "@leyyo/caller-testing": "*",
-    "@leyyo/common-http": "^2.0.62",
-    "@leyyo/core": "^2.0.144",
-    "@leyyo/lock": "^2.0.0",
-    "@leyyo/lock-testing": "^2.0.0",
-    "@leyyo/protect": "^2.0.15",
+    "@leyyo/common-http": "^2.0.71",
+    "@leyyo/core": "^2.0.185",
+    "@leyyo/lock": "^2.0.4",
+    "@leyyo/lock-testing": "^2.0.1",
+    "@leyyo/protect": "^2.0.20",
     "@leyyo/queue": "^2.0.58",
-    "@leyyo/server": "^2.0.41"
+    "@leyyo/server": "^2.0.93"
   },
   "peerDependenciesMeta": {
     "@leyyo/protect": {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.6 (2026-12-11)
+
+caller: trimmed and bounded baggage, callerWriter, -wide value types
+
 ## 2.0.5 (2026-12-07)
 
 Docs: RECORD_TABLE_PREFIX, the new name of the record table prefix

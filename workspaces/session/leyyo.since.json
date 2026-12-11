@@ -4,6 +4,7 @@
   "leyyo.caller.CallerSessionConfig.isRolling": "2.0.0",
   "leyyo.caller.CallerSessionConfig.maxLifetimeMs": "2.0.0",
   "leyyo.caller.CallerSessionConfig.maxRecords": "2.0.0",
+  "leyyo.caller.CallerSessionConfig.memoryReason": "2.0.0",
   "leyyo.caller.CallerSessionConfig.sweepBatch": "2.0.0",
   "leyyo.caller.CallerSessionConfig.sweepIntervalMs": "2.0.0",
   "leyyo.caller.CallerSessionConfig.sweepTimeoutMs": "2.0.0",

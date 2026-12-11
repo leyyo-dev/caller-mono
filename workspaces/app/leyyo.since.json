@@ -1,0 +1,9 @@
+{
+  "leyyo.caller.CallerAppConfig": "2.0.0",
+  "leyyo.caller.CallerAppConfig.answerHeader": "2.0.0",
+  "leyyo.caller.CallerAppConfig.header": "2.0.0",
+  "leyyo.caller.CallerAppConfig.known": "2.0.0",
+  "leyyo.caller.CallerAppConfig.minimum": "2.0.0",
+  "leyyo.caller.CallerAppConfig.shouldRefuse": "2.0.0",
+  "leyyo.caller.OutdatedAppError": "2.0.0"
+}

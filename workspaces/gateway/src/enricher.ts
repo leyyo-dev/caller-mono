@@ -7,7 +7,7 @@ import {
   token,
   type HandlerContext,
 } from '@leyyo/core';
-import { caller, callerGatewaySwitch, defineCallerEnricher } from '@leyyo/caller';
+import { callerWriter, callerGatewaySwitch, defineCallerEnricher } from '@leyyo/caller';
 import { callerGateway } from './caller-gateway.ts';
 import { CARRIED_FIELDS } from './carried-fields.ts';
 
@@ -70,13 +70,13 @@ const def = defineCallerEnricher(FQN, (ctx) => {
   if (accepted !== undefined) {
     // The language of the call in leyyo/core, as @CallerLanguage sets it.
     callLanguage.set(accepted);
-    caller.set('language', callLanguage.value);
-    caller.set('locale', callLanguage.locale);
+    callerWriter.set('language', callLanguage.value);
+    callerWriter.set('locale', callLanguage.locale);
   }
   for (const field of CARRIED_FIELDS) {
     const found = fields[field.name];
     if (found !== undefined && field.name !== 'language' && field.name !== 'locale') {
-      caller.set(field.name, found);
+      callerWriter.set(field.name, found);
     }
   }
 });

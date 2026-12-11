@@ -19,7 +19,7 @@ import { idempotencyStoreSuite } from '@leyyo/caller-testing/suite';
 import {
   recordsIdempotencyStore,
   type RecordsIdempotencyStore,
-} from '@leyyo/caller-idempotency-records';
+} from '../src/records-idempotency-store.ts';
 
 // The records store on real servers, each when its keys are set (the keys of the drivers'
 // configs); skipped otherwise. Each run makes a place of its own (a schema, a database, a scope)

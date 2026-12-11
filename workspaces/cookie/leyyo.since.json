@@ -1,0 +1,13 @@
+{
+  "leyyo.caller.CallerCookieConfig": "2.0.0",
+  "leyyo.caller.CallerCookieConfig.domain": "2.0.0",
+  "leyyo.caller.CallerCookieConfig.isHttpOnly": "2.0.0",
+  "leyyo.caller.CallerCookieConfig.isSecure": "2.0.0",
+  "leyyo.caller.CallerCookieConfig.path": "2.0.0",
+  "leyyo.caller.CallerCookieConfig.sameSite": "2.0.0",
+  "leyyo.caller.CallerCookieConfig.secrets": "2.0.0",
+  "leyyo.caller.CookieSameSite": "2.0.0",
+  "leyyo.caller.CookieSameSite#lax": "2.0.0",
+  "leyyo.caller.CookieSameSite#none": "2.0.0",
+  "leyyo.caller.CookieSameSite#strict": "2.0.0"
+}

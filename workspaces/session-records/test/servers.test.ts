@@ -16,7 +16,7 @@ import { SqlMysql } from '@leyyo/sql-mysql';
 import { SqlOracle } from '@leyyo/sql-oracle';
 import { SqlPostgres } from '@leyyo/sql-postgres';
 import { sessionStoreSuite } from '@leyyo/caller-testing/suite';
-import { recordsSessionStore, type RecordsSessionStore } from '@leyyo/caller-session-records';
+import { recordsSessionStore, type RecordsSessionStore } from '../src/records-session-store.ts';
 
 // The records session store on real servers, each when its keys are set (the keys of the drivers'
 // configs); skipped otherwise. Each run makes a place of its own (a schema, a database, a scope)

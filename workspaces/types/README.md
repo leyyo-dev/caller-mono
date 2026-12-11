@@ -46,3 +46,13 @@ The literals of the Leyyo caller packages that a front end needs, without Node.j
   stored in (`TRY`, `USD`, `EUR`, `INR`), a part of `CurrencyCode`; the list may grow but
   never shrinks.
 - The package imports only its own files (caller-t366), so it builds for a browser as it is.
+- `TimeZone`: an IANA time zone id (`Europe/Istanbul`), a plain string: the zone database changes
+  several times a year, so `Intl.supportedValuesOf('timeZone')` is the list to check against.
+  `Unit`: the id of an item of a field's unit lookup (`km`).
+- `MoneyWide`, `UnitWide`, `DateWide` (caller-t378): the values of the `-wide` widgets of
+  `@leyyo/doc-types`. The user enters `amount` and `currency`, `amount` and `unit`, or `date` and
+  `timeZone`; only `values` is filled by the backend on save: the amount in every shown currency or
+  unit, the same moment in every shown zone, the entered one included, so a report reads one field
+  (`values.USD`). A client sends `MoneyWideInput`,
+  `UnitWideInput` or `DateWideInput`, the same without `values`; whatever `values` it sent anyway
+  is dropped and filled again.

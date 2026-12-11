@@ -50,15 +50,19 @@ record stores run on (PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Couchbase,
 Firestore, DynamoDB) without a driver of its own.
 
 ```ts
-import { sessions } from '@leyyo/caller-session';
-import { recordsSessionStore } from '@leyyo/caller-session-records';
+import { SessionRecords } from '@leyyo/caller-session-records';
 
-const store = recordsSessionStore({ store: 'main' }); // the record store, by name
-sessions.useStore(store);
+// The session store `main` (the one the middleware uses), on the record store `main`, by name.
+const store = SessionRecords.create().configure({ store: 'main' }).attach();
 // at bootstrap, after the record store connects: makes the table in development and test, then
 // checks that it exists (the first use finds the store too, without the check)
 await store.open();
 ```
+
+`attach()` hands the store to `sessions` (`sessions.attach('main', store)`). A second `configure`
+is `leyyo.caller.session.records.configured`, an `attach()` without it
+`leyyo.caller.session.records.not-configured`, a name attached before
+`leyyo.caller.session.name-taken`.
 
 The table comes from the schema, not from the code above: see [Schema](#schema).
 
@@ -110,12 +114,12 @@ which `RecordCollection.define` of `@leyyo/record` registers when the store is m
 
 `store.ensure()` makes them at once, for a script of your own; a second `ensure` finds them made.
 
-## Options
+## Options of `configure`
 
-| Option           | Default | What                                                                                    |
-| ---------------- | ------- | --------------------------------------------------------------------------------------- |
-| `store`          | `main`  | the record store the sessions live in, by name; the store's `name` is `records:{store}` |
-| `clockRefreshMs` | `10000` | how long the offset to the store's clock is used; `0` reads it every time               |
+| Option           | Default  | What                                                                                    |
+| ---------------- | -------- | --------------------------------------------------------------------------------------- |
+| `store`          | required | the record store the sessions live in, by name; the store's `name` is `records:{store}` |
+| `clockRefreshMs` | `10000`  | how long the offset to the store's clock is used; `0` reads it every time               |
 
 Developer errors: those of `@leyyo/record`
 (`leyyo.record.missing-collection`, `leyyo.record.store.not-found`,

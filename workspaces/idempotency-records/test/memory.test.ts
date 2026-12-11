@@ -5,11 +5,14 @@ import { testTool } from '@leyyo/core/testing';
 import { recordStores } from '@leyyo/record';
 import { MemoryRecordStore } from '@leyyo/record/testing';
 import { idempotencyStoreSuite } from '@leyyo/caller-testing/suite';
+import { idempotency } from '@leyyo/caller-idempotency';
+import { IdempotencyRecords } from '@leyyo/caller-idempotency-records';
+import { entityLoops } from '@leyyo/entity';
 import {
   recordsIdempotencyStore,
   type RecordsIdempotencyStore,
   type RecordsIdempotencyStoreOptions,
-} from '@leyyo/caller-idempotency-records';
+} from '../src/records-idempotency-store.ts';
 
 const KEY = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
@@ -175,5 +178,39 @@ describe('the records idempotency store', () => {
       await store.stop();
       config.$testSet(SchemaConfig, {});
     }
+  });
+});
+
+describe('IdempotencyRecords', () => {
+  beforeEach(() => {
+    idempotency.$testReset();
+    entityLoops.$testReset();
+  });
+
+  test('[caller-t369] attaches a records store under its name and adds it to entityLoops', () => {
+    const store = IdempotencyRecords.create().configure({ store: 'main' }).attach();
+    assert.equal(store.name, 'records:main');
+    assert.equal(idempotency.get(), store);
+    assert.ok(entityLoops.loops.includes(store));
+    const audit = IdempotencyRecords.create('audit').configure({ store: 'audit' }).attach();
+    assert.equal(idempotency.get('audit'), audit);
+    assert.deepEqual(idempotency.names, ['main', 'audit']);
+  });
+
+  test('[caller-t370] a second configure, an attach without configure and a taken name are developer errors', () => {
+    const setup = IdempotencyRecords.create().configure({ store: 'main' });
+    assert.equal(
+      testTool.codeOf(() => setup.configure({ store: 'main' })),
+      'leyyo.caller.idempotency.records.configured',
+    );
+    assert.equal(
+      testTool.codeOf(() => IdempotencyRecords.create('none').attach()),
+      'leyyo.caller.idempotency.records.not-configured',
+    );
+    setup.attach();
+    assert.equal(
+      testTool.codeOf(() => IdempotencyRecords.create().configure({ store: 'other' }).attach()),
+      'leyyo.caller.idempotency.name-taken',
+    );
   });
 });

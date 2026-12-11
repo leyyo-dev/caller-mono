@@ -1,4 +1,4 @@
-import { caller, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
+import { callerWriter, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
 import { HTTP_RESPONSE } from '@leyyo/server';
 import { appParser } from './app-parser.ts';
 
@@ -11,12 +11,12 @@ const def = defineCallerEnricher(
     if (settings === undefined || app === undefined) {
       return;
     }
-    caller.set('appName', app.name);
+    callerWriter.set('appName', app.name);
     if (app.version !== undefined) {
-      caller.set('appVersion', app.version);
+      callerWriter.set('appVersion', app.version);
     }
-    caller.set('isKnownApp', app.isKnown);
-    caller.set('isOutdatedApp', app.isOutdated);
+    callerWriter.set('isKnownApp', app.isKnown);
+    callerWriter.set('isOutdatedApp', app.isOutdated);
     if (app.isOutdated && app.minimum !== undefined && settings.answerHeader !== '') {
       ctx.find(HTTP_RESPONSE)?.setHeader(settings.answerHeader, app.minimum);
     }

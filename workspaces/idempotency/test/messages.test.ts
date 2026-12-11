@@ -21,13 +21,12 @@ import { BrokerMemory } from '@leyyo/broker/testing';
 import { OnJob, queues, Worker, workers } from '@leyyo/queue';
 import { QueueMemory } from '@leyyo/queue/testing';
 import { locks } from '@leyyo/lock';
-import { memoryLockStore } from '@leyyo/lock-testing';
-import { memoryIdempotencyStore, type MemoryIdempotencyStore } from '@leyyo/caller-testing';
 import {
   idempotency,
   Idempotent,
   IdempotencyKey,
   IdempotencyKeyInvalidError,
+  type MemoryIdempotencyStore,
 } from '@leyyo/caller-idempotency';
 
 class ChargeCard {
@@ -133,9 +132,8 @@ let store: MemoryIdempotencyStore;
 /** Loads the config and attaches the stores; `values` are config values. */
 function setUp(values: Record<string, string> = {}): void {
   config.load({ sources: [testTool.source(values)] });
-  store = memoryIdempotencyStore();
-  idempotency.use(store);
-  locks.use(memoryLockStore());
+  store = idempotency.attachMemory();
+  locks.attachMemory();
 }
 
 /** A connected memory broker with the payment listener mounted. */

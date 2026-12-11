@@ -88,4 +88,11 @@ export class CallerIdempotencyConfig {
   /** The cache name in `Cache-Status` of a replayed answer (RFC 9211). */
   @Field('leyyo.core.PlainText')
   cacheName = 'leyyo-idempotency';
+  /**
+   * `CALLER_IDEMPOTENCY_MEMORY_REASON`: why a memory store is fine in this environment (a demo, a
+   * preview deploy). A memory store is lost on a restart and not shared by the pods; without a
+   * reason it is refused outside `development` and `test`.
+   */
+  @Field('string | undefined')
+  memoryReason?: string;
 }

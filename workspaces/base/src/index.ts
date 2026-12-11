@@ -1,7 +1,7 @@
 import './guard.ts';
 import './literals.ts';
 
-export { caller, type CallerFields } from './caller.ctx.ts';
+export { caller, callerWriter, type CallerFields, type CallerWriter } from './caller.ctx.ts';
 export type { OriginKind } from './origin-kind.ts';
 export { OriginKindItems } from './origin-kind.ts';
 export { CallerQueryConfig } from './config/query.config.ts';

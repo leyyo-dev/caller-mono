@@ -1,3 +1,13 @@
 export { CountryCodeItems, type CountryCode } from './country-code.ts';
 export { CurrencyCodeItems, type CurrencyCode } from './currency-code.ts';
 export { ExchangeCurrencyItems, type ExchangeCurrency } from './exchange-currency.ts';
+export type {
+  DateWide,
+  DateWideInput,
+  MoneyWide,
+  MoneyWideInput,
+  TimeZone,
+  Unit,
+  UnitWide,
+  UnitWideInput,
+} from './types.ts';

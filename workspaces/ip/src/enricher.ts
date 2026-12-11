@@ -1,5 +1,5 @@
 import { CALL_REQUEST } from '@leyyo/core';
-import { caller, callerGatewaySwitch, defineCallerEnricher } from '@leyyo/caller';
+import { caller, callerWriter, callerGatewaySwitch, defineCallerEnricher } from '@leyyo/caller';
 import { ipResolver } from './ip-resolver.ts';
 
 const def = defineCallerEnricher('leyyo.caller.CallerIp', async (ctx) => {
@@ -14,22 +14,22 @@ const def = defineCallerEnricher('leyyo.caller.CallerIp', async (ctx) => {
   if (ip === undefined) {
     return;
   }
-  caller.set('ip', ip);
+  callerWriter.set('ip', ip);
   // Behind the gateway its `Caller` header carries what the address tells (`@leyyo/caller-gateway`).
   if (callerGatewaySwitch.isOn(ctx)) {
     return;
   }
   const kind = ipResolver.classify(ip);
-  caller.set('isKnownIp', kind.isKnown);
-  caller.set('isVpn', kind.isVpn);
+  callerWriter.set('isKnownIp', kind.isKnown);
+  callerWriter.set('isVpn', kind.isVpn);
   if (settings.geo) {
     const location = await ipResolver.locate(ip);
     if (location?.country !== undefined) {
-      caller.set('country', location.country);
+      callerWriter.set('country', location.country);
     }
     // The zone the caller stated in its `Timezone` header (`@CallerLanguage`) wins over a guess.
     if (location?.timeZone !== undefined && caller.isTimeZoneStated !== true) {
-      caller.set('timeZone', location.timeZone);
+      callerWriter.set('timeZone', location.timeZone);
     }
   }
 });

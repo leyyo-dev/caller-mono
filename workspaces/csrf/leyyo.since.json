@@ -1,0 +1,11 @@
+{
+  "leyyo.caller.CallerCsrfConfig": "2.0.0",
+  "leyyo.caller.CallerCsrfConfig.cookieName": "2.0.0",
+  "leyyo.caller.CallerCsrfConfig.crossSiteOrigins": "2.0.0",
+  "leyyo.caller.CallerCsrfConfig.fieldName": "2.0.0",
+  "leyyo.caller.CallerCsrfConfig.headerName": "2.0.0",
+  "leyyo.caller.CallerCsrfConfig.safeMethods": "2.0.0",
+  "leyyo.caller.CallerCsrfConfig.shouldUseFetchMetadata": "2.0.0",
+  "leyyo.caller.CrossSiteRequestError": "2.0.0",
+  "leyyo.caller.CsrfTokenError": "2.0.0"
+}

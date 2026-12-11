@@ -159,7 +159,7 @@ class MemorySessionStoreImpl implements MemorySessionStore {
     log.warn('session store full, sessions evicted', {
       evicted: this._evictedSinceWarn,
       maxRecords: this._maxRecords,
-      hint: 'Raise CALLER_SESSION_MAX_RECORDS, or keep sessions in the database: sessions.useStore(recordsSessionStore()) of @leyyo/caller-session-records.',
+      hint: "Raise CALLER_SESSION_MAX_RECORDS, or keep sessions in the database: SessionRecords.create().configure({ store: 'main' }).attach() of @leyyo/caller-session-records.",
     });
     this._warnedAt = now;
     this._evictedSinceWarn = 0;
@@ -173,7 +173,8 @@ class SessionStoresImpl implements SessionStores {
 }
 
 /**
- * The stores of sessions: `sessionStores.memory()`. The durable store, on the system records of a
- * record store, is `recordsSessionStore()` of `@leyyo/caller-session-records`.
+ * The stores of sessions: `sessionStores.memory()`, a memory store not attached (a store suite, a
+ * wrapper in a test); `sessions.attachMemory()` attaches one. The durable store, on the system
+ * records of a record store, is attached by `SessionRecords` of `@leyyo/caller-session-records`.
  */
 export const sessionStores: SessionStores = new SessionStoresImpl();

@@ -1,4 +1,4 @@
-import { caller, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
+import { callerWriter, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
 import { originClassifier } from './origin-classifier.ts';
 
 const def = defineCallerEnricher(
@@ -9,8 +9,8 @@ const def = defineCallerEnricher(
       callerHeaders.read(ctx, 'Referer'),
     );
     if (found !== undefined) {
-      caller.set('originHost', found.host);
-      caller.set('originKind', found.kind);
+      callerWriter.set('originHost', found.host);
+      callerWriter.set('originKind', found.kind);
     }
   },
   { isReplacedByGateway: true },

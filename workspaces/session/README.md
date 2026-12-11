@@ -43,10 +43,10 @@ that only reads its session costs no write to the store.
 ```ts
 import { pipeline, registry } from '@leyyo/core';
 import { CallerSession, sessions } from '@leyyo/caller-session';
-import { recordsSessionStore } from '@leyyo/caller-session-records';
+import { SessionRecords } from '@leyyo/caller-session-records';
 
 pipeline.use(registry.get(CallerSession)); // every call; or @CallerSession() on a route
-sessions.useStore(recordsSessionStore({ store: 'main' })); // the table leyyo_caller_sessions
+SessionRecords.create().configure({ store: 'main' }).attach(); // the table leyyo_caller_sessions
 
 // In a handler (`ctx` is its HandlerContext):
 const session = sessions.of(ctx);
@@ -57,9 +57,15 @@ session.destroy(); // sign-out: the store forgets it, the cookie is deleted
 session.createdAt; // when it was made (milliseconds since the epoch)
 ```
 
-- Stores: `sessionStores.memory()` (the default; tests and one instance) and
-  `recordsSessionStore()` of `@leyyo/caller-session-records`, the durable store on the system
-  records of `@leyyo/record` (the table `leyyo_caller_sessions` on any record store).
+- Stores (`docs/stores.md` of leyyo/common-mono): the middleware uses the store `main`.
+  `SessionRecords.create().configure({ store: 'main' }).attach()` of
+  `@leyyo/caller-session-records` attaches the durable store on the system records of
+  `@leyyo/record` (the table `leyyo_caller_sessions` on any record store);
+  `sessions.attach(name, store)` takes a `SessionStore` of your own, `sessions.get(name?)` answers
+  an attached one, and a name attached twice is `leyyo.caller.session.name-taken`.
+  `sessions.attachMemory(name?, { maxRecords?, memory? })` keeps them in the process; without an
+  attached `main` a memory one is made at the first call with a session
+  (`sessionStores.memory()` makes one without attaching it, for a test).
   Sessions are data that must survive, so they are kept in the database, never in a cache only;
   a cache in front of the database store may only be cache-aside. The document store
   (`sessionStores.document(collection)`) was removed on 2026-12-02: its sessions stay in their
@@ -71,8 +77,11 @@ session.createdAt; // when it was made (milliseconds since the epoch)
   full the session written longest ago (the one that ends first) is evicted, counted in
   `store.evicted` and logged (`session store full, sessions evicted`, at most once a minute;
   caller-t196, caller-t354).
-  Outside a local run (`IS_LOCAL` not `true`) it is warned about once: other instances do not see
-  its sessions and a restart loses them.
+  Other instances do not see its sessions and a restart loses them, so at its first use it runs in
+  `development` and `test` with a developer warning (`leyyo.caller.session.memory`), elsewhere
+  (`DEPLOY_ENV`) only with a reason, `attachMemory('main', { memory: { reason } })` or
+  `CALLER_SESSION_MEMORY_REASON`; without one the call fails with
+  `leyyo.caller.session.memory-refused`.
 - Ended sessions are deleted by a sweep every `CALLER_SESSION_SWEEP_INTERVAL_MS` (one minute; a
   loop of `backgroundWork` of `@leyyo/core` started by the first call, stopped by
   `sessions.close()`, which the lifecycle calls after the drain; a running sweep is deferred work,
@@ -135,3 +144,4 @@ session.createdAt; // when it was made (milliseconds since the epoch)
 | `CALLER_SESSION_SWEEP_TIMEOUT_MS`  | `30000`     | how long one sweep may take before it is given up            |
 | `CALLER_SESSION_SWEEP_BATCH`       | `1000`      | the most ended sessions one sweep deletes (database)         |
 | `CALLER_SESSION_MAX_RECORDS`       | `100000`    | the most sessions the default memory store keeps             |
+| `CALLER_SESSION_MEMORY_REASON`     | none        | why a memory store runs outside development and test         |

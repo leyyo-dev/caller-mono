@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-session-records",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "The durable store of the Leyyo sessions on the system records of @leyyo/record: one collection on any record store, writes by revision, the store's clock and expiry",
   "keywords": [
     "leyyo",
@@ -59,14 +59,14 @@
   },
   "peerDependencies": {
     "@leyyo/caller-session": "^2.0.17",
-    "@leyyo/core": "^2.0.144",
+    "@leyyo/core": "^2.0.185",
     "@leyyo/record": "^0.1.1"
   },
   "devDependencies": {
     "@leyyo/caller-session": "*",
     "@leyyo/caller-testing": "*",
-    "@leyyo/core": "^2.0.144",
-    "@leyyo/document": "^2.0.31",
+    "@leyyo/core": "^2.0.185",
+    "@leyyo/document": "^2.0.37",
     "@leyyo/document-couchbase": "^2.0.15",
     "@leyyo/document-mongodb": "^2.0.17",
     "@leyyo/record": "^0.1.1",
@@ -76,10 +76,10 @@
     "@leyyo/record-mysql": "^0.1.0",
     "@leyyo/record-oracle": "^0.1.0",
     "@leyyo/record-postgres": "^0.1.0",
-    "@leyyo/sql": "^2.0.33",
+    "@leyyo/sql": "^2.0.41",
     "@leyyo/sql-mssql": "^2.0.22",
     "@leyyo/sql-mysql": "^2.0.20",
     "@leyyo/sql-oracle": "^2.0.24",
-    "@leyyo/sql-postgres": "^2.0.23"
+    "@leyyo/sql-postgres": "^2.0.33"
   }
 }

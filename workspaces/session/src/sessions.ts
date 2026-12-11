@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import {
   asl,
   backgroundWork,
-  CommonConfig,
-  config,
+  deployment,
   DeveloperError,
+  developerWarnings,
   lifecycleExtensions,
   logger,
   testResets,
@@ -15,7 +15,42 @@ import {
 import { caller, CallerSettings, sessionChanges } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerSessionConfig } from './config/session.config.ts';
-import { sessionStores, type SessionRecord, type SessionStore } from './store.ts';
+import {
+  sessionStores,
+  type MemorySessionOptions,
+  type MemorySessionStore,
+  type SessionRecord,
+  type SessionStore,
+} from './store.ts';
+
+/** The name of the store `sessions.get()` answers without a name, the one the middleware uses. */
+export const SESSION_DEFAULT_NAME = 'main';
+
+/** How a session store is attached: the exception of a memory store. */
+export interface SessionAttachOptions {
+  /**
+   * Lets a memory store run outside `development` and `test`, with the reason; the instances each
+   * keep their own sessions and a restart loses them. `CALLER_SESSION_MEMORY_REASON` does the same
+   * for every memory store.
+   */
+  readonly memory?: { readonly reason: string };
+}
+
+/** How a memory store is attached: its bound and the exception outside `development` and `test`. */
+export interface SessionMemoryOptions extends SessionAttachOptions, MemorySessionOptions {}
+
+/** An attached store and what sessions know of it. */
+interface StoreEntry {
+  readonly name: string;
+  readonly store: SessionStore;
+  readonly options: SessionAttachOptions;
+  readonly isMemory: boolean;
+  /** Whether a memory store was checked against the environment (at its first use). */
+  isChecked: boolean;
+}
+
+/** A store name: lowercase kebab-case. */
+const NAME = /^[a-z][a-z0-9-]{0,62}$/;
 
 /** The session of the running call. */
 export interface Session {
@@ -156,11 +191,31 @@ function newId(): string {
 export interface Sessions {
   /** Settings in code, over `CALLER_SESSION_*`. */
   readonly settings: CallerSettings<CallerSessionConfig>;
+  /** The names of the attached stores. */
+  readonly names: readonly string[];
   /**
-   * The store sessions are kept in; the memory of the process until it is called (at most
-   * `maxRecords` sessions, warned about once outside a local run).
+   * The store of a name (`main` by default, the one the middleware uses). Without an attached
+   * `main`, a memory store is made for it (at most `maxRecords` sessions).
+   * @throws {DeveloperError} `leyyo.caller.session.unknown` for another name never attached.
    */
-  useStore(store: SessionStore): void;
+  get(name?: string): SessionStore;
+  /** The store of a name, or `undefined`; makes none. */
+  find(name?: string): SessionStore | undefined;
+  /**
+   * Adds a store; the setups of the store packages call it
+   * (`SessionRecords.create(name).configure({ store }).attach()`). Only the application attaches.
+   * @throws {DeveloperError} `leyyo.caller.session.name-taken` for a name attached before;
+   * `leyyo.caller.session.invalid-name` for a name that is not kebab-case.
+   */
+  attach<S extends SessionStore>(name: string, store: S, options?: SessionAttachOptions): S;
+  /**
+   * Adds a memory store (`main` by default): the sessions of one process. At its first use it runs
+   * in `development` and `test` with a developer warning, elsewhere only with a reason
+   * (`memory: { reason }`, `CALLER_SESSION_MEMORY_REASON`); `sessions.get()` makes `main` so by
+   * itself.
+   * @throws {DeveloperError} the errors of `attach`.
+   */
+  attachMemory(name?: string, options?: SessionMemoryOptions): MemorySessionStore;
   /**
    * Stops the sweep of ended sessions; it does not start again. The lifecycle calls it after the
    * drain of the application, so no sweep runs on a store closed at shutdown. Its timer is
@@ -202,21 +257,42 @@ export interface Sessions {
    * @internal
    */
   save(ctx: HandlerContext, state: SessionState): Promise<void>;
-  /** Back to the memory store, the sweep stopped. Only for tests. */
+  /** Forgets every store; the sweep stopped. Only for tests. */
   $testReset(): void;
 }
 
 class SessionsImpl implements Sessions {
   readonly settings = new CallerSettings(CallerSessionConfig);
-  /** Made on first use, with `maxRecords` of the settings then. */
-  private _store: SessionStore | undefined;
+  private readonly _stores = new Map<string, StoreEntry>();
   private _stopSweeps: StopWork | undefined;
   private _isSweeping = false;
   private _isClosed = false;
-  private _hasWarnedLocal = false;
 
-  useStore(store: SessionStore): void {
-    this._store = store;
+  get names(): readonly string[] {
+    return [...this._stores.keys()];
+  }
+
+  get(name = SESSION_DEFAULT_NAME): SessionStore {
+    return this._entryOf(name).store;
+  }
+
+  find(name = SESSION_DEFAULT_NAME): SessionStore | undefined {
+    return this._stores.get(name)?.store;
+  }
+
+  attach<S extends SessionStore>(name: string, store: S, options: SessionAttachOptions = {}): S {
+    this._add(name, store, options, false);
+    return store;
+  }
+
+  attachMemory(
+    name = SESSION_DEFAULT_NAME,
+    options: SessionMemoryOptions = {},
+  ): MemorySessionStore {
+    const { memory, ...storeOptions } = options;
+    const store = sessionStores.memory(storeOptions);
+    this._add(name, store, memory === undefined ? {} : { memory }, true);
+    return store;
   }
 
   close(): void {
@@ -349,29 +425,31 @@ class SessionsImpl implements Sessions {
 
   $testReset(): void {
     this._stopSweep();
-    this._store = undefined;
+    this._stores.clear();
     this._isSweeping = false;
     this._isClosed = false;
-    this._hasWarnedLocal = false;
   }
 
   /**
-   * The store, made on first use; starts the sweep of ended sessions and warns once when the
-   * sessions live in the memory of one process outside a local run.
+   * The store `main`, a memory one made on first use (with `maxRecords` of the settings then);
+   * checks a memory store against the environment at its first use and starts the sweep of ended
+   * sessions.
+   * @throws {DeveloperError} `leyyo.caller.session.memory-refused`.
    */
   private _storeOf(settings: Readonly<CallerSessionConfig>): SessionStore {
-    this._store ??= sessionStores.memory({ maxRecords: settings.maxRecords });
-    const store = this._store;
-    if (store.isProcessLocal === true && !this._hasWarnedLocal) {
-      this._hasWarnedLocal = true;
-      const isLocal = config.isLoaded && config.get(CommonConfig).isLocal;
-      if (!isLocal) {
-        log.warn('sessions are kept in the memory of the process', {
-          hint: 'Other instances of the service do not see them and a restart loses them.',
-          fix: 'Keep them in the database: sessions.useStore(recordsSessionStore()) of @leyyo/caller-session-records.',
-        });
-      }
+    const entry =
+      this._stores.get(SESSION_DEFAULT_NAME) ??
+      this._add(
+        SESSION_DEFAULT_NAME,
+        sessionStores.memory({ maxRecords: settings.maxRecords }),
+        {},
+        true,
+      );
+    if (entry.isMemory && !entry.isChecked) {
+      this._checkMemory(entry, settings);
+      entry.isChecked = true;
     }
+    const store = entry.store;
     if (this._stopSweeps === undefined && !this._isClosed && settings.sweepIntervalMs > 0) {
       this._stopSweeps = backgroundWork.every(
         'leyyo.caller.Sessions.sweep',
@@ -385,6 +463,92 @@ class SessionsImpl implements Sessions {
       );
     }
     return store;
+  }
+
+  /** The entry of a name; the memory `main` is made when none is attached. */
+  private _entryOf(name: string): StoreEntry {
+    const found = this._stores.get(name);
+    if (found !== undefined) {
+      return found;
+    }
+    if (name !== SESSION_DEFAULT_NAME) {
+      throw new DeveloperError('leyyo.caller.session.unknown', `No session store ${name}`, {
+        name,
+        known: this.names,
+        fix: `Attach it at start, e.g. SessionRecords.create('${name}').configure({ store: 'main' }).attach() of @leyyo/caller-session-records.`,
+      });
+    }
+    const maxRecords = this.settings.current?.maxRecords;
+    return this._add(
+      name,
+      sessionStores.memory(maxRecords === undefined ? {} : { maxRecords }),
+      {},
+      true,
+    );
+  }
+
+  private _add(
+    name: string,
+    store: SessionStore,
+    options: SessionAttachOptions,
+    isMemory: boolean,
+  ): StoreEntry {
+    if (!NAME.test(name)) {
+      throw new DeveloperError(
+        'leyyo.caller.session.invalid-name',
+        `The session store name ${name} is not kebab-case`,
+        { name, fix: "Name it in lowercase kebab-case, e.g. 'main'." },
+      );
+    }
+    if (this._stores.has(name)) {
+      throw new DeveloperError(
+        'leyyo.caller.session.name-taken',
+        `The session store ${name} is attached already`,
+        {
+          name,
+          hint: 'One store keeps the sessions of a name, so every instance reads the same one.',
+          fix: 'Attach each store once, with a name of its own, in the setup of the application.',
+        },
+      );
+    }
+    const entry: StoreEntry = { name, store, options, isMemory, isChecked: false };
+    this._stores.set(name, entry);
+    return entry;
+  }
+
+  /** A warning in `development` and `test`, a reason everywhere else (`docs/stores.md`). */
+  private _checkMemory(entry: StoreEntry, settings: Readonly<CallerSessionConfig>): void {
+    const environment = deployment.environment;
+    if (environment === 'development' || environment === 'test') {
+      developerWarnings.warn(
+        'leyyo.caller.session.memory',
+        `The session store ${entry.name} keeps the sessions in memory`,
+        {
+          name: entry.name,
+          hint: 'Other instances of the service do not see them and a restart loses them; outside development and test it needs a reason.',
+          fix: `Keep them in the database: SessionRecords.create('${entry.name}').configure({ store: 'main' }).attach() of @leyyo/caller-session-records.`,
+        },
+      );
+      return;
+    }
+    const reason = entry.options.memory?.reason ?? settings.memoryReason;
+    if (reason === undefined || reason.trim() === '') {
+      throw new DeveloperError(
+        'leyyo.caller.session.memory-refused',
+        `The session store ${entry.name} would keep the sessions in memory in ${environment}`,
+        {
+          name: entry.name,
+          environment,
+          hint: 'A memory store is not shared by the instances of the service and a restart loses it, so it runs outside development and test only with a stated reason.',
+          fix: `Attach a store (SessionRecords.create('${entry.name}').configure({ store: 'main' }).attach()), or state why memory is fine: sessions.attachMemory('${entry.name}', { memory: { reason: '...' } }) or CALLER_SESSION_MEMORY_REASON.`,
+        },
+      );
+    }
+    developerWarnings.warn(
+      'leyyo.caller.session.memory.exception',
+      `The session store ${entry.name} keeps the sessions in memory in ${environment}`,
+      { name: entry.name, environment, reason },
+    );
   }
 
   /**
@@ -435,7 +599,7 @@ class SessionsImpl implements Sessions {
    * hangs once never stops the sweeps for good. Its late answer (or failure) is ignored.
    */
   private async _sweep(): Promise<void> {
-    const store = this._store;
+    const store = this._stores.get(SESSION_DEFAULT_NAME)?.store;
     if (store?.sweep === undefined || this._isSweeping) {
       return;
     }
@@ -533,7 +697,7 @@ class SessionsImpl implements Sessions {
   }
 }
 
-/** Sessions of HTTP calls: `sessions.of(ctx).set('cart', items)`, `sessions.useStore(...)`. */
+/** Sessions of HTTP calls: `sessions.of(ctx).set('cart', items)`, `sessions.attach(name, store)`. */
 export const sessions: Sessions = new SessionsImpl();
 
 // Back to the start in a test: testResets.$testRun() of @leyyo/core.

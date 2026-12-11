@@ -275,7 +275,7 @@ the system records of a record store (`@leyyo/caller-session-records`, the table
 
 ```ts
 pipeline.use(registry.get(CallerSession));
-sessions.useStore(recordsSessionStore({ store: 'main' }));
+SessionRecords.create().configure({ store: 'main' }).attach();
 
 const session = sessions.of(ctx);
 session.set('cart', items);
@@ -346,10 +346,9 @@ the key ring for the purpose `caller.cookie` and the cookie's name (`p:<payload>
 token is bound to its session through the purpose `caller.csrf`. Nothing else changes in the code.
 
 ```ts
-import { dataProtection } from '@leyyo/protect';
-import { EntityKeyStore } from '@leyyo/protect-entity';
+import { ProtectEntity } from '@leyyo/protect-entity';
 
-dataProtection.configure({ store: new EntityKeyStore() });
+ProtectEntity.create().configure({ store: 'main' }).attach();
 cookieJar.setSigned(ctx, 'sid', sessionId); // p:<AES-256-GCM payload>, unreadable in the browser
 ```
 
@@ -539,8 +538,8 @@ store for 24 hours, and a repeat with the same body and route parameters gets it
 ```ts
 import { idempotency, Idempotent } from '@leyyo/caller-idempotency';
 
-idempotency.use(store); // a durable store; memoryIdempotencyStore() of @leyyo/caller-testing in tests
-locks.use(sqlLockStore('main'));
+IdempotencyRecords.create().configure({ store: 'main' }).attach(); // a durable store; memory in tests
+LockRecords.create().configure({ store: 'main' }).attach();
 
 @Post('/payments')
 @Idempotent({ required: true })

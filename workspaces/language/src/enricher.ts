@@ -1,5 +1,5 @@
 import { callLanguage } from '@leyyo/core';
-import { caller, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
+import { callerWriter, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
 import { languageReader } from './language-reader.ts';
 
 const def = defineCallerEnricher(
@@ -14,15 +14,15 @@ const def = defineCallerEnricher(
       // The language of the call in leyyo/core: error texts, Content-Language and outgoing calls use it.
       callLanguage.set(tag);
     }
-    caller.set('language', callLanguage.value);
-    caller.set('locale', callLanguage.locale);
+    callerWriter.set('language', callLanguage.value);
+    callerWriter.set('locale', callLanguage.locale);
     const settings = languageReader.settings.current;
     if (settings?.hasTimeZone === true) {
       const timeZone = languageReader.timeZoneOf(callerHeaders.read(ctx, settings.timeZoneHeader));
       if (timeZone !== undefined) {
         // The caller's own word wins over the zone of its IP (`@CallerIp`), in any order.
-        caller.set('timeZone', timeZone);
-        caller.set('isTimeZoneStated', true);
+        callerWriter.set('timeZone', timeZone);
+        callerWriter.set('isTimeZoneStated', true);
       }
     }
   },

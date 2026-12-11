@@ -7,11 +7,12 @@ import { MemoryRecordStore } from '@leyyo/record/testing';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerSession, sessions } from '@leyyo/caller-session';
 import { sessionStoreSuite } from '@leyyo/caller-testing/suite';
+import { SessionRecords } from '@leyyo/caller-session-records';
 import {
   recordsSessionStore,
   type RecordsSessionStore,
   type RecordsSessionStoreOptions,
-} from '@leyyo/caller-session-records';
+} from '../src/records-session-store.ts';
 import { inCall, type SetCookie } from '../../../test/support.ts';
 
 const ID = 'k3Pq9xVb2LmT8sWd4YhR6nJc1FgZ0aEu';
@@ -141,7 +142,7 @@ describe('the records session store', () => {
     // The database's clock is an hour ahead of the pod's.
     const clock = fakeClock(Date.now() + 3_600_000);
     const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);
-    sessions.useStore(store);
+    sessions.attach('main', store);
     sessions.settings.configure({ ttlMs: 60_000, sweepIntervalMs: 0 });
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
@@ -181,7 +182,7 @@ describe('the records session store', () => {
       assert.equal(state?.hasCollection, true);
       assert.ok(state.indexes.includes('ix_leyyo_caller_sessions_ttl'));
       // The middleware writes into it.
-      sessions.useStore(store);
+      sessions.attach('main', store);
       sessions.settings.configure({ sweepIntervalMs: 0 });
       const cookies = await call(undefined, (ctx) => {
         sessions.of(ctx).set('user', 'u1');
@@ -191,5 +192,30 @@ describe('the records session store', () => {
     } finally {
       config.$testSet(SchemaConfig, {});
     }
+  });
+});
+
+describe('SessionRecords', () => {
+  afterEach(() => {
+    sessions.$testReset();
+  });
+
+  test('[caller-t376] attaches a records store under its name; a second configure, an attach without it and a taken name are developer errors', () => {
+    const setup = SessionRecords.create().configure({ store: 'main' });
+    assert.equal(
+      testTool.codeOf(() => setup.configure({ store: 'main' })),
+      'leyyo.caller.session.records.configured',
+    );
+    assert.equal(
+      testTool.codeOf(() => SessionRecords.create('none').attach()),
+      'leyyo.caller.session.records.not-configured',
+    );
+    const store = setup.attach();
+    assert.equal(store.name, 'records:main');
+    assert.equal(sessions.get(), store);
+    assert.equal(
+      testTool.codeOf(() => SessionRecords.create().configure({ store: 'other' }).attach()),
+      'leyyo.caller.session.name-taken',
+    );
   });
 });

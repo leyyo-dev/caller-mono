@@ -1,0 +1,9 @@
+{
+  "leyyo.caller.CallerIpConfig": "2.0.0",
+  "leyyo.caller.CallerIpConfig.clientHeader": "2.0.0",
+  "leyyo.caller.CallerIpConfig.forwardedHeaders": "2.0.0",
+  "leyyo.caller.CallerIpConfig.geo": "2.0.0",
+  "leyyo.caller.CallerIpConfig.known": "2.0.0",
+  "leyyo.caller.CallerIpConfig.trustedProxies": "2.0.0",
+  "leyyo.caller.CallerIpConfig.vpn": "2.0.0"
+}

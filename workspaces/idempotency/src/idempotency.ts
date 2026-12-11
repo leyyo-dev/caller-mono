@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import {
   CALL_REQUEST,
+  deployment,
   DeveloperError,
+  developerWarnings,
   errorHeaders,
   fieldsOf,
   fieldsOfNode,
@@ -28,7 +30,29 @@ import { IdempotencyKeyInvalidError } from './errors/idempotency-key-invalid.err
 import { IdempotencyKeyMissingError } from './errors/idempotency-key-missing.error.ts';
 import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
 import { IdempotencyKeyRunningError } from './errors/idempotency-key-running.error.ts';
+import {
+  memoryIdempotencyStore,
+  type MemoryIdempotencyStore,
+  type MemoryIdempotencyStoreOptions,
+} from './memory-store.ts';
 import type { IdempotencyStore } from './store.ts';
+
+/** The name of the store `idempotency.get()` answers without a name, the one `@Idempotent` uses. */
+export const IDEMPOTENCY_DEFAULT_NAME = 'main';
+
+/** How a store of idempotency keys is attached: the exception of a memory store. */
+export interface IdempotencyAttachOptions {
+  /**
+   * Lets a memory store run outside `development` and `test`, with the reason; the pods each keep
+   * their own keys and a restart loses them. `CALLER_IDEMPOTENCY_MEMORY_REASON` does the same for
+   * every memory store.
+   */
+  readonly memory?: { readonly reason: string };
+}
+
+/** How a memory store is attached: its options and the exception outside `development` and `test`. */
+export interface IdempotencyMemoryOptions
+  extends IdempotencyAttachOptions, MemoryIdempotencyStoreOptions {}
 
 /** Options of `@Idempotent(...)` on a route. */
 export interface IdempotentOptions {
@@ -44,21 +68,49 @@ export type IdempotencyTenantReader = (ctx: HandlerContext) => string | undefine
 /**
  * Idempotent calls (`Idempotency-Key`, IETF draft): the first call with a key runs and its answer
  * is kept; a repeat with the same request gets that answer again, one with another request 422, one
- * while the first still runs 409. The store comes from the application: `idempotency.use(store)`;
- * the running call is held with a lease of `@leyyo/lock` (`locks.use(...)`).
+ * while the first still runs 409. The application attaches the store `main`
+ * (`IdempotencyRecords.create().configure({ store: 'main' }).attach()` of
+ * `@leyyo/caller-idempotency-records`); without one a memory store is made (development and test
+ * only, unless a reason is given). The running call is held with a lease of `@leyyo/lock`.
  */
 export interface Idempotency {
   /** The settings: `CALLER_IDEMPOTENCY_*`, with those given in code on top. */
   readonly settings: CallerSettings<CallerIdempotencyConfig>;
-  /** Whether a store is attached. */
-  readonly isConfigured: boolean;
-  /** The name of the attached store (`memory` for the test store); `undefined` without one. */
-  readonly storeName: string | undefined;
+  /** The names of the attached stores. */
+  readonly names: readonly string[];
   /**
-   * Attaches the store of the keys, once, before the first call.
-   * @throws {DeveloperError} `leyyo.caller.idempotency.store-set` when one is attached already.
+   * The store of a name (`main` by default, the one `@Idempotent` uses). Without an attached
+   * `main`, a memory store is made for it: in `development` and `test` with a developer warning,
+   * elsewhere only with a reason (`memory: { reason }`, `CALLER_IDEMPOTENCY_MEMORY_REASON`).
+   * @throws {DeveloperError} `leyyo.caller.idempotency.unknown` for another name never attached;
+   * `leyyo.caller.idempotency.memory-refused` when the memory `main` is made after the start
+   * outside `development` and `test` without a reason.
    */
-  use(store: IdempotencyStore): void;
+  get(name?: string): IdempotencyStore;
+  /** The store of a name, or `undefined`; makes none. */
+  find(name?: string): IdempotencyStore | undefined;
+  /**
+   * Adds a store; the setups of the store packages call it
+   * (`IdempotencyRecords.create(name).configure({ store }).attach()`). Only the application
+   * attaches.
+   * @throws {DeveloperError} `leyyo.caller.idempotency.name-taken` for a name attached before;
+   * `leyyo.caller.idempotency.invalid-name` for a name that is not kebab-case.
+   */
+  attach<S extends IdempotencyStore>(name: string, store: S, options?: IdempotencyAttachOptions): S;
+  /**
+   * Adds a memory store (`main` by default): the keys of one process, for tests and scripts.
+   * `idempotency.get()` makes `main` so by itself.
+   * @throws {DeveloperError} the errors of `attach`.
+   */
+  attachMemory(name?: string, options?: IdempotencyMemoryOptions): MemoryIdempotencyStore;
+  /**
+   * Checks the memory stores against the environment, and from now on every memory store when it
+   * is made; `IdempotencyHost` calls it in the start when `@Idempotent` is used, making the memory
+   * `main` when none is attached.
+   * @throws {DeveloperError} `leyyo.caller.idempotency.memory-refused` for a memory store outside
+   * `development` and `test` without a reason.
+   */
+  verify(): void;
   /**
    * Sets how the tenant of a call is read, so the keys of two tenants never meet:
    * `idempotency.useTenant(() => tenantContext.id)`. Without it the scope has no tenant.
@@ -71,16 +123,28 @@ export interface Idempotency {
    * @throws {IdempotencyKeyInvalidError} with a key that is empty, too long or not ASCII.
    * @throws {IdempotencyKeyReusedError} when the key was used with another request.
    * @throws {IdempotencyKeyRunningError} while the first call with the key runs.
-   * @throws {DeveloperError} `leyyo.caller.idempotency.no-store` without a store.
+   * @throws {DeveloperError} `leyyo.caller.idempotency.memory-refused` (see `get`).
    */
   handle(
     ctx: HandlerContext,
     options: IdempotentOptions,
     call: () => Promise<unknown>,
   ): Promise<unknown>;
-  /** Only for tests: forgets the store and the tenant reader. */
+  /** Only for tests: forgets every store and the tenant reader. */
   $testReset(): void;
 }
+
+/** An attached store and what idempotency knows of it. */
+interface StoreEntry {
+  readonly name: string;
+  readonly store: IdempotencyStore;
+  readonly options: IdempotencyAttachOptions;
+  readonly isMemory: boolean;
+  opening: Promise<IdempotencyStore> | undefined;
+}
+
+/** A store name: lowercase kebab-case. */
+const NAME = /^[a-z][a-z0-9-]{0,62}$/;
 
 /** A key's record while its first call runs; a store takes it as a plain record. */
 interface RunningEntry extends Readonly<Record<string, unknown>> {
@@ -139,8 +203,9 @@ function isEntry(value: Readonly<Record<string, unknown>>): value is Entry {
 
 class IdempotencyImpl implements Idempotency {
   readonly settings = new CallerSettings(CallerIdempotencyConfig);
-  private _store: IdempotencyStore | undefined;
-  private _opening: Promise<IdempotencyStore> | undefined;
+  private readonly _stores = new Map<string, StoreEntry>();
+  /** Set by `verify`: a memory store made since is checked when it is made. */
+  private _isVerified = false;
   private _tenant: IdempotencyTenantReader | undefined;
   /** The fields of the input type of each handler whose input is a plain object, by method. */
   private readonly _inputFields = new WeakMap<AnyClass, Map<string, readonly FieldSpec[]>>();
@@ -151,28 +216,45 @@ class IdempotencyImpl implements Idempotency {
     });
   }
 
-  get isConfigured(): boolean {
-    return this._store !== undefined;
+  get names(): readonly string[] {
+    return [...this._stores.keys()];
   }
 
-  get storeName(): string | undefined {
-    return this._store?.name;
+  get(name = IDEMPOTENCY_DEFAULT_NAME): IdempotencyStore {
+    return this._entryOf(name).store;
   }
 
-  use(store: IdempotencyStore): void {
-    if (this._store !== undefined) {
-      throw new DeveloperError(
-        'leyyo.caller.idempotency.store-set',
-        'Idempotency has a store already',
-        {
-          current: this._store.name,
-          given: store.name,
-          hint: 'One store keeps the keys of the process, so every pod asks the same one.',
-          fix: 'Call idempotency.use(store) once, in the setup of the application.',
-        },
-      );
+  find(name = IDEMPOTENCY_DEFAULT_NAME): IdempotencyStore | undefined {
+    return this._stores.get(name)?.store;
+  }
+
+  attach<S extends IdempotencyStore>(
+    name: string,
+    store: S,
+    options: IdempotencyAttachOptions = {},
+  ): S {
+    this._add(name, store, options, false);
+    return store;
+  }
+
+  attachMemory(
+    name = IDEMPOTENCY_DEFAULT_NAME,
+    options: IdempotencyMemoryOptions = {},
+  ): MemoryIdempotencyStore {
+    const { memory, ...storeOptions } = options;
+    const store = memoryIdempotencyStore(storeOptions);
+    this._add(name, store, memory === undefined ? {} : { memory }, true);
+    return store;
+  }
+
+  verify(): void {
+    this._entryOf(IDEMPOTENCY_DEFAULT_NAME);
+    for (const entry of this._stores.values()) {
+      if (entry.isMemory) {
+        this._checkMemory(entry);
+      }
     }
-    this._store = store;
+    this._isVerified = true;
   }
 
   useTenant(reader: IdempotencyTenantReader): void {
@@ -250,8 +332,8 @@ class IdempotencyImpl implements Idempotency {
   }
 
   $testReset(): void {
-    this._store = undefined;
-    this._opening = undefined;
+    this._stores.clear();
+    this._isVerified = false;
     this._tenant = undefined;
   }
 
@@ -560,33 +642,110 @@ class IdempotencyImpl implements Idempotency {
   }
 
   /**
-   * The store, opened once; concurrent first uses share one open.
-   * @throws {DeveloperError} `leyyo.caller.idempotency.no-store` without a store.
+   * The store `main`, opened once; concurrent first uses share one open.
+   * @throws {DeveloperError} the errors of `get`.
    */
   private _open(): Promise<IdempotencyStore> {
-    const store = this._store;
-    if (store === undefined) {
-      return Promise.reject(
-        new DeveloperError(
-          'leyyo.caller.idempotency.no-store',
-          'An idempotent route was called, but idempotency has no store',
-          {
-            hint: 'The answers of idempotent routes are kept in a store the application attaches; there is no default, since a store in memory is lost on a restart and not shared by the pods.',
-            fix: 'Attach a store at startup: idempotency.use(store); in tests memoryIdempotencyStore() of @leyyo/caller-testing.',
-          },
-        ),
-      );
-    }
-    this._opening ??= store.open().then(
+    const entry = this._entryOf(IDEMPOTENCY_DEFAULT_NAME);
+    const store = entry.store;
+    entry.opening ??= store.open().then(
       () => store,
       (e: unknown) => {
-        this._opening = undefined;
+        entry.opening = undefined;
         throw e;
       },
     );
-    return this._opening;
+    return entry.opening;
+  }
+
+  /** The entry of a name; the memory `main` is made when none is attached. */
+  private _entryOf(name: string): StoreEntry {
+    const found = this._stores.get(name);
+    if (found !== undefined) {
+      return found;
+    }
+    if (name !== IDEMPOTENCY_DEFAULT_NAME) {
+      throw new DeveloperError('leyyo.caller.idempotency.unknown', `No idempotency store ${name}`, {
+        name,
+        known: this.names,
+        fix: `Attach it at start, e.g. IdempotencyRecords.create('${name}').configure({ store: 'main' }).attach() of @leyyo/caller-idempotency-records.`,
+      });
+    }
+    return this._add(name, memoryIdempotencyStore(), {}, true);
+  }
+
+  private _add(
+    name: string,
+    store: IdempotencyStore,
+    options: IdempotencyAttachOptions,
+    isMemory: boolean,
+  ): StoreEntry {
+    if (!NAME.test(name)) {
+      throw new DeveloperError(
+        'leyyo.caller.idempotency.invalid-name',
+        `The idempotency store name ${name} is not kebab-case`,
+        { name, fix: "Name it in lowercase kebab-case, e.g. 'main'." },
+      );
+    }
+    const taken = this._stores.get(name);
+    if (taken !== undefined) {
+      throw new DeveloperError(
+        'leyyo.caller.idempotency.name-taken',
+        `The idempotency store ${name} is attached already`,
+        {
+          name,
+          current: taken.store.name,
+          given: store.name,
+          hint: 'One store keeps the keys of a name, so every pod asks the same one.',
+          fix: 'Attach each store once, with a name of its own, in the setup of the application.',
+        },
+      );
+    }
+    const entry: StoreEntry = { name, store, options, isMemory, opening: undefined };
+    if (isMemory && this._isVerified) {
+      // Made after the start's check (a memory `main` made by its first call): checked here, so a
+      // refused one fails the call that made it.
+      this._checkMemory(entry);
+    }
+    this._stores.set(name, entry);
+    return entry;
+  }
+
+  /** A warning in `development` and `test`, a reason everywhere else (`docs/stores.md`). */
+  private _checkMemory(entry: StoreEntry): void {
+    const environment = deployment.environment;
+    if (environment === 'development' || environment === 'test') {
+      developerWarnings.warn(
+        'leyyo.caller.idempotency.memory',
+        `The idempotency store ${entry.name} keeps its keys in memory`,
+        {
+          name: entry.name,
+          hint: 'A memory store is lost on a restart and not shared by the pods, so a retry that reaches another pod runs again; outside development and test it needs a reason.',
+          fix: `Attach a store: IdempotencyRecords.create('${entry.name}').configure({ store: 'main' }).attach() of @leyyo/caller-idempotency-records.`,
+        },
+      );
+      return;
+    }
+    const reason = entry.options.memory?.reason ?? this.settings.current?.memoryReason;
+    if (reason === undefined || reason.trim() === '') {
+      throw new DeveloperError(
+        'leyyo.caller.idempotency.memory-refused',
+        `The idempotency store ${entry.name} would keep its keys in memory in ${environment}`,
+        {
+          name: entry.name,
+          environment,
+          hint: 'A memory store is lost on a restart and not shared by the pods, so it runs outside development and test only with a stated reason.',
+          fix: `Attach a store (IdempotencyRecords.create('${entry.name}').configure({ store: 'main' }).attach()), or state why memory is fine: idempotency.attachMemory('${entry.name}', { memory: { reason: '...' } }) or CALLER_IDEMPOTENCY_MEMORY_REASON.`,
+        },
+      );
+    }
+    developerWarnings.warn(
+      'leyyo.caller.idempotency.memory.exception',
+      `The idempotency store ${entry.name} keeps its keys in memory in ${environment}`,
+      { name: entry.name, environment, reason },
+    );
   }
 }
 
-/** Idempotent calls of the process: `idempotency.use(store)`, `@Idempotent()` on a route. */
+/** Idempotent calls of the process: `@Idempotent()` on a route, `idempotency.attach(name, store)`. */
 export const idempotency: Idempotency = new IdempotencyImpl();

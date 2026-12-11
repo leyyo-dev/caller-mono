@@ -47,11 +47,12 @@ once (see "Queues and brokers"; caller-t324, caller-t326).
 
 ```ts
 import { pipeline } from '@leyyo/core';
-import { locks } from '@leyyo/lock';
+import { LockRecords } from '@leyyo/lock-records';
 import { idempotency, Idempotent } from '@leyyo/caller-idempotency';
+import { IdempotencyRecords } from '@leyyo/caller-idempotency-records';
 
-idempotency.use(store); // where the answers are kept (see "Stores")
-locks.use(lockStore); // the running calls are held with leases of @leyyo/lock
+IdempotencyRecords.create().configure({ store: 'main' }).attach(); // where the answers are kept (see "Stores")
+LockRecords.create().configure({ store: 'main' }).attach(); // the running calls are held with leases of @leyyo/lock
 idempotency.useTenant(() => tenantContext.id); // optional: keys never meet across tenants
 
 @Post('/payments')
@@ -176,19 +177,28 @@ without `@Input` is read from its recorded signature, as the core does.
 
 ## Stores
 
-The store comes from the application: `idempotency.use(store)`, an `IdempotencyStore` (`now`,
-`get`, `insert` if absent, `update` and `remove` by revision, each record with its time to live).
-Answers are data that must survive, so the store is durable, never a cache only; there is no
-Redis store. The durable store is `recordsIdempotencyStore()` of
-`@leyyo/caller-idempotency-records`, on the system records of `@leyyo/record` (any entity
-store). In tests: `memoryIdempotencyStore()` of `@leyyo/caller-testing`, whose `idempotencyStoreSuite` (under
-`@leyyo/caller-testing/suite`) also checks a store of your own.
+The application attaches the store `main`, the one `@Idempotent` uses, with a setup
+(`docs/stores.md` of leyyo/common-mono): `IdempotencyRecords.create().configure({ store: 'main' }).attach()`
+of `@leyyo/caller-idempotency-records`, on the system records of `@leyyo/record` (any record
+store). `idempotency.attach(name, store)` takes an `IdempotencyStore` of your own (`now`, `get`,
+`insert` if absent, `update` and `remove` by revision, each record with its time to live);
+`idempotency.get(name?)` answers an attached store, `idempotency.names` lists them. Answers are
+data that must survive, so the store is durable, never a cache only; there is no Redis store. A
+name attached twice is `leyyo.caller.idempotency.name-taken`.
+
+**Memory.** `idempotency.attachMemory(name?, { clock?, maxRecords?, memory? })` keeps the keys in
+the process (`memoryIdempotencyStore()` makes one without attaching it, e.g. for
+`idempotencyStoreSuite` of `@leyyo/caller-testing/suite`, which also checks a store of your own).
+Without an attached `main`, a memory one is made when it is first needed. It is lost on a restart
+and not shared by the pods, so in `development` and `test` it runs with a developer warning
+(`leyyo.caller.idempotency.memory`), elsewhere (`DEPLOY_ENV`, by `deployment.environment`) only
+with a reason: `attachMemory('main', { memory: { reason } })` or
+`CALLER_IDEMPOTENCY_MEMORY_REASON`; without one it is `leyyo.caller.idempotency.memory-refused`.
 
 The start checks the setup (`IdempotencyHost`, an `@OnVerify` hook that joins when the package is
-imported): `@Idempotent` on a class with no store attached stops the start with
-`leyyo.caller.idempotency.no-store`, and the memory store in production (`DEPLOY_ENV`, by
-`deployment.environment`) is logged as a warning, since it is lost on a restart and not shared by
-the pods.
+imported): when `@Idempotent` is used it calls `idempotency.verify()`, which makes the memory
+`main` where none is attached and checks every memory store, so a refused one stops the start
+instead of the first call with a key.
 
 ## Config
 
@@ -202,6 +212,7 @@ the pods.
 | `CALLER_IDEMPOTENCY_MAX_KEY_LENGTH`      | `255`                                                                   | the longest key                                  |
 | `CALLER_IDEMPOTENCY_KEPT_HEADERS`        | `Location;Content-Location;ETag;Last-Modified;Link;Content-Disposition` | the headers of the handler kept with the answer  |
 | `CALLER_IDEMPOTENCY_CACHE_NAME`          | `leyyo-idempotency`                                                     | the cache name in `Cache-Status`                 |
+| `CALLER_IDEMPOTENCY_MEMORY_REASON`       | none                                                                    | why a memory store runs outside dev and test     |
 
 `idempotency.settings.configure({ ... })` sets them in code, over the environment. A header or
 cache name that is not a token of RFC 9110, or a number below 1, fails the config load.
@@ -215,5 +226,5 @@ cache name that is not a token of RFC 9110, or a number below 1, fails the confi
 | `IdempotencyKeyReusedError`  | 422    | the key was used with another request             |
 | `IdempotencyKeyRunningError` | 409    | the first call with the key still runs            |
 
-Developer errors: `leyyo.caller.idempotency.no-store`, `store-set`, `no-protection`,
-`invalid-header`, `invalid-number`; and those of `@leyyo/lock` without a lock store.
+Developer errors: `leyyo.caller.idempotency.memory-refused`, `name-taken`, `invalid-name`,
+`unknown`, `no-protection`, `invalid-header`, `invalid-number`; and those of `@leyyo/lock`.

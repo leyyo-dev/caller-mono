@@ -137,8 +137,7 @@ describe('sessions', () => {
   });
 
   test('[caller-t191] an ended session is deleted when it is met; one gone from the store is not made again', async () => {
-    const store = sessionStores.memory();
-    sessions.useStore(store);
+    const store = sessions.attachMemory();
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('n', 1);
     });
@@ -217,8 +216,7 @@ describe('sessions', () => {
 
   test('[caller-t195] the memory store deletes ended sessions every sweep, without waiting for their id', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    const store = sessionStores.memory();
-    sessions.useStore(store);
+    const store = sessions.attachMemory();
     sessions.settings.configure({ ttlMs: 10_000, sweepIntervalMs: 60_000 });
     for (let index = 0; index < 3; index++) {
       await call(undefined, (ctx) => {
@@ -240,8 +238,7 @@ describe('sessions', () => {
 
   test('[caller-t196] a full memory store evicts the session that ends first, counted and logged', async () => {
     const lines = logger.$testCapture();
-    const store = sessionStores.memory({ maxRecords: 3 });
-    sessions.useStore(store);
+    const store = sessions.attachMemory('main', { maxRecords: 3 });
     const ids: string[] = [];
     for (let index = 0; index < 5; index++) {
       const { set } = await call(undefined, (ctx) => {
@@ -283,30 +280,55 @@ describe('sessions', () => {
     testMatch.like(full()[1]?.fields, { evicted: 3 });
   });
 
-  test('[caller-t197] the memory store warns once outside a local run; never on a developer machine', async () => {
-    const lines = logger.$testCapture();
-    const warned = (): number =>
-      lines.filter((l) => l.message === 'sessions are kept in the memory of the process').length;
-    config.load({ sources: [testTool.source({ IS_LOCAL: 'false' })] });
-    for (let index = 0; index < 2; index++) {
-      await call(undefined, (ctx) => {
-        sessions.of(ctx).set('n', index);
-      });
-    }
-    assert.equal(warned(), 1);
+  test('[caller-t374] a memory store runs in development and test; elsewhere only with a reason', async () => {
+    const write = (ctx: HandlerContext): void => {
+      sessions.of(ctx).set('n', 1);
+    };
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
+    testMatch.error({ code: 'leyyo.caller.session.memory-refused' })(
+      (await call(undefined, write)).error,
+    );
+    sessions.$testReset();
+    sessions.attachMemory('main', { memory: { reason: 'a preview deploy' } });
+    assert.equal((await call(undefined, write)).error, undefined);
     sessions.$testReset();
     config.$testReset();
-    config.load({ sources: [testTool.source({ IS_LOCAL: 'true' })] });
-    await call(undefined, (ctx) => {
-      sessions.of(ctx).set('n', 1);
+    config.load({
+      sources: [
+        testTool.source({
+          DEPLOY_ENV: 'production',
+          CALLER_SESSION_MEMORY_REASON: 'a preview deploy',
+        }),
+      ],
     });
-    assert.equal(warned(), 1);
+    assert.equal((await call(undefined, write)).error, undefined);
+    assert.equal(sessions.get().isProcessLocal, true);
+  });
+
+  test('[caller-t375] stores are attached by name: a taken name, a bad name and an unknown name are developer errors', () => {
+    const store = sessions.attachMemory();
+    assert.equal(sessions.get(), store);
+    assert.equal(sessions.find('audit'), undefined);
+    assert.throws(
+      () => sessions.attachMemory(),
+      testMatch.error({ code: 'leyyo.caller.session.name-taken' }),
+    );
+    assert.throws(
+      () => sessions.attach('Bad_Name', sessionStores.memory()),
+      testMatch.error({ code: 'leyyo.caller.session.invalid-name' }),
+    );
+    assert.throws(
+      () => sessions.get('audit'),
+      testMatch.error({ code: 'leyyo.caller.session.unknown' }),
+    );
+    const audit = sessions.attach('audit', sessionStores.memory());
+    assert.equal(sessions.get('audit'), audit);
+    testMatch.same(sessions.names, ['main', 'audit']);
   });
 
   test('[caller-t199] the lifecycle stops the sweep after the drain', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    const store = sessionStores.memory();
-    sessions.useStore(store);
+    const store = sessions.attachMemory();
     sessions.settings.configure({ ttlMs: 10_000, sweepIntervalMs: 60_000 });
     const detach = lifecycleExtensions
       .list()
@@ -328,7 +350,7 @@ describe('sessions', () => {
     const lines = logger.$testCapture();
     let sweeps = 0;
     const store = sessionStores.memory();
-    sessions.useStore({
+    sessions.attach('main', {
       get: (id) => store.get(id),
       set: (id, record) => store.set(id, record),
       update: (id, record) => store.update(id, record),
@@ -358,7 +380,7 @@ describe('sessions', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     let release!: (deleted: number) => void;
     const store = sessionStores.memory();
-    sessions.useStore({
+    sessions.attach('main', {
       get: (id) => store.get(id),
       set: (id, record) => store.set(id, record),
       update: (id, record) => store.update(id, record),
@@ -383,7 +405,7 @@ describe('sessions', () => {
   test('[caller-t203] a store that fails to save after the handler is logged; the call keeps its answer', async () => {
     const lines = logger.$testCapture();
     const store = sessionStores.memory();
-    sessions.useStore({
+    sessions.attach('main', {
       get: (id) => store.get(id),
       set: () => Promise.reject(new Error('store down')),
       update: () => Promise.reject(new Error('store down')),
@@ -517,7 +539,7 @@ describe('session ids the limiter counts', () => {
   test('[caller-t230] @CallerSessionId and @CallerSession read the store once per call', async () => {
     const store = sessionStores.memory();
     let reads = 0;
-    sessions.useStore({
+    sessions.attach('main', {
       ...store,
       get: (id) => {
         reads++;

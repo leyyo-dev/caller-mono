@@ -11,7 +11,6 @@ import {
   NotFoundError,
   Output,
   Pii,
-  logger,
   provider,
   testResets,
   type HandlerContext,
@@ -21,15 +20,14 @@ import { Post } from '@leyyo/common-http';
 import { Controller, HTTP_RESPONSE, httpServer, MemoryHttpProvider } from '@leyyo/server';
 import { caller, defineCallerEnricher } from '@leyyo/caller';
 import { locks } from '@leyyo/lock';
-import { fakeLockClock, memoryLockStore, type FakeLockClock } from '@leyyo/lock-testing';
+import { fakeLockClock, type FakeLockClock } from '@leyyo/lock-testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
-import { MemoryKeyStore } from '@leyyo/protect/testing';
-import { memoryIdempotencyStore, type MemoryIdempotencyStore } from '@leyyo/caller-testing';
 import {
   CallerIdempotencyConfig,
   idempotency,
   IdempotencyHost,
   Idempotent,
+  type MemoryIdempotencyStore,
 } from '@leyyo/caller-idempotency';
 
 /** Writes `caller.userId` from the `user` header, as an authentication check would. */
@@ -150,13 +148,12 @@ async function open(values: Record<string, string> = {}, protect = true): Promis
     ],
   });
   if (protect) {
-    dataProtection.configure({ store: new MemoryKeyStore() });
+    dataProtection.attachMemory();
     await keyRing.refresh();
   }
-  store = memoryIdempotencyStore();
-  idempotency.use(store);
+  store = idempotency.attachMemory();
   lockClock = fakeLockClock(1_000_000);
-  locks.use(memoryLockStore({ clock: lockClock }));
+  locks.attachMemory('main', { clock: lockClock });
   server = MemoryHttpProvider.create().attach();
   httpServer.mount({ controllers: [OrderController] });
 }
@@ -469,40 +466,56 @@ describe('settings', () => {
     assert.equal(new CallerIdempotencyConfig().ttlMs, 86_400_000);
   });
 
-  test('[caller-t260] an idempotent call without a store is a developer error (500); without a key it runs', async () => {
+  test('[caller-t371] an idempotent call without an attached store keeps its key in a memory main made then', async () => {
     await open();
     idempotency.$testReset();
     assert.equal((await post(undefined)).status, 201);
-    assert.equal((await post('k-14')).status, 500);
+    assert.equal(idempotency.find(), undefined);
+    assert.equal((await post('k-14')).status, 201);
+    assert.equal(idempotency.find()?.name, 'memory');
+    assert.equal((await post('k-14')).headers['Idempotent-Replayed'], 'true');
   });
 });
 
 describe('the start', () => {
-  test('[caller-t358] @Idempotent without a store fails the start, before the first call', async () => {
+  test('[caller-t372] @Idempotent without a store makes the memory main at the start in development and test', async () => {
     config.load({ sources: [testTool.source({})] });
-    const error = await testTool.rejectionOf(testTool.lifecycle([IdempotencyHost]).start());
-    testMatch.error({ code: 'leyyo.caller.idempotency.no-store' })(error);
-    idempotency.use(memoryIdempotencyStore());
     const run = testTool.lifecycle([IdempotencyHost]);
     await run.start();
     await run.stop();
+    assert.equal(idempotency.find()?.name, 'memory');
+    assert.equal(
+      testTool.codeOf(() => idempotency.get('other')),
+      'leyyo.caller.idempotency.unknown',
+    );
+    assert.equal(
+      testTool.codeOf(() => idempotency.attachMemory()),
+      'leyyo.caller.idempotency.name-taken',
+    );
   });
 
-  test('[caller-t359] the memory store of the tests in production is warned about at the start', async () => {
-    const records = logger.$testCapture();
-    idempotency.use(memoryIdempotencyStore());
+  test('[caller-t373] a memory store outside development and test fails the start unless a reason is given', async () => {
     config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
+    const error = await testTool.rejectionOf(testTool.lifecycle([IdempotencyHost]).start());
+    testMatch.error({ code: 'leyyo.caller.idempotency.memory-refused' })(error);
+    idempotency.$testReset();
+    idempotency.attachMemory('main', { memory: { reason: 'a preview deploy' } });
+    const given = testTool.lifecycle([IdempotencyHost]);
+    await given.start();
+    await given.stop();
+    idempotency.$testReset();
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({
+          DEPLOY_ENV: 'production',
+          CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
+        }),
+      ],
+    });
     const run = testTool.lifecycle([IdempotencyHost]);
     await run.start();
     await run.stop();
-    config.$testReset();
-    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'development' })] });
-    const local = testTool.lifecycle([IdempotencyHost]);
-    await local.start();
-    await local.stop();
-    testMatch.same(
-      records.filter((r) => r.logger === 'leyyo.caller.IdempotencyHost').map((r) => r.level),
-      ['warn'],
-    );
+    assert.equal(idempotency.find()?.name, 'memory');
   });
 });

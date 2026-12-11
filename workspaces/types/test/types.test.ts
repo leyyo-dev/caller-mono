@@ -1,7 +1,14 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
-import { CurrencyCodeItems, ExchangeCurrencyItems } from '@leyyo/caller-types';
+import {
+  CurrencyCodeItems,
+  ExchangeCurrencyItems,
+  type DateWide,
+  type MoneyWide,
+  type MoneyWideInput,
+  type UnitWide,
+} from '@leyyo/caller-types';
 import * as geo from '@leyyo/caller-geo';
 
 describe('caller types', () => {
@@ -16,5 +23,21 @@ describe('caller types', () => {
     assert.equal(geo.CurrencyCodeItems, CurrencyCodeItems);
     assert.equal(geo.ExchangeCurrencyItems, ExchangeCurrencyItems);
     assert.ok(ExchangeCurrencyItems.every((i) => CurrencyCodeItems.includes(i)));
+  });
+
+  test('[caller-t378] the -wide values keep what the user entered; only values come from the backend', () => {
+    const sent: MoneyWideInput = { amount: 1250, currency: 'EUR' };
+    const money: MoneyWide = { ...sent, values: { EUR: 1250, USD: 1350.54 } };
+    const unit: UnitWide = { amount: 3, unit: 'km', values: { km: 3, mi: 1.86 } };
+    const at = new Date('2026-12-10T07:30:00Z');
+    const date: DateWide = {
+      date: at,
+      timeZone: 'Europe/Istanbul',
+      values: { 'Europe/Istanbul': at },
+    };
+    assert.deepEqual(
+      [money.values.EUR, unit.values['km'], date.timeZone],
+      [1250, 3, 'Europe/Istanbul'],
+    );
   });
 });

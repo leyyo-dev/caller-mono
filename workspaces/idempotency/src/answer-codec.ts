@@ -248,7 +248,7 @@ class AnswerCodecImpl implements AnswerCodec {
         'An idempotent answer holds personal data, but @leyyo/protect is not set up',
         {
           hint: 'The fields of a stored answer marked @Pii or @Secret are encrypted with @leyyo/protect, so the store never holds them in clear; without a loaded key ring the answer cannot be stored or read.',
-          fix: 'Install @leyyo/protect and set it up (dataProtection.configure({ store }), PROTECT_MASTER_KEYS), or leave the personal fields out of the answer of the idempotent route.',
+          fix: "Install @leyyo/protect and set it up (ProtectEntity.create().configure({ store: 'main' }).attach() of @leyyo/protect-entity, PROTECT_MASTER_KEYS), or leave the personal fields out of the answer of the idempotent route.",
         },
       );
     }

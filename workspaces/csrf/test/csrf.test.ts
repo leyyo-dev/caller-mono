@@ -32,7 +32,6 @@ import {
 } from '@leyyo/caller-csrf';
 import { CallerSession, sessions } from '@leyyo/caller-session';
 import { dataProtection, keyRing } from '@leyyo/protect';
-import { MemoryKeyStore } from '@leyyo/protect/testing';
 import { randomBytes } from 'node:crypto';
 import { inCall } from '../../../test/support.ts';
 
@@ -465,7 +464,9 @@ async function useProtection(values: Record<string, string> = {}): Promise<void>
       testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64'), ...values }),
     ],
   });
-  dataProtection.configure({ store: new MemoryKeyStore() });
+  // A fresh ring per test: the key store `main` is attached once.
+  dataProtection.$testReset();
+  dataProtection.attachMemory();
   await keyRing.refresh();
 }
 

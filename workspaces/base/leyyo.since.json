@@ -1,0 +1,9 @@
+{
+  "leyyo.caller.CallerQueryConfig": "2.0.0",
+  "leyyo.caller.CallerQueryConfig.prefix": "2.0.0",
+  "leyyo.caller.OriginKind": "2.0.0",
+  "leyyo.caller.OriginKind#dev": "2.0.0",
+  "leyyo.caller.OriginKind#forbidden": "2.0.0",
+  "leyyo.caller.OriginKind#known": "2.0.0",
+  "leyyo.caller.OriginKind#other": "2.0.0"
+}

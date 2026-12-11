@@ -9,6 +9,14 @@ export {
   type SessionStore,
   type SessionStores,
 } from './store.ts';
-export { HTTP_SESSION, sessions, type Session, type Sessions } from './sessions.ts';
+export {
+  HTTP_SESSION,
+  SESSION_DEFAULT_NAME,
+  sessions,
+  type Session,
+  type SessionAttachOptions,
+  type SessionMemoryOptions,
+  type Sessions,
+} from './sessions.ts';
 export { CallerSession } from './interceptor.ts';
 export { CallerSessionId } from './enricher.ts';

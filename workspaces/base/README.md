@@ -67,11 +67,21 @@ A gateway may work out the caller fields once and send them in one header
 `@leyyo/caller-ip` writes only `caller.ip`; `callerGatewaySwitch.isOn(ctx)` tells whether it is on
 for a call.
 
-Every field of `caller` but `ip` and the token's (`userId`, `clientId`, `sessionId`, `actorId`) is
-marked `propagate`: it travels on to the services this call calls in the W3C `baggage` header
-(`propagation` of `@leyyo/core`). A service takes it only when it trusts baggage
-(`SERVER_IS_BAGGAGE_TRUSTED`), and only as a suggestion its own middleware may replace;
-`language` and `locale` go through the language policy first.
+The fields a service further on needs are marked `propagate`, each with a `maxLength` (the
+baggage of the process must fit `PROPAGATION_MAX_BYTES` of `@leyyo/core`): `language` (8),
+`locale` (35), `browser` (32), `os` (24), `deviceType` (16), `country` (2), `timeZone` (40),
+`appName` (32), `appVersion` (16), `originKind` (16) and the flags `isKnownIp`, `isVpn`,
+`isKnownApp`, `isOutdatedApp`. They travel on to the services this call calls in the W3C
+`baggage` header (`propagation` of `@leyyo/core`). A service takes them only from a call with a
+service token, or when it trusts the network (`SERVER_IS_BAGGAGE_TRUSTED`), and only as a
+suggestion its own middleware may replace; `language` and `locale` go through the language
+policy first. The device details (`browserVersion`, `osVersion`, `deviceVendor`, `deviceModel`,
+`engine`, `cpu`), `originHost`, `ip`, `isTimeZoneStated` and the token's fields (`userId`,
+`clientId`, `sessionId`, `actorId`) stay in the service the call enters.
+
+The enrichers write through `callerWriter.set(field, value)`, which leaves out a value longer than
+the field's `maxLength` (a caller's header never fails the call); `caller.set` refuses it with
+`leyyo.core.asl.over-limit`.
 
 ## Session changes
 

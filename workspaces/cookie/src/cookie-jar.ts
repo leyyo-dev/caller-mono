@@ -159,7 +159,7 @@ class CookieJarImpl implements CookieJar {
         {
           name,
           hint: 'A signed cookie is encrypted with the key ring of @leyyo/protect when it is set up, else it carries an HMAC of its value made with the newest secret; without either it cannot be protected or checked later.',
-          fix: `Set up @leyyo/protect (import it, dataProtection.configure({ store }), PROTECT_MASTER_KEYS), or set CALLER_COOKIE_SECRETS (newest first, separated by ;), or set the cookie unsigned: cookieJar.set(ctx, '${name}', value).`,
+          fix: `Set up @leyyo/protect (import it, ProtectEntity.create().configure({ store: 'main' }).attach() of @leyyo/protect-entity, PROTECT_MASTER_KEYS), or set CALLER_COOKIE_SECRETS (newest first, separated by ;), or set the cookie unsigned: cookieJar.set(ctx, '${name}', value).`,
         },
       );
     }

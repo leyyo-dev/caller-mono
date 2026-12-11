@@ -1,4 +1,4 @@
-import { caller, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
+import { callerWriter, callerHeaders, defineCallerEnricher } from '@leyyo/caller';
 import { agentParser, type AgentInfo, type ClientHints } from './agent-parser.ts';
 
 const def = defineCallerEnricher(
@@ -27,7 +27,7 @@ const def = defineCallerEnricher(
     const info = agentParser.parse(value, hints);
     for (const [field, found] of Object.entries(info) as [keyof AgentInfo, string | undefined][]) {
       if (found !== undefined) {
-        caller.set(field, found);
+        callerWriter.set(field, found);
       }
     }
   },

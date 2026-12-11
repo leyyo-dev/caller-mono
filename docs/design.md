@@ -337,10 +337,20 @@ proposal; built the same day).
   (`leyyo.caller.idempotency.no-protection` logged), so a repeat runs again.
 - **The store contract** is small, so a store of system records can carry it: `now()`, `get`,
   `insert` if absent, `update` and `remove` by revision, each record with its time to live by the
-  store's clock (`CALLER_IDEMPOTENCY_TTL_MS`, 24 h; `@Idempotent({ ttlMs })` per route). There is
-  no default store and never Redis: answers are data that must survive. The memory store for tests
-  and the shared store suite (`idempotencyStoreSuite`, under `@leyyo/caller-testing/suite`) are in
-  `@leyyo/caller-testing` (`mon.4.6`).
+  store's clock (`CALLER_IDEMPOTENCY_TTL_MS`, 24 h; `@Idempotent({ ttlMs })` per route). Never
+  Redis: answers are data that must survive. The shared store suite (`idempotencyStoreSuite`) is
+  under `@leyyo/caller-testing/suite` (`mon.4.6`).
+- **Attached by a setup** (caller-361, the store convention of the user, 2026-12-07,
+  `docs/stores.md` of leyyo/common-mono): `IdempotencyRecords.create(name?).configure({ store })
+.attach()` of `@leyyo/caller-idempotency-records` builds the records store, hands it to
+  `idempotency.attach(name, store)` and adds it to `entityLoops`; `@Idempotent` reads the store
+  `main` (`idempotency.get()`). `idempotency.use(store)` and the exported `recordsIdempotencyStore`
+  are gone, without deprecation. The memory store moved from `@leyyo/caller-testing` into
+  `@leyyo/caller-idempotency` (`idempotency.attachMemory`, `memoryIdempotencyStore`): without an
+  attached `main` one is made, with a developer warning in `development` and `test`, elsewhere
+  refused unless a reason is given (`memory: { reason }`, `CALLER_IDEMPOTENCY_MEMORY_REASON`). The
+  start (`IdempotencyHost`) makes and checks it when `@Idempotent` is used, so the former
+  `leyyo.caller.idempotency.no-store` is gone.
 - **The durable store** (2026-12-02, the user): not SQL and document drivers of this repository but
   a records store on `@leyyo/record` of leyyo/entity-mono, the shared layer of system
   records; its collection is named `idempotency` in the namespace `caller`, which the layer writes
@@ -400,6 +410,13 @@ the system record layer; caller-301 in the same round).
   `@leyyo/caller-session-records` (`workspaces/session-records`), a package of its own for the
   reasons of section 8 (peers `@leyyo/entity` and `@leyyo/record`, four entity adapters
   for its tests). Its collection is `sessions` in the namespace `caller`: `leyyo_caller_sessions`.
+- **Attached by a setup** (caller-362, `docs/stores.md` of leyyo/common-mono):
+  `SessionRecords.create(name?).configure({ store }).attach()` hands the store to
+  `sessions.attach(name, store)`; the middleware reads `main`. `sessions.useStore(...)` and the
+  exported `recordsSessionStore` are gone. The memory default stays, but at its first use it runs
+  with a developer warning in `development` and `test` and is refused elsewhere unless a reason is
+  given (`memory: { reason }`, `CALLER_SESSION_MEMORY_REASON`), instead of the former warning
+  outside a local run.
   `@leyyo/caller-session` keeps only the memory store; the document store and its
   `SessionCollection` and `SessionQuery` are removed. Sessions were never kept in Redis only; a
   cache in front of the records store may only be cache-aside (caller-7).

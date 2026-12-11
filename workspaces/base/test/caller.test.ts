@@ -5,6 +5,7 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { asl, CALL_REQUEST, config, logger, propagation, type CallRequest } from '@leyyo/core';
 import {
   caller,
+  callerWriter,
   callerGatewaySwitch,
   CallerQueryConfig,
   callerHeaders,
@@ -196,9 +197,28 @@ describe('caller', () => {
     testMatch.same(OriginKindItems, ['known', 'forbidden', 'dev', 'other']);
   });
 
-  test('[caller-t63] propagates every field but the personal data, the token fields and isTimeZoneStated', () => {
+  test('[caller-t63] propagates the bounded fields; device details, the personal data, the token fields and isTimeZoneStated stay', () => {
     const kept = caller.fields.filter((f) => f.rule.propagate !== true).map((f) => f.name);
-    testMatch.same(kept, ['ip', 'isTimeZoneStated', 'userId', 'clientId', 'sessionId', 'actorId']);
+    testMatch.same(kept, [
+      'browserVersion',
+      'osVersion',
+      'deviceVendor',
+      'deviceModel',
+      'engine',
+      'cpu',
+      'ip',
+      'isTimeZoneStated',
+      'originHost',
+      'userId',
+      'clientId',
+      'sessionId',
+      'actorId',
+    ]);
+    const unbounded = caller.fields
+      .filter((f) => f.rule.propagate === true && f.rule.type !== 'boolean')
+      .filter((f) => f.rule.maxLength === undefined)
+      .map((f) => f.name);
+    testMatch.same(unbounded, []);
   });
 
   test('[caller-t64] the language and locale from baggage go through the language policy', () => {
@@ -261,5 +281,19 @@ describe('callerGatewaySwitch', () => {
     callerGatewaySwitch.useCheck((c) => c === ctx);
     assert.equal(callerGatewaySwitch.isOn(ctx), true);
     assert.equal(callerGatewaySwitch.isOn(context({})), false);
+  });
+});
+
+describe('callerWriter', () => {
+  test('[caller-t377] leaves out a value past the field maxLength instead of failing the call', () => {
+    const written = asl.run('http', () => [
+      callerWriter.set('appName', 'x'.repeat(33)),
+      caller.appName,
+      callerWriter.set('appName', 'shop'),
+      caller.appName,
+      callerWriter.set('deviceModel', 'y'.repeat(200)),
+      caller.deviceModel,
+    ]);
+    testMatch.same(written, [false, undefined, true, 'shop', true, 'y'.repeat(200)]);
   });
 });

@@ -195,8 +195,8 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
 }
 
 /**
- * A new session store on the system records of a record store:
- * `sessions.useStore(recordsSessionStore({ store: 'main' }))`. Its table is made by the step
+ * A new session store on the system records of a record store; `SessionRecords` makes and
+ * attaches it, tests make it here. Its table is made by the step
  * `records.caller.{store}` of `leyyo run core.schema` (in development and test by `open()`); the
  * middleware's sweep removes the ended sessions.
  * @throws {DeveloperError} `leyyo.record.invalid-name` for a configured table prefix that

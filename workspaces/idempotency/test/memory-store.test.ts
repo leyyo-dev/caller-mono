@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { memoryIdempotencyStore } from '@leyyo/caller-testing';
+import { memoryIdempotencyStore } from '@leyyo/caller-idempotency';
 import { idempotencyStoreSuite } from '@leyyo/caller-testing/suite';
 
 /** A clock that moves only when told. */

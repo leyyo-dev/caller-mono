@@ -5,6 +5,7 @@
   "leyyo.caller.CallerIdempotencyConfig.keptHeaders": "2.0.0",
   "leyyo.caller.CallerIdempotencyConfig.leaseMs": "2.0.0",
   "leyyo.caller.CallerIdempotencyConfig.maxKeyLength": "2.0.0",
+  "leyyo.caller.CallerIdempotencyConfig.memoryReason": "2.0.0",
   "leyyo.caller.CallerIdempotencyConfig.retryAfterSeconds": "2.0.0",
   "leyyo.caller.CallerIdempotencyConfig.ttlMs": "2.0.0",
   "leyyo.caller.IdempotencyKeyInvalidError": "2.0.0",
