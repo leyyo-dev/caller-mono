@@ -31,11 +31,13 @@ describe('caller types', () => {
     const sent: MoneyWideInput = { amount: 1250, currency: 'EUR' };
     const money: MoneyWide = { ...sent, values: { EUR: 1250, USD: 1350.54 } };
     const unit: UnitWide = { amount: 3, unit: 'km', values: { km: 3, mi: 1.86 } };
-    const at = new Date('2026-12-10T07:30:00Z');
     const date: DateWide = {
-      date: at,
+      date: '2026-12-10T22:30:00Z',
       timeZone: 'Europe/Istanbul',
-      values: { 'Europe/Istanbul': at },
+      values: {
+        'Europe/Istanbul': '2026-12-11T01:30:00+03:00',
+        'America/New_York': '2026-12-10T17:30:00-05:00',
+      },
     };
     assert.deepEqual(
       [money.values.EUR, unit.values['km'], date.timeZone],

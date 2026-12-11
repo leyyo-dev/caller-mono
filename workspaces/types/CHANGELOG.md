@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.4 (2026-12-11)
+
+caller-types: DateWide's date and values are ISO 8601 texts, so each value keeps its zone's offset
+
 ## 2.0.3 (2026-12-11)
 
 caller: FiscalWide and FiscalPeriod, the TimeZone lookup (leyyo.caller.TimeZone); the since record of limit

@@ -52,7 +52,9 @@ The literals of the Leyyo caller packages that a front end needs, without Node.j
 - `MoneyWide`, `UnitWide`, `DateWide` (caller-t378): the values of the `-wide` widgets of
   `@leyyo/doc-types`. The user enters `amount` and `currency`, `amount` and `unit`, or `date` and
   `timeZone`; only `values` is filled by the backend on save: the amount in every shown currency or
-  unit, the same moment in every shown zone, the entered one included, so a report reads one field
+  unit, the same moment in every shown zone (ISO 8601 local time with the zone's offset; `date` is
+  an ISO 8601 instant in UTC, texts and not `Date`s, which keep no offset), the entered one
+  included, so a report reads one field
   (`values.USD`). A client sends `MoneyWideInput`,
   `UnitWideInput` or `DateWideInput`, the same without `values`; whatever `values` it sent anyway
   is dropped and filled again.

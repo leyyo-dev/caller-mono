@@ -35,17 +35,22 @@ export type MoneyWideInput = Omit<MoneyWide, 'values'>;
 /**
  * The value of a `date-wide` field: a moment as the user entered it, in the time zone the user
  * entered it in, and the wall time of the same moment in every shown zone, filled by the backend
- * on save (`values`). `values` holds the entered zone too, so a report reads one field. On the wire
- * a date is ISO 8601.
+ * on save (`values`). `values` holds the entered zone too, so a report reads one field. Texts, not
+ * `Date`s: a `Date` is an instant and keeps no offset, while each value is the local time of its
+ * zone (`2026-12-11T01:30:00+03:00` in `Europe/Istanbul`, `2026-12-10T17:30:00-05:00` in
+ * `America/New_York`).
  * @see ISO 8601
  */
 export interface DateWide {
-  /** The moment entered. */
-  readonly date: Date;
+  /** The moment entered, an ISO 8601 instant in UTC (`2026-12-10T22:30:00Z`). */
+  readonly date: string;
   /** The IANA zone the user entered it in. */
   readonly timeZone: TimeZone;
-  /** The same moment in each zone, the entered one too, with that zone's offset, filled by the backend. */
-  readonly values: Readonly<Record<TimeZone, Date>>;
+  /**
+   * The same moment in each zone, the entered one too, as ISO 8601 local time with that zone's
+   * offset, filled by the backend.
+   */
+  readonly values: Readonly<Record<TimeZone, string>>;
 }
 
 /** A `DateWide` as a client sends it: what the user entered, without `values`. */
