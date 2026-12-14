@@ -69,14 +69,17 @@ The table comes from the schema, not from the code above: see [Schema](#schema).
 ## What it keeps
 
 The collection `caller.sessions`, written `leyyo_caller_sessions` (the prefix is
-`RECORD_TABLE_PREFIX` of `@leyyo/record`). A record's key is the session id, its body
+`RECORD_TABLE_PREFIX` of `@leyyo/record`). A record's key is the SHA-256 of the session id,
+`sha256:` and the digest in base64url (`store.keyOf(id)`, 50 characters), never the id itself, so
+a read-only leak of the table, a replica or a backup hands over no live session: the id is only in
+the user's cookie, and a key read from the table is no id (caller-t388). Its body is
 `{ data, expiresAt, createdAt }`: the values of the session, the time it ends, `expiresAt`, the TTL
 field of the collection (indexed as `ttl`), and the time it was made.
 
 | `SessionStore` | On the records                                                             |
 | -------------- | -------------------------------------------------------------------------- |
 | `now()`        | `now()`: the store's clock (its offset kept for `clockRefreshMs`, 10 s)    |
-| `get(id)`      | `get`; an ended session is absent                                          |
+| `get(id)`      | `get` of `keyOf(id)`; an ended session is absent                           |
 | `set`          | `insertIfAbsent`, else `update` at the revision of the record there        |
 | `update`       | `get`, then `update` at its revision; `false` when there is no live record |
 | `destroy`      | `get`, then `remove` at its revision; nothing when there is none           |
@@ -93,6 +96,13 @@ field of the collection (indexed as `ttl`), and the time it was made.
   collection's `expire()`: one `DELETE` on SQL, a sweep by CAS on the document stores, safe on
   every pod at once. `expire()` does it at once, for a job of your own. An ended session reads as
   absent whether or not it was removed; removing only frees space.
+- **Records from before the hashed keys** (up to 2.0.7) are keyed by the raw id. While
+  `shouldReadRawIds` is on (the default), a session not found by its hashed key is read by its raw
+  id; `update` moves it to the hashed key, `set` and `destroy` remove the raw record too
+  (caller-t389), at the cost of one more read per `set`. A key that starts with `sha256:` is never
+  read raw, so a key from a leak is no session. Every raw record has ended one session TTL
+  (`CALLER_SESSION_TTL_MS`) after the upgrade, and the sweep removes it: then turn
+  `shouldReadRawIds` off.
 - **A cache** in front of it (Redis) may only be cache-aside: the records store holds the only copy
   that survives a restart.
 
@@ -116,10 +126,11 @@ which `RecordCollection.define` of `@leyyo/record` registers when the store is m
 
 ## Options of `configure`
 
-| Option           | Default  | What                                                                                    |
-| ---------------- | -------- | --------------------------------------------------------------------------------------- |
-| `store`          | required | the record store the sessions live in, by name; the store's `name` is `records:{store}` |
-| `clockRefreshMs` | `10000`  | how long the offset to the store's clock is used; `0` reads it every time               |
+| Option             | Default  | What                                                                                    |
+| ------------------ | -------- | --------------------------------------------------------------------------------------- |
+| `store`            | required | the record store the sessions live in, by name; the store's `name` is `records:{store}` |
+| `clockRefreshMs`   | `10000`  | how long the offset to the store's clock is used; `0` reads it every time               |
+| `shouldReadRawIds` | `true`   | also read a session by its raw id, the key up to 2.0.7; off after one session TTL       |
 
 Developer errors: those of `@leyyo/record`
 (`leyyo.record.missing-collection`, `leyyo.record.store.not-found`,
@@ -136,7 +147,7 @@ in a collection the application named (often `sessions`), each document
   never after `CALLER_SESSION_MAX_LIFETIME_MS`), and nothing reads or sweeps it any more.
 - **Keeping the users signed in**: before the new version takes calls, copy the live documents once,
   e.g. in a task of the application. The body has the same fields, so each document goes over as
-  it is: `await store.records.insertIfAbsent(key, { data, expiresAt, createdAt })` for every
+  it is: `await store.records.insertIfAbsent(store.keyOf(id), { data, expiresAt, createdAt })` for every
   document whose `expiresAt` is still ahead (`insertIfAbsent` keeps a session the new version wrote
   first).
 - **Dropping the old collection** is the operator's step, by hand, once the longest session

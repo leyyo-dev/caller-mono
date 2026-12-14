@@ -302,6 +302,72 @@ describe('sessions', () => {
     testMatch.like(full()[1]?.fields, { evicted: 3 });
   });
 
+  test('[caller-t390] a full memory store evicts the anonymous sessions first, the oldest signed-in one only without them', async () => {
+    const store = sessionStores.memory({ maxRecords: 3 });
+    const at = Date.now() + 600_000;
+    await store.set('user-1', { data: { n: 1 }, expiresAt: at, isSignedIn: true });
+    await store.set('user-2', { data: { n: 2 }, expiresAt: at, isSignedIn: true });
+    // A flood of anonymous sessions only pushes out each other.
+    for (let index = 0; index < 50; index++) {
+      await store.set(`bot-${String(index)}`, { data: { cart: index }, expiresAt: at });
+    }
+    assert.equal(store.size, 3);
+    assert.equal(store.evicted, 49);
+    assert.equal((await store.get('user-1'))?.isSignedIn, true);
+    assert.notEqual(await store.get('user-2'), undefined);
+    assert.notEqual(await store.get('bot-49'), undefined);
+    assert.equal(await store.get('bot-48'), undefined);
+    // Signed in, it moves to the signed-in ones; without anonymous ones the oldest of them goes.
+    assert.equal(await store.update('bot-49', { data: {}, expiresAt: at, isSignedIn: true }), true);
+    await store.set('user-4', { data: {}, expiresAt: at, isSignedIn: true });
+    assert.equal(await store.get('user-1'), undefined);
+    assert.notEqual(await store.get('user-2'), undefined);
+    assert.notEqual(await store.get('bot-49'), undefined);
+    assert.equal(store.size, 3);
+    // Destroy and sweep reach both kinds.
+    await store.destroy('user-2');
+    assert.equal(await store.get('user-2'), undefined);
+    assert.equal(store.size, 2);
+    await store.set('bot-49', { data: {}, expiresAt: 1, isSignedIn: true });
+    await store.set('bot-x', { data: {}, expiresAt: 1 });
+    assert.equal(await store.sweep?.(Date.now(), 10), 2);
+    assert.equal(store.size, 1);
+  });
+
+  test('[caller-t391] a regenerated session, or one written with caller.userId, stays signed in through a flood of anonymous ones', async () => {
+    const store = sessions.attachMemory('main', { maxRecords: 3 });
+    const signedIn = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('cart', [1]);
+      assert.equal(sessions.of(ctx).isSignedIn, false);
+      sessions.of(ctx).regenerate();
+      assert.equal(sessions.of(ctx).isSignedIn, true);
+    });
+    const userId = signedIn.set[0]?.value ?? '';
+    const byToken = await call(undefined, (ctx) => {
+      caller.set('userId', 'u-7');
+      sessions.of(ctx).set('cart', [2]);
+    });
+    const tokenId = byToken.set[0]?.value ?? '';
+    // A later call keeps it signed in without regenerating again.
+    await call(`__Host-sid=${userId}`, (ctx) => {
+      assert.equal(sessions.of(ctx).isSignedIn, true);
+      sessions.of(ctx).set('cart', [1, 3]);
+    });
+    for (let index = 0; index < 20; index++) {
+      await call(undefined, (ctx) => {
+        sessions.of(ctx).set('cart', [index]);
+      });
+    }
+    assert.equal(store.evicted, 19);
+    await call(`__Host-sid=${userId}`, (ctx) => {
+      assert.equal(sessions.of(ctx).isNew, false);
+      testMatch.same(sessions.of(ctx).get('cart'), [1, 3]);
+    });
+    await call(`__Host-sid=${tokenId}`, (ctx) => {
+      assert.equal(sessions.of(ctx).isNew, false);
+    });
+  });
+
   test('[caller-t374] a memory store runs in development and test; elsewhere only with a reason', async () => {
     const write = (ctx: HandlerContext): void => {
       sessions.of(ctx).set('n', 1);

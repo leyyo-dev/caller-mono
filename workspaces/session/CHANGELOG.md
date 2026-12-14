@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-14)
+
+Refuse a foreign Origin without Fetch Metadata, hash session keys, evict anonymous sessions first (caller-200, caller-216, caller-217)
+
 ## 2.0.26 (2026-12-14)
 
 Refuse Set-Cookie and Authorization in kept idempotent headers; name the secure session cookie __Host-sid; load the session around the whole call so CSRF tokens bind without @CallerSessionId

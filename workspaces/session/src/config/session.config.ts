@@ -42,8 +42,9 @@ export class CallerSessionConfig {
   @Field('leyyo.core.Integer')
   sweepBatch = 1_000;
   /**
-   * The most sessions the default memory store keeps; when full, the one written longest ago is
-   * evicted (counted and logged). The document store is not bounded by it.
+   * The most sessions the default memory store keeps; when full, the anonymous one written longest
+   * ago is evicted, a signed-in one (`isSignedIn`) only without anonymous ones (counted and
+   * logged). The records store is not bounded by it.
    */
   @Field('leyyo.core.Integer')
   maxRecords = 100_000;

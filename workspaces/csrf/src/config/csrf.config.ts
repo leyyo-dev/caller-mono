@@ -42,4 +42,16 @@ export class CallerCsrfConfig {
    */
   @Field('List<leyyo.core.PlainText>')
   crossSiteOrigins: string[] = [];
+  /**
+   * The `Origin` as a second line of defence, for a browser that sends no `Sec-Fetch-Site` (one
+   * from before 2023): a call that changes something and whose `Origin` is another origin than the
+   * call's own (its `Host` or `X-Forwarded-Host`), or `null`, is refused
+   * (`CrossSiteRequestError`) before the token is looked at, unless it is in `crossSiteOrigins`.
+   * The token stays required for the others; a call without `Origin` (a client that is no browser)
+   * is decided by the token alone. `false` leaves the `Origin` to the token.
+   * @see RFC 6454
+   * @see Fetch Standard 3.2.5
+   */
+  @Field('boolean')
+  shouldCheckOrigin = true;
 }

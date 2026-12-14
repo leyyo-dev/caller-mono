@@ -686,4 +686,61 @@ describe('Fetch Metadata', () => {
     const crossSite = { 'sec-fetch-site': 'cross-site', cookie, 'csrf-token': token };
     assert.equal((await call('POST', crossSite)).error, undefined);
   });
+
+  test('[caller-t386] without Fetch Metadata a foreign Origin is refused before the token; the own origin still needs it', async () => {
+    config.load({
+      sources: [
+        testTool.source({
+          CALLER_COOKIE_SECRETS: 'secret',
+          CALLER_CSRF_CROSS_SITE_ORIGINS: 'https://partner.example',
+        }),
+      ],
+    });
+    const { cookie, token } = await page();
+    const tokens = { cookie, 'csrf-token': token };
+    const good = { ...tokens, host: 'shop.example' };
+    for (const origin of ['https://evil.example', 'null', 'https://shop.example:8443']) {
+      const refused = await call('POST', { ...good, origin });
+      assert.ok(refused.error instanceof CrossSiteRequestError, origin);
+      testMatch.like(refused.error.params, { site: '', origin });
+    }
+    // The own origin, by Host (default port left out) or by the proxy's X-Forwarded-Host.
+    for (const headers of [
+      { origin: 'https://shop.example' },
+      { origin: 'https://SHOP.example', host: 'shop.example:443' },
+      {
+        origin: 'https://www.shop.example',
+        host: 'orders:8080',
+        'x-forwarded-host': 'www.shop.example, x',
+      },
+      { origin: 'https://partner.example' },
+      {},
+    ]) {
+      const withoutToken = { host: 'shop.example', ...headers };
+      assert.equal((await call('POST', { ...tokens, ...withoutToken })).error, undefined);
+      assert.ok((await call('POST', withoutToken)).error instanceof CsrfTokenError);
+    }
+    // A known Sec-Fetch-Site decides instead: a sibling subdomain falls back to the token.
+    const sibling = { ...good, origin: 'https://app.shop.example', 'sec-fetch-site': 'same-site' };
+    assert.equal((await call('POST', sibling)).error, undefined);
+    assert.equal((await call('GET', { origin: 'https://evil.example' })).error, undefined);
+  });
+
+  test('[caller-t387] CALLER_CSRF_SHOULD_CHECK_ORIGIN=false leaves a foreign Origin to the token', async () => {
+    config.load({
+      sources: [
+        testTool.source({
+          CALLER_COOKIE_SECRETS: 'secret',
+          CALLER_CSRF_SHOULD_CHECK_ORIGIN: 'false',
+        }),
+      ],
+    });
+    const { cookie, token } = await page();
+    const foreign = { host: 'shop.example', origin: 'https://evil.example' };
+    assert.equal(
+      (await call('POST', { ...foreign, cookie, 'csrf-token': token })).error,
+      undefined,
+    );
+    assert.ok((await call('POST', foreign)).error instanceof CsrfTokenError);
+  });
 });

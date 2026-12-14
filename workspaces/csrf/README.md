@@ -116,15 +116,26 @@ to it; the default (`strip`) drops it.
   token, as before (caller-t281 to caller-t283). `CALLER_CSRF_SHOULD_USE_FETCH_METADATA=false`
   checks the token only (caller-t284). A call that passed by Fetch Metadata has no token in
   `csrfContext.token` unless it read one (`csrfGuard.token(ctx)`).
+- The `Origin` as a second line of defence, for a browser that sends no `Sec-Fetch-Site` (one
+  from before 2023): a call that changes something whose `Origin` is `null` or another origin than
+  the call's own (its `Host`, or the first `X-Forwarded-Host` of a proxy in front; default ports
+  left out) is refused with `CrossSiteRequestError` (params `site` empty, `mode`, `dest`,
+  `origin`) before the token is looked at, unless it is in `CALLER_CSRF_CROSS_SITE_ORIGINS`
+  (caller-t386). It only refuses: the token stays required for a call from the own origin, and a
+  call without `Origin` (a client that is no browser) is left to the token. A call with a known
+  `Sec-Fetch-Site` is decided by it, so a sibling subdomain (`same-site`) is not refused by its
+  `Origin`; on such an old browser, list the sibling's origin in `CALLER_CSRF_CROSS_SITE_ORIGINS`.
+  `CALLER_CSRF_SHOULD_CHECK_ORIGIN=false` leaves the `Origin` to the token (caller-t387).
 - Calls of other services (no browser, no cookie) need no CSRF protection; keep it on the routes
   browsers call.
 
-| Key                                     | Default            | What                                     |
-| --------------------------------------- | ------------------ | ---------------------------------------- |
-| `CALLER_CSRF`                           | on                 | `off`: every call passes                 |
-| `CALLER_CSRF_COOKIE_NAME`               | `csrf`             | the cookie of the token (`__Host-`)      |
-| `CALLER_CSRF_HEADER_NAME`               | `Csrf-Token`       | the header the token comes back in       |
-| `CALLER_CSRF_FIELD_NAME`                | `_csrf`            | the form field it comes back in          |
-| `CALLER_CSRF_SAFE_METHODS`              | `GET;HEAD;OPTIONS` | methods that are never checked           |
-| `CALLER_CSRF_SHOULD_USE_FETCH_METADATA` | `true`             | `Sec-Fetch-Site` decides first           |
-| `CALLER_CSRF_CROSS_SITE_ORIGINS`        | none               | cross-site origins the token decides for |
+| Key                                     | Default            | What                                                 |
+| --------------------------------------- | ------------------ | ---------------------------------------------------- |
+| `CALLER_CSRF`                           | on                 | `off`: every call passes                             |
+| `CALLER_CSRF_COOKIE_NAME`               | `csrf`             | the cookie of the token (`__Host-`)                  |
+| `CALLER_CSRF_HEADER_NAME`               | `Csrf-Token`       | the header the token comes back in                   |
+| `CALLER_CSRF_FIELD_NAME`                | `_csrf`            | the form field it comes back in                      |
+| `CALLER_CSRF_SAFE_METHODS`              | `GET;HEAD;OPTIONS` | methods that are never checked                       |
+| `CALLER_CSRF_SHOULD_USE_FETCH_METADATA` | `true`             | `Sec-Fetch-Site` decides first                       |
+| `CALLER_CSRF_CROSS_SITE_ORIGINS`        | none               | cross-site origins the token decides for             |
+| `CALLER_CSRF_SHOULD_CHECK_ORIGIN`       | `true`             | a foreign `Origin` without Fetch Metadata is refused |

@@ -74,9 +74,17 @@ session.createdAt; // when it was made (milliseconds since the epoch)
   uses: the end and the creation of a session, whether it ended, the sweep; so every pod ends a
   session at the same moment. A store without one (the memory store) uses the pod's clock.
 - The memory store is bounded: at most `CALLER_SESSION_MAX_RECORDS` (100,000) sessions; when it is
-  full the session written longest ago (the one that ends first) is evicted, counted in
+  full the anonymous session written longest ago (the one that ends first) is evicted, counted in
   `store.evicted` and logged (`session store full, sessions evicted`, at most once a minute;
-  caller-t196, caller-t354).
+  caller-t196, caller-t354). Signed-in sessions are evicted only when no anonymous one is left, so
+  a flood of anonymous sessions (a bot putting something into a cart from 100,000 addresses)
+  never signs the users out (caller-t390). A session is signed in (`session.isSignedIn`, kept in
+  the record as `isSignedIn`) once it was regenerated, `session.regenerate()` being the step right
+  after a sign-in, or once a call wrote it with `caller.userId` set (caller-t391); call
+  `regenerate()` at every sign-in, also for that.
+- The memory store keys a session by its id as it is: a leak of its records is a leak of the
+  process's memory, which holds the cookie secrets too, so hashing the ids there would protect
+  nothing. The records store of `@leyyo/caller-session-records` keys them by their SHA-256.
   Other instances do not see its sessions and a restart loses them, so at its first use it runs in
   `development` and `test` with a developer warning (`leyyo.caller.session.memory`), elsewhere
   (`DEPLOY_ENV`) only with a reason, `attachMemory('main', { memory: { reason } })` or

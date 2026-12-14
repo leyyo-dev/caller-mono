@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-session-records",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "The durable store of the Leyyo sessions on the system records of @leyyo/record: one collection on any record store, writes by revision, the store's clock and expiry",
   "keywords": [
     "leyyo",

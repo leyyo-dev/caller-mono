@@ -11,6 +11,12 @@ export interface SessionRecordsOptions {
    * (`clockRefreshMs` of the collection); 10 s by default, `0` reads the store's clock every time.
    */
   readonly clockRefreshMs?: number;
+  /**
+   * Whether a session not found by its hashed key is looked up by its raw id too, the key of the
+   * records written before the keys were hashed; `true` by default. Turn it off once one session
+   * TTL (`CALLER_SESSION_TTL_MS`) passed since the upgrade.
+   */
+  readonly shouldReadRawIds?: boolean;
 }
 
 /**

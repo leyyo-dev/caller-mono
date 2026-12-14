@@ -67,13 +67,16 @@ export interface CsrfGuard {
    * post is a navigation, and the classic CSRF), unless its `Origin` is in `crossSiteOrigins`.
    * Everything else falls back to the token: `same-site` (a sibling subdomain, such as an app on
    * `app.example.com` calling `api.example.com`), an allowed origin, and a browser or client that
-   * sends no `Sec-Fetch-Site`. The token passes when it equals the cookie's and, when the call has
+   * sends no `Sec-Fetch-Site`. A browser without Fetch Metadata still sends `Origin`: when there is
+   * no known `Sec-Fetch-Site`, an `Origin` that is `null` or another origin than the call's own
+   * (`Host`, `X-Forwarded-Host`) and not in `crossSiteOrigins` is refused before the token
+   * (`shouldCheckOrigin`); the token stays required for the rest. The token passes when it equals the cookie's and, when the call has
    * a session (`caller.sessionId`), is bound to that session; it comes in the `Csrf-Token` header,
    * or in the field `_csrf` of a form (url-encoded or multipart), which a plain HTML form can send;
    * the header wins when both are there. A call that passes by its token has it in the context
    * (`csrfContext.token`), a safe one gets one (`token`), so its page can write it into a form.
    * @throws {CrossSiteRequestError} for a cross-site call that changes something; params `site`,
-   * `mode`, `dest`.
+   * `mode`, `dest`, and `origin` when the `Origin` refused it.
    * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` for a safe call without protection
    * and `CALLER_COOKIE_SECRETS`.
    * @see W3C Fetch Metadata Request Headers 2
@@ -131,6 +134,9 @@ class CsrfGuardImpl implements CsrfGuard {
     if (settings.shouldUseFetchMetadata && this._isTrustedSite(request.headers, settings)) {
       return true;
     }
+    if (settings.shouldCheckOrigin) {
+      this._checkOrigin(request.headers, settings);
+    }
     const expected = cookieJar.read(ctx).signed[this._cookie(settings.cookieName).name];
     const given =
       request.headers[settings.headerName.toLowerCase()] ??
@@ -170,6 +176,66 @@ class CsrfGuardImpl implements CsrfGuard {
       });
     }
     return false;
+  }
+
+  /**
+   * The second line of defence, for a browser without Fetch Metadata: refuses a call without a
+   * known `Sec-Fetch-Site` whose `Origin` is `null` or another origin than the call's own (its
+   * `Host` or `X-Forwarded-Host`, default ports left out) and not one of `crossSiteOrigins`. A call
+   * with a known `Sec-Fetch-Site` was decided by it, one without `Origin` is left to the token.
+   * @throws {CrossSiteRequestError} for a foreign `Origin`; params `site` (empty), `mode`, `dest`,
+   * `origin`.
+   */
+  private _checkOrigin(
+    headers: Readonly<Record<string, string | undefined>>,
+    settings: CallerCsrfConfig,
+  ): void {
+    const site = headers['sec-fetch-site']?.trim().toLowerCase();
+    const origin = headers['origin']?.trim();
+    if ((site !== undefined && FETCH_SITES.has(site)) || origin === undefined || origin === '') {
+      return;
+    }
+    if (this._isOwnOrigin(origin, headers) || this._isAllowedOrigin(origin, settings)) {
+      return;
+    }
+    throw new CrossSiteRequestError({
+      site: '',
+      mode: headers['sec-fetch-mode'] ?? '',
+      dest: headers['sec-fetch-dest'] ?? '',
+      origin,
+    });
+  }
+
+  /**
+   * Whether `origin` (`https://shop.example`) names the host the call went to: its `Host`, or the
+   * first `X-Forwarded-Host` of a proxy in front (a page cannot set either on a call of a browser
+   * to another site), compared with the default port of the origin's scheme left out.
+   */
+  private _isOwnOrigin(
+    origin: string,
+    headers: Readonly<Record<string, string | undefined>>,
+  ): boolean {
+    let parsed: URL;
+    try {
+      parsed = new URL(origin);
+    } catch {
+      return false;
+    }
+    if (parsed.host === '' || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) {
+      return false;
+    }
+    const hosts = [headers['host'], headers['x-forwarded-host']?.split(',')[0]];
+    return hosts.some((host) => {
+      const given = host?.trim();
+      if (given === undefined || given === '') {
+        return false;
+      }
+      try {
+        return new URL(`${parsed.protocol}//${given}`).host === parsed.host;
+      } catch {
+        return false;
+      }
+    });
   }
 
   /** Whether `origin` (`https://partner.example`) is one of `crossSiteOrigins`, in any case. */

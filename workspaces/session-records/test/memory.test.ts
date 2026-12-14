@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { backgroundWork, config, registry, SchemaConfig, type HandlerContext } from '@leyyo/core';
@@ -12,6 +13,7 @@ import {
   recordsSessionStore,
   type RecordsSessionStore,
   type RecordsSessionStoreOptions,
+  type SessionRecordBody,
 } from '../src/records-session-store.ts';
 import { inCall, type SetCookie } from '../../../test/support.ts';
 
@@ -105,12 +107,71 @@ describe('the records session store', () => {
     const at = clock.now();
     await store.set(ID, { data: { user: 'u1' }, expiresAt: at + 1000, createdAt: at });
     await store.set(OTHER, { data: { user: 'u2' }, expiresAt: at + 60_000 });
-    const raw = await store.records.collection.get(ID);
+    const raw = await store.records.collection.get(store.keyOf(ID));
     assert.deepEqual(raw?.value, { data: { user: 'u1' }, expiresAt: at + 1000, createdAt: at });
     clock.advance(2000);
     assert.equal(await store.sweep(clock.now(), 1), 1);
-    assert.equal(await store.records.collection.get(ID), undefined);
+    assert.equal(await store.records.collection.get(store.keyOf(ID)), undefined);
     assert.deepEqual((await store.get(OTHER))?.data, { user: 'u2' });
+  });
+
+  test('[caller-t388] keys a record by the SHA-256 of the session id; the id is nowhere in the table', async () => {
+    const clock = fakeClock();
+    const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);
+    const key = store.keyOf(ID);
+    assert.equal(key, `sha256:${createHash('sha256').update(ID).digest('base64url')}`);
+    assert.equal(key.length, 50);
+    await store.set(ID, { data: { user: 'u1' }, expiresAt: clock.now() + 60_000 });
+    assert.equal(await store.records.collection.get(ID), undefined);
+    const keys = (
+      await store.records.find({ where: [{ path: 'expiresAt', op: 'gt', values: [0] }], limit: 10 })
+    ).map((r) => r.key);
+    assert.deepEqual(keys, [key]);
+    assert.equal(JSON.stringify(await store.records.collection.get(key)).includes(ID), false);
+    assert.deepEqual((await store.get(ID))?.data, { user: 'u1' });
+    assert.equal(
+      await store.update(ID, { data: { user: 'u2' }, expiresAt: clock.now() + 1 }),
+      true,
+    );
+    assert.deepEqual((await store.get(ID))?.data, { user: 'u2' });
+    // The leaked key is no session id: neither hashed again nor read raw.
+    assert.equal(await store.get(key), undefined);
+    assert.equal(await store.update(key, { data: {}, expiresAt: clock.now() + 1 }), false);
+    await store.destroy(ID);
+    assert.equal(await store.get(ID), undefined);
+  });
+
+  test('[caller-t389] a record of a raw id from before is read, moved to its hashed key at its next write and removed with the session', async () => {
+    const clock = fakeClock();
+    const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);
+    const old = (user: string): SessionRecordBody => ({
+      data: { user },
+      expiresAt: clock.now() + 60_000,
+    });
+    await store.records.insertIfAbsent(ID, old('u1'));
+    await store.records.insertIfAbsent(OTHER, old('u2'));
+    assert.deepEqual((await store.get(ID))?.data, { user: 'u1' });
+    // update moves it.
+    assert.equal(
+      await store.update(ID, { data: { user: 'u1b' }, expiresAt: clock.now() + 1000 }),
+      true,
+    );
+    assert.equal(await store.records.get(ID), undefined);
+    assert.deepEqual((await store.records.get(store.keyOf(ID)))?.value.data, { user: 'u1b' });
+    // set writes the hashed key and drops the raw one; destroy removes both.
+    await store.set(OTHER, { data: { user: 'u2b' }, expiresAt: clock.now() + 1000 });
+    assert.equal(await store.records.get(OTHER), undefined);
+    await store.records.insertIfAbsent(OTHER, old('u2'));
+    await store.destroy(OTHER);
+    assert.equal(await store.get(OTHER), undefined);
+    assert.equal(await store.records.get(OTHER), undefined);
+    // Turned off once a TTL passed: a raw record is no longer a session.
+    const strict = await memoryStore({ clockRefreshMs: 0, shouldReadRawIds: false }, clock.now);
+    await strict.records.insertIfAbsent(ID, old('u3'));
+    assert.equal(await strict.get(ID), undefined);
+    assert.equal(await strict.update(ID, { data: {}, expiresAt: clock.now() + 1 }), false);
+    await strict.destroy(ID);
+    assert.notEqual(await strict.records.get(ID), undefined);
   });
 
   test('[caller-t355] never reads, moves or drops the collection of the old document store', async () => {
@@ -148,7 +209,7 @@ describe('the records session store', () => {
       sessions.of(ctx).set('user', 'u1');
     });
     const id = first[0]?.value ?? '';
-    const raw = await store.records.collection.get(id);
+    const raw = await store.records.collection.get(store.keyOf(id));
     assert.deepEqual(raw?.value, {
       data: { user: 'u1' },
       expiresAt: clock.now() + 60_000,
@@ -187,7 +248,7 @@ describe('the records session store', () => {
       const cookies = await call(undefined, (ctx) => {
         sessions.of(ctx).set('user', 'u1');
       });
-      const raw = await store.records.collection.get(cookies[0]?.value ?? '');
+      const raw = await store.records.collection.get(store.keyOf(cookies[0]?.value ?? ''));
       assert.deepEqual(raw?.value['data'], { user: 'u1' });
     } finally {
       config.$testSet(SchemaConfig, {});

@@ -72,8 +72,15 @@ export interface Session {
   /** Every value. */
   readonly values: Readonly<Record<string, unknown>>;
   /**
-   * A new id for the same values, e.g. right after a sign-in (session fixation). The CSRF token of
-   * `@leyyo/caller-csrf` is renewed for the new id on its own (`sessionChanges`).
+   * The session belongs to a signed-in user: it was regenerated (`regenerate()`) in this or an
+   * earlier call, or the call has `caller.userId`. The memory store evicts the anonymous sessions
+   * first when it is full.
+   */
+  readonly isSignedIn: boolean;
+  /**
+   * A new id for the same values, e.g. right after a sign-in (session fixation); the session
+   * counts as signed in from now on (`isSignedIn`). The CSRF token of `@leyyo/caller-csrf` is
+   * renewed for the new id on its own (`sessionChanges`).
    */
   regenerate(): void;
   /**
@@ -122,6 +129,8 @@ class SessionImpl implements Session {
     readonly isNew: boolean,
     readonly createdAt: number,
     private readonly _values: Record<string, unknown>,
+    /** Whether the stored session was signed in (`SessionRecord.isSignedIn`). */
+    private _wasSignedIn: boolean,
     /**
      * Told the id the call has from now on: a new one, or `undefined` after `destroy()`;
      * `isChange` is false when a new session only became one to store.
@@ -137,6 +146,10 @@ class SessionImpl implements Session {
 
   get values(): Readonly<Record<string, unknown>> {
     return { ...this._values };
+  }
+
+  get isSignedIn(): boolean {
+    return this._wasSignedIn || (asl.isActive && caller.userId !== undefined);
   }
 
   get isChanged(): boolean {
@@ -171,6 +184,7 @@ class SessionImpl implements Session {
   regenerate(): void {
     // A step of the application (a sign-in), never of the client: the new id is published.
     this._id = newId();
+    this._wasSignedIn = true;
     this._isChanged = true;
     this._isPublished = true;
     this._onId(this._id, true);
@@ -361,8 +375,15 @@ class SessionsImpl implements Sessions {
     };
     const session =
       id !== undefined && record !== undefined && isAlive
-        ? new SessionImpl(id, false, record.createdAt ?? now, { ...record.data }, onId)
-        : new SessionImpl(newId(), true, now, {}, onId);
+        ? new SessionImpl(
+            id,
+            false,
+            record.createdAt ?? now,
+            { ...record.data },
+            record.isSignedIn === true,
+            onId,
+          )
+        : new SessionImpl(newId(), true, now, {}, false, onId);
     ctx.setLocal(HTTP_SESSION, session);
     if (!session.isNew) {
       this._publish(ctx, session.id);
@@ -402,7 +423,12 @@ class SessionsImpl implements Sessions {
       this._clearCookie(ctx, settings.cookieName);
       return;
     }
-    const record = { data: session.values, expiresAt, createdAt: session.createdAt };
+    const record: SessionRecord = {
+      data: session.values,
+      expiresAt,
+      createdAt: session.createdAt,
+      ...(session.isSignedIn ? { isSignedIn: true } : {}),
+    };
     if (loadedId !== undefined && loadedId === session.id) {
       // The session the call loaded is only updated, never made again: a call that ends it (a
       // logout) at the same time wins, and a slower call cannot bring it back.

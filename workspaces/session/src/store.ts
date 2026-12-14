@@ -17,6 +17,13 @@ export interface SessionRecord {
   readonly data: Readonly<Record<string, unknown>>;
   readonly expiresAt: number;
   readonly createdAt?: number;
+  /**
+   * The session belongs to a signed-in user: it was regenerated (`regenerate()`, the step right
+   * after a sign-in) in this or an earlier call, or a call wrote it with `caller.userId` set. Left
+   * out for an anonymous session. A store with a bound (the memory store) evicts the anonymous
+   * sessions first; a durable store may leave it out.
+   */
+  readonly isSignedIn?: boolean;
 }
 
 /** Where sessions are kept; the middleware reads one per call and writes it when it changed. */
@@ -64,8 +71,11 @@ export interface MemorySessionStore extends SessionStore {
 /** Options of `sessionStores.memory(...)`. */
 export interface MemorySessionOptions {
   /**
-   * The most sessions it keeps; when full, the session written longest ago (the one that ends
-   * first) is evicted, counted in `evicted` and logged at most once a minute. 100,000 by default.
+   * The most sessions it keeps; when full, the anonymous session written longest ago (the one
+   * that ends first) is evicted, and only without anonymous ones the signed-in session written
+   * longest ago (`isSignedIn`), so a flood of anonymous sessions (a bot that puts something into
+   * a cart) never signs the users out. Counted in `evicted` and logged at most once a minute.
+   * 100,000 by default.
    */
   readonly maxRecords?: number;
 }
@@ -81,8 +91,13 @@ export interface SessionStores {
 
 class MemorySessionStoreImpl implements MemorySessionStore {
   readonly isProcessLocal = true;
-  /** In the order of their last write: with one `ttlMs`, the first one ends first. */
-  private readonly _records = new Map<string, SessionRecord>();
+  /**
+   * The anonymous sessions, in the order of their last write: with one `ttlMs`, the first one
+   * ends first. Evicted before any of `_signedIn`.
+   */
+  private readonly _anonymous = new Map<string, SessionRecord>();
+  /** The signed-in sessions (`isSignedIn`), in the order of their last write. */
+  private readonly _signedIn = new Map<string, SessionRecord>();
   private readonly _maxRecords: number;
   private _evicted = 0;
   private _evictedSinceWarn = 0;
@@ -93,7 +108,7 @@ class MemorySessionStoreImpl implements MemorySessionStore {
   }
 
   get size(): number {
-    return this._records.size;
+    return this._anonymous.size + this._signedIn.size;
   }
 
   get evicted(): number {
@@ -101,7 +116,7 @@ class MemorySessionStoreImpl implements MemorySessionStore {
   }
 
   get(id: string): Promise<SessionRecord | undefined> {
-    return Promise.resolve(this._records.get(id));
+    return Promise.resolve(this._signedIn.get(id) ?? this._anonymous.get(id));
   }
 
   set(id: string, record: SessionRecord): Promise<void> {
@@ -110,7 +125,7 @@ class MemorySessionStoreImpl implements MemorySessionStore {
   }
 
   update(id: string, record: SessionRecord): Promise<boolean> {
-    if (!this._records.has(id)) {
+    if (!this._anonymous.has(id) && !this._signedIn.has(id)) {
       return Promise.resolve(false);
     }
     this._write(id, record);
@@ -118,34 +133,42 @@ class MemorySessionStoreImpl implements MemorySessionStore {
   }
 
   destroy(id: string): Promise<void> {
-    this._records.delete(id);
+    this._anonymous.delete(id);
+    this._signedIn.delete(id);
     return Promise.resolve();
   }
 
   sweep(now: number): Promise<number> {
     // Every ended record, whatever the limit: deleting from memory costs nothing.
     let deleted = 0;
-    for (const [id, record] of this._records) {
-      if (record.expiresAt <= now) {
-        this._records.delete(id);
-        deleted++;
+    for (const records of [this._anonymous, this._signedIn]) {
+      for (const [id, record] of records) {
+        if (record.expiresAt <= now) {
+          records.delete(id);
+          deleted++;
+        }
       }
     }
     return Promise.resolve(deleted);
   }
 
-  /** Writes a record at the end of the order; a full store evicts the first one. */
+  /**
+   * Writes a record at the end of the order of its kind; a full store evicts the first anonymous
+   * one, and the first signed-in one only when there is no anonymous one.
+   */
   private _write(id: string, record: SessionRecord): void {
-    this._records.delete(id);
-    while (this._records.size >= this._maxRecords) {
-      const first = this._records.keys().next();
+    this._anonymous.delete(id);
+    this._signedIn.delete(id);
+    while (this.size >= this._maxRecords) {
+      const records = this._anonymous.size > 0 ? this._anonymous : this._signedIn;
+      const first = records.keys().next();
       if (first.done === true) {
         break;
       }
-      this._records.delete(first.value);
+      records.delete(first.value);
       this._evict();
     }
-    this._records.set(id, record);
+    (record.isSignedIn === true ? this._signedIn : this._anonymous).set(id, record);
   }
 
   /** Counts an evicted session; warns at most once a minute, with the count since. */

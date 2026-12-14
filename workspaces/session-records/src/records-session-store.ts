@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { RecordCollection, RecordConflictError, type StoreValue } from '@leyyo/record';
 import type { SessionRecord, SessionStore } from '@leyyo/caller-session';
@@ -27,11 +27,21 @@ export interface RecordsSessionStoreOptions {
    * (`clockRefreshMs` of the collection); 10 s by default, `0` reads the store's clock every time.
    */
   readonly clockRefreshMs?: number;
+  /**
+   * Whether a session not found by its hashed key is looked up by its raw id too, the key of the
+   * records written before the keys were hashed (up to 2.0.7); `true` by default. Such a
+   * record is moved to its hashed key at its next write and removed with the session. Turn it off
+   * once one session TTL (`CALLER_SESSION_TTL_MS`) passed since the upgrade: every record of a raw
+   * id has ended by then.
+   */
+  readonly shouldReadRawIds?: boolean;
 }
 
 /**
  * The durable session store on the system records of `@leyyo/record`: the collection
- * `caller.sessions` (`leyyo_caller_sessions`) on any record store. Its clock is the store's
+ * `caller.sessions` (`leyyo_caller_sessions`) on any record store. A record's key is the SHA-256
+ * of the session id (`keyOf`), never the id itself, so a read-only leak of the table or a backup
+ * hands over no live session: the id is in the cookie only. Its clock is the store's
  * (`now()`), so the middleware ends a session at the same moment on every pod, and its sweep is
  * the collection's `expire`.
  */
@@ -42,6 +52,11 @@ export interface RecordsSessionStore extends SessionStore {
   readonly isProcessLocal: false;
   /** The record collection, for a schema plan or a look at the records. */
   readonly records: RecordCollection<SessionRecordBody>;
+  /**
+   * The key of a session's record: `sha256:` and the SHA-256 of the id, in base64url
+   * (`sha256:Xk…`, 50 characters); the prefix keeps it apart from the raw ids of older records.
+   */
+  keyOf(id: string): string;
   /**
    * Finds the record store and checks it has a clock and `expire` (`start()` of the record layer).
    * In development and test (`schemaSteps.isOnStart()` of `@leyyo/core`, `SCHEMA_ON_START`) it
@@ -78,15 +93,19 @@ export interface RecordsSessionStore extends SessionStore {
 const MAX_ATTEMPTS = 10;
 /** The most a retry waits, in milliseconds, picked at random so the writers spread out. */
 const MAX_JITTER_MS = 5;
+/** The start of a hashed key; a session id (base64url) never has it, so no id reads one raw. */
+const KEY_PREFIX = 'sha256:';
 
 /** The session store on a record collection. */
 class RecordsSessionStoreImpl implements RecordsSessionStore {
   readonly name: string;
   readonly isProcessLocal = false;
   readonly records: RecordCollection<SessionRecordBody>;
+  private readonly _shouldReadRawIds: boolean;
 
   constructor(options: RecordsSessionStoreOptions) {
     const store = options.store ?? 'main';
+    this._shouldReadRawIds = options.shouldReadRawIds ?? true;
     this.name = `records:${store}`;
     this.records = RecordCollection.define<SessionRecordBody>({
       namespace: SESSION_RECORDS_NAMESPACE,
@@ -109,43 +128,64 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
     return this.records.now();
   }
 
+  keyOf(id: string): string {
+    return `${KEY_PREFIX}${createHash('sha256').update(id).digest('base64url')}`;
+  }
+
   async get(id: string): Promise<SessionRecord | undefined> {
-    const found = await this.records.get(id);
+    const found =
+      (await this.records.get(this.keyOf(id))) ??
+      (this._isRawReadable(id) ? await this.records.get(id) : undefined);
     return found === undefined ? undefined : this._recordOf(found.value);
   }
 
   async set(id: string, record: SessionRecord): Promise<void> {
+    const key = this.keyOf(id);
     const body = this._bodyOf(record);
     await this._retry(async () => {
-      const done = await this.records.insertIfAbsent(id, body);
+      const done = await this.records.insertIfAbsent(key, body);
       if (!done.isInserted) {
-        await this.records.update(id, body, done.record.revision);
+        await this.records.update(key, body, done.record.revision);
       }
       return true;
     });
+    await this._dropRaw(id);
   }
 
   update(id: string, record: SessionRecord): Promise<boolean> {
+    const key = this.keyOf(id);
     const body = this._bodyOf(record);
     return this._retry(async () => {
       // Only a live record: one that ended, or another call destroyed, is never made again.
-      const found = await this.records.get(id);
-      if (found === undefined) {
+      const found = await this.records.get(key);
+      if (found !== undefined) {
+        await this.records.update(key, body, found.revision);
+        return true;
+      }
+      // A live record of the raw id moves to the hashed key.
+      const raw = this._isRawReadable(id) ? await this.records.get(id) : undefined;
+      if (raw === undefined) {
         return false;
       }
-      await this.records.update(id, body, found.revision);
+      const done = await this.records.insertIfAbsent(key, body);
+      if (!done.isInserted) {
+        await this.records.update(key, body, done.record.revision);
+      }
+      await this._dropRaw(id);
       return true;
     });
   }
 
   async destroy(id: string): Promise<void> {
+    const key = this.keyOf(id);
     await this._retry(async () => {
-      const found = await this.records.get(id);
+      const found = await this.records.get(key);
       if (found !== undefined) {
-        await this.records.remove(id, found.revision);
+        await this.records.remove(key, found.revision);
       }
       return true;
     });
+    await this._dropRaw(id);
   }
 
   expire(): Promise<number> {
@@ -154,6 +194,25 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
 
   sweep(): Promise<number> {
     return this.expire();
+  }
+
+  /** Whether `id` may be read as a raw key: while `shouldReadRawIds`, and never a hashed key. */
+  private _isRawReadable(id: string): boolean {
+    return this._shouldReadRawIds && !id.startsWith(KEY_PREFIX);
+  }
+
+  /** Removes the record of the raw id, when `shouldReadRawIds` and one is there. */
+  private async _dropRaw(id: string): Promise<void> {
+    if (!this._isRawReadable(id)) {
+      return;
+    }
+    await this._retry(async () => {
+      const found = await this.records.get(id);
+      if (found !== undefined) {
+        await this.records.remove(id, found.revision);
+      }
+      return true;
+    });
   }
 
   /**
