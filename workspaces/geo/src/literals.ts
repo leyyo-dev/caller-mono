@@ -13,7 +13,7 @@ defineLiteral(ExchangeCurrencyItems, 'leyyo.caller.ExchangeCurrency');
  * one to offer and to check against. Not a literal of its own file: the ids are a standard
  * (`Europe/Istanbul`) and no type is derived from them (`TimeZone` of `@leyyo/caller-types` is a
  * string).
- * @see RFC 6557
+ * @see IANA Time Zone Database
  */
 export const TimeZoneItems: readonly string[] = Object.freeze(Intl.supportedValuesOf('timeZone'));
 defineLiteral(TimeZoneItems, 'leyyo.caller.TimeZone');

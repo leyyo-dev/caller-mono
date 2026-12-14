@@ -81,7 +81,7 @@ export interface CsrfGuard {
    * and `CALLER_COOKIE_SECRETS`.
    * @see W3C Fetch Metadata Request Headers 2
    * @see W3C Fetch Metadata Request Headers 5
-   * @see Fetch Standard 2.2.2
+   * @see Fetch Standard (CORS) 2.2.2
    */
   verify(ctx: HandlerContext): boolean;
 }

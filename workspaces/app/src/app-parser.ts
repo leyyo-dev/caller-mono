@@ -21,6 +21,7 @@ export interface AppParser {
   /**
    * What an `App` value (`<name>/<version>`) says, with the settings in effect; `undefined`
    * without a name or when the middleware is off.
+   * @see Semantic Versioning 2.0
    */
   parse(value: string): AppInfo | undefined;
 }

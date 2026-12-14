@@ -5,7 +5,7 @@ import type { CurrencyCode } from './currency-code.ts';
  * An IANA time zone id (`Europe/Istanbul`, `America/New_York`). A plain string, not a list: the
  * time zone database changes several times a year, and `Intl.supportedValuesOf('timeZone')` of
  * the running engine is the list to check against.
- * @see RFC 6557
+ * @see IANA Time Zone Database
  */
 export type TimeZone = string;
 

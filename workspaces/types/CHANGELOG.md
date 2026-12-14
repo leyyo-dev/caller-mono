@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.5 (2026-12-14)
+
+Name the external standards the code follows with @see tags (common-155)
+
 ## 2.0.4 (2026-12-11)
 
 caller-types: DateWide's date and values are ISO 8601 texts, so each value keeps its zone's offset
