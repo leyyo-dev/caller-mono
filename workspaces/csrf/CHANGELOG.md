@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-14)
+
+Refuse Set-Cookie and Authorization in kept idempotent headers; name the secure session cookie __Host-sid; load the session around the whole call so CSRF tokens bind without @CallerSessionId
+
 ## 2.0.21 (2026-12-14)
 
 Name the external standards the code follows with @see tags (common-155)

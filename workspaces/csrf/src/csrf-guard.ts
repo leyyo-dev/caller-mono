@@ -11,9 +11,6 @@ import { CrossSiteRequestError } from './errors/cross-site-request.error.ts';
 /** The media types of a form a browser posts; only they carry the token in a field. */
 const FORM_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data'];
 
-/** The prefix of a cookie the browser keeps to this host only, sent only over HTTPS. */
-const HOST_PREFIX = '__Host-';
-
 /** The `Sec-Fetch-Site` values a browser sends; another value counts as no header. */
 const FETCH_SITES: ReadonlySet<string> = new Set([
   'cross-site',
@@ -191,10 +188,7 @@ class CsrfGuardImpl implements CsrfGuard {
    * are `Secure` without a `Domain`, so a sibling subdomain cannot plant one; else `<name>`.
    */
   private _cookie(name: string): { name: string; options: CookieOptions | undefined } {
-    const defaults = cookieJar.defaults;
-    return defaults.secure === true && defaults.domain === undefined
-      ? { name: HOST_PREFIX + name, options: { path: '/' } }
-      : { name, options: undefined };
+    return cookieJar.hostCookie(name);
   }
 
   /** The session of the running call, `caller.sessionId`; `undefined` without one. */

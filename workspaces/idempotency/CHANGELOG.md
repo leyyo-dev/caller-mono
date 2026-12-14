@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.19 (2026-12-14)
+
+Refuse Set-Cookie and Authorization in kept idempotent headers; name the secure session cookie __Host-sid; load the session around the whole call so CSRF tokens bind without @CallerSessionId
+
 ## 0.1.18 (2026-12-11)
 
 memory refusal: the fix leads with the one-line reason for a single-pod application, the shared store second (common-1872)

@@ -238,7 +238,7 @@ describe('the double-submit token', () => {
         sessions.of(ctx).set('step', 'login');
         anonymous = csrfGuard.token(ctx);
       });
-      const sid = page.cookies['sid'] ?? '';
+      const sid = page.cookies['__Host-sid'] ?? '';
       const csrf = page.cookies['__Host-csrf'] ?? '';
       // POST /login: no csrfGuard.renew(ctx); regenerate renews the token for the new id.
       let renewed: string | undefined;
@@ -265,7 +265,7 @@ describe('the double-submit token', () => {
       assert.equal(await post(renewedCookie, renewed), undefined);
       // An explicit renew after it still works: the last token wins.
       let explicit = '';
-      const both = await session('POST', { cookie: login.cookies['sid'] ?? '' }, (ctx) => {
+      const both = await session('POST', { cookie: login.cookies['__Host-sid'] ?? '' }, (ctx) => {
         sessions.of(ctx).regenerate();
         newId = sessions.of(ctx).id;
         explicit = csrfGuard.renew(ctx);
@@ -274,7 +274,7 @@ describe('the double-submit token', () => {
       assert.equal(await post(both.cookies['__Host-csrf'] ?? '', explicit), undefined);
       // POST /logout: destroy renews it unbound.
       let unbound: string | undefined;
-      await session('POST', { cookie: both.cookies['sid'] ?? '' }, (ctx) => {
+      await session('POST', { cookie: both.cookies['__Host-sid'] ?? '' }, (ctx) => {
         sessions.of(ctx).destroy();
         unbound = csrfContext.token;
       });
@@ -353,6 +353,82 @@ class FormController extends FormApi {
     return Promise.resolve({ title: input.title, token: csrfContext.token });
   }
 }
+
+@Controller({ path: '/cart' })
+@CallerCsrf()
+@CallerSession()
+class CartController {
+  /** A page that keeps a session and gives its token. */
+  @Get()
+  @NoInput()
+  @Output('string')
+  page(_input?: undefined, ctx?: HandlerContext): string {
+    if (ctx !== undefined) {
+      sessions.of(ctx).set('cart', 1);
+    }
+    return csrfContext.token ?? '';
+  }
+
+  /** A page of a caller without a session: its token is bound to nothing. */
+  @Get('/anonymous')
+  @NoInput()
+  @Output('string')
+  anonymous(): string {
+    return csrfContext.token ?? '';
+  }
+
+  @Post()
+  @NoInput()
+  @Output('string')
+  @Status(200)
+  buy(): string {
+    return 'bought';
+  }
+}
+
+describe('a session without @CallerSessionId (caller-214)', () => {
+  afterEach(async () => {
+    await httpServer.close();
+    httpServer.$testReset();
+    provider.$testClear('http-server');
+    sessions.$testReset();
+    sessions.settings.$testReset();
+  });
+
+  test('[caller-t385] a token bound to no session is refused while the call carries a session', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    const server = MemoryHttpProvider.create().attach();
+    httpServer.mount({ controllers: [CartController] });
+    const cookiesOf = (set: unknown): string[] =>
+      (Array.isArray(set) ? (set as string[]) : typeof set === 'string' ? [set] : []).map(
+        (c) => c.split(';')[0] ?? '',
+      );
+    // The attacker's token: fetched without a session, so bound to none.
+    const fetched = await server.inject({ method: 'GET', path: '/cart/anonymous' });
+    const unbound = String(fetched.body);
+    const plantedCsrf =
+      cookiesOf(fetched.headers['Set-Cookie']).find((c) => c.includes('csrf=')) ?? '';
+    assert.ok(!unbound.includes('.'));
+    // The victim's session and its own token.
+    const page = await server.inject({ method: 'GET', path: '/cart' });
+    const own = cookiesOf(page.headers['Set-Cookie']);
+    const session = own.find((c) => c.startsWith('__Host-sid=')) ?? '';
+    const csrf = own.find((c) => c.includes('csrf=')) ?? '';
+    assert.notEqual(session, '');
+    const buy = (cookie: string, token: string) =>
+      server.inject({ method: 'POST', path: '/cart', headers: { cookie, 'csrf-token': token } });
+    assert.equal((await buy(`${session}; ${plantedCsrf}`, unbound)).status, 403);
+    // The next page of the session gives a token bound to it, which passes.
+    const next = await server.inject({
+      method: 'GET',
+      path: '/cart',
+      headers: { cookie: `${session}; ${csrf}` },
+    });
+    const bound = cookiesOf(next.headers['Set-Cookie']).find((c) => c.includes('csrf=')) ?? csrf;
+    assert.ok(String(next.body).includes('.'));
+    assert.equal((await buy(`${session}; ${bound}`, String(next.body))).status, 200);
+  });
+});
 
 describe('forms', () => {
   afterEach(async () => {

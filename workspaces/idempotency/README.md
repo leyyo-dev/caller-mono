@@ -95,8 +95,9 @@ after a side effect runs it again; keep such work behind an outbox or make it id
   or bare; both are the same key. It is read from the header only, never from the query
   (caller-t347).
 - **The kept answer**: the status the handler set (none: the route's default again), its media
-  type, the headers of `CALLER_IDEMPOTENCY_KEPT_HEADERS` (not `Set-Cookie` by default; see
-  `limits.md`) and the body; a 4xx keeps the error's name, params and status, and is answered in the language of the repeat.
+  type, the headers of `CALLER_IDEMPOTENCY_KEPT_HEADERS` (never `Set-Cookie` or `Authorization`:
+  a list that names one fails the config load, and they are not kept even so; caller-t382,
+  caller-t383) and the body; a 4xx keeps the error's name, params and status, and is answered in the language of the repeat.
   Streams are not kept: the key is freed.
 - **Personal data.** Fields of the answer marked `@Pii` or `@Secret` are encrypted with
   `@leyyo/protect` before they reach the store, and decrypted on the replay. Set up

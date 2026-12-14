@@ -10,8 +10,9 @@ const def = defineCallerEnricher('leyyo.caller.CallerSessionId', async (ctx) => 
 
 /**
  * Middleware that writes the id of the request's session cookie into `caller.sessionId` before
- * the checks run, so `@CallerCsrf()` binds its token to the session; `@CallerSession()` is an
- * interceptor and loads the session only after the checks. A session id of a token
+ * the checks run, where the session itself is not loaded: `@RateLimit({ by: 'session' })` counts it
+ * and `@CallerCsrf()` binds its token to it. `@CallerSession()` wraps the whole call, so it needs
+ * no `@CallerSessionId()` next to it. A session id of a token
  * (`@leyyo/security-jwt`) is never replaced. `@CallerSessionId()` on a route or a controller, or
  * `pipeline.use(registry.get(CallerSessionId))` for every call, next to `CallerSession`.
  */

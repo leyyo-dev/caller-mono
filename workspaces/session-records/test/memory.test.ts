@@ -155,13 +155,13 @@ describe('the records session store', () => {
       createdAt: clock.now(),
     });
     assert.equal(first[0]?.options?.maxAge, 60);
-    await call(`sid=${id}`, (ctx) => {
+    await call(`__Host-sid=${id}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, false);
       assert.equal(sessions.of(ctx).createdAt, clock.now());
     });
     // The store's clock passes the end; the pod's has not moved.
     clock.advance(61_000);
-    await call(`sid=${id}`, (ctx) => {
+    await call(`__Host-sid=${id}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, true);
     });
   });

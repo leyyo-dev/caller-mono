@@ -381,7 +381,7 @@ class SessionsImpl implements Sessions {
       if (loadedId !== undefined) {
         await store.destroy(loadedId);
       }
-      cookieJar.clear(ctx, settings.cookieName);
+      this._clearCookie(ctx, settings.cookieName);
       return;
     }
     const hasValues = Object.keys(session.values).length > 0;
@@ -399,7 +399,7 @@ class SessionsImpl implements Sessions {
       if (loadedId !== undefined) {
         await store.destroy(loadedId);
       }
-      cookieJar.clear(ctx, settings.cookieName);
+      this._clearCookie(ctx, settings.cookieName);
       return;
     }
     const record = { data: session.values, expiresAt, createdAt: session.createdAt };
@@ -416,10 +416,12 @@ class SessionsImpl implements Sessions {
       await store.set(session.id, record);
     }
     const maxAge = Math.max(1, Math.floor((expiresAt - now) / 1000));
+    const cookie = cookieJar.hostCookie(settings.cookieName);
+    const options = { ...cookie.options, maxAge };
     if (this._cookieSecrets().length > 0) {
-      cookieJar.setSigned(ctx, settings.cookieName, session.id, { maxAge });
+      cookieJar.setSigned(ctx, cookie.name, session.id, options);
     } else {
-      cookieJar.set(ctx, settings.cookieName, session.id, { maxAge });
+      cookieJar.set(ctx, cookie.name, session.id, options);
     }
   }
 
@@ -645,13 +647,20 @@ class SessionsImpl implements Sessions {
     this._stopSweeps = undefined;
   }
 
+  /** Deletes the session cookie in the browser, under the name and path it was set with. */
+  private _clearCookie(ctx: HandlerContext, cookieName: string): void {
+    const cookie = cookieJar.hostCookie(cookieName);
+    cookieJar.clear(ctx, cookie.name, cookie.options);
+  }
+
   /** The id of the request's session cookie; with secrets only a signed one counts. */
   private _cookieId(ctx: HandlerContext, cookieName: string): string | undefined {
     const cookies = cookieJar.read(ctx);
+    // `__Host-sid` when the cookie defaults allow it (caller-213): a sibling subdomain cannot
+    // plant one, and a planted plain `sid` is never read.
+    const name = cookieJar.hostCookie(cookieName).name;
     // With secrets only a signed id counts; without them the random id is trusted as it is.
-    return this._cookieSecrets().length > 0
-      ? cookies.signed[cookieName]
-      : cookies.plain[cookieName];
+    return this._cookieSecrets().length > 0 ? cookies.signed[name] : cookies.plain[name];
   }
 
   /**

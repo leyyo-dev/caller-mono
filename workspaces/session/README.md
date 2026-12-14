@@ -117,10 +117,11 @@ session.createdAt; // when it was made (milliseconds since the epoch)
   none after `destroy()`. A new session nothing was written into has no id in `caller`, so
   `rateLimiter.consume(ctx, { by: 'session' })` after `@CallerSession()` counts a client that sends
   a random `sid` on every call by its IP, never by a fresh id (caller-301; caller-t229, caller-t313). Issue the CSRF token of
-  a new session after its first value, so it is bound to it. Checks run before interceptors, so
-  `@CallerSessionId()` (`pipeline.use(registry.get(CallerSessionId))`) writes the id of the
-  session cookie before them; `@CallerCsrf()` then binds its token to the session and
-  `@RateLimit({ by: 'session' })` counts it. It writes only the id of a session the store has and
+  a new session after its first value, so it is bound to it. `@CallerSession()` wraps the whole call
+  (its checks too), so `@CallerCsrf()` binds its token to the session and refuses a token bound to
+  none while the call carries a session (caller-214; caller-t385). `@CallerSessionId()`
+  (`pipeline.use(registry.get(CallerSessionId))`) writes the id of the session cookie before the
+  checks where the session itself is not loaded, so `@RateLimit({ by: 'session' })` counts it. It writes only the id of a session the store has and
   that has not ended: a client sending a random `sid` on every call gets no field, so the limiter
   counts it by its IP instead of a fresh counter per id; the same for a signed id of a session
   that ended or was destroyed. `@CallerSessionId()` reads the store for it, and
@@ -133,15 +134,15 @@ session.createdAt; // when it was made (milliseconds since the epoch)
   (and `CALLER_CSRF` not `off`) but neither `CALLER_COOKIE_SECRETS` nor `@leyyo/protect`,
   `regenerate()` and `destroy()` fail with `leyyo.caller.cookie.no-secret`.
 
-| Key                                | Default     | What                                                         |
-| ---------------------------------- | ----------- | ------------------------------------------------------------ |
-| `CALLER_SESSION`                   | on          | `off`: no session is read or written                         |
-| `CALLER_SESSION_COOKIE_NAME`       | `sid`       | the cookie of the session id                                 |
-| `CALLER_SESSION_TTL_MS`            | `86400000`  | how long a session lives without a call                      |
-| `CALLER_SESSION_IS_ROLLING`        | `true`      | every call moves the end forward                             |
-| `CALLER_SESSION_MAX_LIFETIME_MS`   | `604800000` | the longest a session lives from its creation; `0`: no limit |
-| `CALLER_SESSION_SWEEP_INTERVAL_MS` | `60000`     | how often ended sessions are deleted; `0`: never             |
-| `CALLER_SESSION_SWEEP_TIMEOUT_MS`  | `30000`     | how long one sweep may take before it is given up            |
-| `CALLER_SESSION_SWEEP_BATCH`       | `1000`      | the most ended sessions one sweep deletes (database)         |
-| `CALLER_SESSION_MAX_RECORDS`       | `100000`    | the most sessions the default memory store keeps             |
-| `CALLER_SESSION_MEMORY_REASON`     | none        | why a memory store runs outside development and test         |
+| Key                                | Default     | What                                                                                         |
+| ---------------------------------- | ----------- | -------------------------------------------------------------------------------------------- |
+| `CALLER_SESSION`                   | on          | `off`: no session is read or written                                                         |
+| `CALLER_SESSION_COOKIE_NAME`       | `sid`       | the cookie of the session id; `__Host-sid` while the cookies are `Secure` without a `Domain` |
+| `CALLER_SESSION_TTL_MS`            | `86400000`  | how long a session lives without a call                                                      |
+| `CALLER_SESSION_IS_ROLLING`        | `true`      | every call moves the end forward                                                             |
+| `CALLER_SESSION_MAX_LIFETIME_MS`   | `604800000` | the longest a session lives from its creation; `0`: no limit                                 |
+| `CALLER_SESSION_SWEEP_INTERVAL_MS` | `60000`     | how often ended sessions are deleted; `0`: never                                             |
+| `CALLER_SESSION_SWEEP_TIMEOUT_MS`  | `30000`     | how long one sweep may take before it is given up                                            |
+| `CALLER_SESSION_SWEEP_BATCH`       | `1000`      | the most ended sessions one sweep deletes (database)                                         |
+| `CALLER_SESSION_MAX_RECORDS`       | `100000`    | the most sessions the default memory store keeps                                             |
+| `CALLER_SESSION_MEMORY_REASON`     | none        | why a memory store runs outside development and test                                         |

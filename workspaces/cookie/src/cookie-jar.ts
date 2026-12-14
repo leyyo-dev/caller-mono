@@ -85,7 +85,17 @@ export interface CookieJar {
    * `leyyo.caller.cookie.no-answer` outside an HTTP call.
    */
   setSigned(ctx: HandlerContext, name: string, value: string, options?: CookieOptions): void;
+  /**
+   * The name and options of a cookie no other host may set: `__Host-<name>` with `Path=/` when the
+   * defaults are `Secure` without a `Domain` (RFC 6265bis 4.1.3.2), so a sibling subdomain cannot
+   * plant one with the same name (the CSRF token, the session id); else `<name>` as it is.
+   * @see RFC 6265bis 4.1.3.2
+   */
+  hostCookie(name: string): { readonly name: string; readonly options: CookieOptions | undefined };
 }
+
+/** The prefix of a cookie bound to the host that set it. */
+const HOST_PREFIX = '__Host-';
 
 class CookieJarImpl implements CookieJar {
   readonly settings = new CallerSettings(CallerCookieConfig);
@@ -142,6 +152,13 @@ class CookieJarImpl implements CookieJar {
 
   clear(ctx: HandlerContext, name: string, options?: Pick<CookieOptions, 'path' | 'domain'>): void {
     this.set(ctx, name, '', { ...options, maxAge: 0 });
+  }
+
+  hostCookie(name: string): { readonly name: string; readonly options: CookieOptions | undefined } {
+    const defaults = this.defaults;
+    return defaults.secure === true && defaults.domain === undefined
+      ? { name: HOST_PREFIX + name, options: { path: '/' } }
+      : { name, options: undefined };
   }
 
   setSigned(ctx: HandlerContext, name: string, value: string, options?: CookieOptions): void {

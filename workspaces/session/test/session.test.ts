@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { strict as assert } from 'node:assert';
+import { AssertionError, strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -33,6 +33,10 @@ async function call(
       return error === undefined ? {} : { error };
     },
   );
+  // An assertion of `handler` fails the test; only the route's own errors are answered.
+  if (result.error instanceof AssertionError) {
+    throw result.error;
+  }
   return { set: answer.cookies, ...result };
 }
 
@@ -64,12 +68,30 @@ describe('sessions', () => {
       sessions.of(ctx).set('cart', [1, 2]);
     });
     const cookie = first.set[0];
-    assert.equal(cookie?.name, 'sid');
+    assert.equal(cookie?.name, '__Host-sid');
     testMatch.like(cookie.options, { httpOnly: true, secure: true, maxAge: 86_400 });
-    await call(`sid=${cookie.value}`, (ctx) => {
+    await call(`__Host-sid=${cookie.value}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, false);
       testMatch.same(sessions.of(ctx).get('cart'), [1, 2]);
     });
+  });
+
+  test('[caller-t384] a secure session cookie is __Host-sid at Path=/; a plain sid planted by a sibling host is never read', async () => {
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('cart', [1]);
+    });
+    const cookie = first.set[0];
+    assert.equal(cookie?.name, '__Host-sid');
+    testMatch.like(cookie.options, { path: '/', secure: true });
+    assert.equal(cookie.options?.domain, undefined);
+    // A sibling host plants its own session under the plain name (the cookies of this test are
+    // not signed, so the plain id is what a session cookie holds).
+    let isNew: boolean | undefined;
+    const planted = await call(`sid=${cookie.value}`, (ctx) => {
+      isNew = sessions.of(ctx).isNew;
+    });
+    assert.equal(planted.error, undefined);
+    assert.equal(isNew, true);
   });
 
   test('[caller-t186] a call that keeps nothing sets no cookie; a failed call writes nothing', async () => {
@@ -89,11 +111,11 @@ describe('sessions', () => {
     });
     const value = first.set[0]?.value ?? '';
     assert.equal(value.startsWith('s:'), true);
-    await call(`sid=${encodeURIComponent(value)}`, (ctx) => {
+    await call(`__Host-sid=${encodeURIComponent(value)}`, (ctx) => {
       assert.equal(sessions.of(ctx).get('user'), 'u1');
     });
     const id = value.slice(2, value.lastIndexOf('.'));
-    await call(`sid=${id}`, (ctx) => {
+    await call(`__Host-sid=${id}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, true);
     });
   });
@@ -103,15 +125,15 @@ describe('sessions', () => {
       sessions.of(ctx).set('user', 'u1');
     });
     const old = first.set[0]?.value ?? '';
-    const regenerated = await call(`sid=${old}`, (ctx) => {
+    const regenerated = await call(`__Host-sid=${old}`, (ctx) => {
       sessions.of(ctx).regenerate();
     });
     const fresh = regenerated.set[0]?.value ?? '';
     assert.notEqual(fresh, old);
-    await call(`sid=${old}`, (ctx) => {
+    await call(`__Host-sid=${old}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, true);
     });
-    const destroyed = await call(`sid=${fresh}`, (ctx) => {
+    const destroyed = await call(`__Host-sid=${fresh}`, (ctx) => {
       assert.equal(sessions.of(ctx).get('user'), 'u1');
       sessions.of(ctx).destroy();
     });
@@ -122,7 +144,7 @@ describe('sessions', () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
-    const cookie = `sid=${first.set[0]?.value ?? ''}`;
+    const cookie = `__Host-sid=${first.set[0]?.value ?? ''}`;
     // A slow call of the session; a logout ends it while the slow call runs.
     const slow = await call(cookie, async (ctx) => {
       assert.equal(sessions.of(ctx).get('user'), 'u1');
@@ -142,7 +164,7 @@ describe('sessions', () => {
       sessions.of(ctx).set('n', 1);
     });
     const id = first.set[0]?.value ?? '';
-    const cookie = `sid=${id}`;
+    const cookie = `__Host-sid=${id}`;
     assert.equal((await call(cookie, () => undefined)).set.length, 1);
     await store.destroy(id);
     testMatch.same((await call(cookie, () => undefined)).set, []);
@@ -153,7 +175,7 @@ describe('sessions', () => {
     });
     assert.equal(store.size, 1);
     await testTool.settle(5);
-    await call(`sid=${short.set[0]?.value ?? ''}`, (ctx) => {
+    await call(`__Host-sid=${short.set[0]?.value ?? ''}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, true);
     });
     assert.equal(store.size, 0);
@@ -163,7 +185,7 @@ describe('sessions', () => {
     config.load({
       sources: [testTool.source({ CALLER_COOKIE: 'off', CALLER_COOKIE_SECRETS: 'secret' })],
     });
-    const { error } = await call('sid=forged', () => undefined);
+    const { error } = await call('__Host-sid=forged', () => undefined);
     assert.ok(error instanceof DeveloperError);
     testMatch.like(error, { code: 'leyyo.caller.session.cookie-off' });
   });
@@ -176,7 +198,7 @@ describe('sessions', () => {
       assert.equal(caller.sessionId, sessions.of(ctx).id);
     });
     const old = first.set[0]?.value ?? '';
-    await call(`sid=${old}`, (ctx) => {
+    await call(`__Host-sid=${old}`, (ctx) => {
       assert.equal(caller.sessionId, old);
       sessions.of(ctx).regenerate();
       assert.equal(caller.sessionId, sessions.of(ctx).id);
@@ -193,7 +215,7 @@ describe('sessions', () => {
     const id = first.set[0]?.value ?? '';
     /** Runs the enricher, then the session, with `tokenId` set first as a token check would. */
     const run = (tokenId: string | undefined): Promise<(string | undefined)[]> =>
-      inCall({ method: 'POST', headers: { cookie: `sid=${id}` } }, async (ctx) => {
+      inCall({ method: 'POST', headers: { cookie: `__Host-sid=${id}` } }, async (ctx) => {
         if (tokenId !== undefined) {
           caller.set('sessionId', tokenId);
         }
@@ -248,10 +270,10 @@ describe('sessions', () => {
     }
     assert.equal(store.size, 3);
     assert.equal(store.evicted, 2);
-    await call(`sid=${ids[0] ?? ''}`, (ctx) => {
+    await call(`__Host-sid=${ids[0] ?? ''}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, true);
     });
-    await call(`sid=${ids[4] ?? ''}`, (ctx) => {
+    await call(`__Host-sid=${ids[4] ?? ''}`, (ctx) => {
       assert.equal(sessions.of(ctx).get('n'), 4);
     });
     const full = lines.filter((l) => l.message === 'session store full, sessions evicted');
@@ -430,7 +452,7 @@ describe('sessions', () => {
       sessions.of(ctx).set('user', 'u1');
     });
     testMatch.like(first.set[0]?.options, { maxAge: 60 });
-    let cookie = `sid=${first.set[0]?.value ?? ''}`;
+    let cookie = `__Host-sid=${first.set[0]?.value ?? ''}`;
     // Used every 50 seconds: the idle time never runs out.
     for (const step of [1, 2]) {
       vi.advanceTimersByTime(50_000);
@@ -441,7 +463,7 @@ describe('sessions', () => {
           sessions.of(ctx).regenerate();
         }
       });
-      cookie = `sid=${used.set[0]?.value ?? ''}`;
+      cookie = `__Host-sid=${used.set[0]?.value ?? ''}`;
       // The cookie never outlives the session: 100 s after creation 50 s are left.
       testMatch.like(used.set[0]?.options, { maxAge: step === 1 ? 60 : 50 });
     }
@@ -458,21 +480,21 @@ describe('session ids the limiter counts', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     sessions.settings.configure({ ttlMs: 60_000, sweepIntervalMs: 0 });
     // Unsigned ids: one the client made up is not written.
-    assert.equal(await identified('sid=made-up-by-the-client'), undefined);
+    assert.equal(await identified('__Host-sid=made-up-by-the-client'), undefined);
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
     const id = first.set[0]?.value ?? '';
-    assert.equal(await identified(`sid=${id}`), id);
+    assert.equal(await identified(`__Host-sid=${id}`), id);
     // An ended session's id is not written either.
     vi.advanceTimersByTime(61_000);
-    assert.equal(await identified(`sid=${id}`), undefined);
+    assert.equal(await identified(`__Host-sid=${id}`), undefined);
     // Signed ids: a signed id of a session that was destroyed (a logout) is not written.
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     const signed = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u2');
     });
-    const cookie = `sid=${encodeURIComponent(signed.set[0]?.value ?? '')}`;
+    const cookie = `__Host-sid=${encodeURIComponent(signed.set[0]?.value ?? '')}`;
     assert.notEqual(await identified(cookie), undefined);
     await call(cookie, (ctx) => {
       sessions.of(ctx).destroy();
@@ -483,7 +505,7 @@ describe('session ids the limiter counts', () => {
   test('[caller-t229] random session ids get no counters of their own: by session falls back to the IP', async () => {
     const options = { points: 3, windowMs: 60_000, by: 'session' as const };
     /** A call with a fresh random session id from `ip`, through the enricher and the limiter. */
-    const attempt = async (ip: string, cookie = `sid=${randomUUID()}`): Promise<unknown> =>
+    const attempt = async (ip: string, cookie = `__Host-sid=${randomUUID()}`): Promise<unknown> =>
       (
         await inCall({ headers: { cookie } }, async (ctx) => {
           caller.set('ip', ip);
@@ -499,7 +521,7 @@ describe('session ids the limiter counts', () => {
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
     });
-    const cookie = `sid=${first.set[0]?.value ?? ''}`;
+    const cookie = `__Host-sid=${first.set[0]?.value ?? ''}`;
     assert.equal(await attempt('192.0.2.1', cookie), undefined);
   });
 
@@ -508,7 +530,7 @@ describe('session ids the limiter counts', () => {
     /** A call through @CallerSession with a fresh random cookie, then `consume` by session. */
     const attempt = async (write: boolean): Promise<{ id?: string; error?: unknown }> =>
       (
-        await inCall({ headers: { cookie: `sid=${randomUUID()}` } }, async (ctx) => {
+        await inCall({ headers: { cookie: `__Host-sid=${randomUUID()}` } }, async (ctx) => {
           caller.set('ip', '192.0.2.7');
           let seen: { id?: string; error?: unknown } = {};
           await registry.get(CallerSession).invoke(ctx, undefined, async () => {
@@ -554,7 +576,7 @@ describe('session ids the limiter counts', () => {
     });
     const id = first.set[0]?.value ?? '';
     reads = 0;
-    const { result } = await inCall({ headers: { cookie: `sid=${id}` } }, async (ctx) => {
+    const { result } = await inCall({ headers: { cookie: `__Host-sid=${id}` } }, async (ctx) => {
       await registry.get(CallerSessionId).invoke(ctx, undefined);
       return registry
         .get(CallerSession)

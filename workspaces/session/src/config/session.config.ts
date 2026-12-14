@@ -6,7 +6,11 @@ import { Config, Field } from '@leyyo/core';
  */
 @Config('leyyo.caller.CallerSessionConfig', { prefix: 'CALLER_SESSION', switchable: true })
 export class CallerSessionConfig {
-  /** The name of the cookie that holds the session id. */
+  /**
+   * The name of the cookie that holds the session id. While the cookie defaults are `Secure`
+   * without a `Domain` the cookie is `__Host-<name>` at `Path=/` (caller-213), so a sibling
+   * subdomain cannot plant a session of its own (login CSRF); a plain `<name>` is not read then.
+   */
   @Field('leyyo.core.PlainText')
   cookieName = 'sid';
   /** How long a session lives without a call, in milliseconds; one day by default. */

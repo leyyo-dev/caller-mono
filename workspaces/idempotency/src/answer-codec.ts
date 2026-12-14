@@ -12,6 +12,7 @@ import {
   type PublicError,
 } from '@leyyo/core';
 import type { DataProtection, Protector } from '@leyyo/protect';
+import { NEVER_KEPT_HEADERS } from './config/idempotency.config.ts';
 
 /**
  * The key under which `@leyyo/protect` keeps its `dataProtection` on `globalThis`
@@ -94,7 +95,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 class AnswerCodecImpl implements AnswerCodec {
   ofResult(result: unknown, captured: CapturedAnswer, kept: readonly string[]): StoredAnswer {
-    const keptNames = new Set(kept.map((n) => n.toLowerCase()));
+    const keptNames = new Set(
+      kept.map((n) => n.toLowerCase()).filter((n) => !NEVER_KEPT_HEADERS.includes(n)),
+    );
     const headers = Object.fromEntries(
       Object.entries(captured.headers).filter(([name]) => keptNames.has(name.toLowerCase())),
     );

@@ -76,7 +76,7 @@ to it; the default (`strip`) drops it.
 - The cookie is `__Host-csrf` (`Path=/`, no `Domain`) while the cookie defaults are `Secure`
   without a `Domain`, so a sibling subdomain cannot plant one; else `csrf`.
 - When the call has a session (`caller.sessionId`: the `sid` of a token, or the session of
-  `@leyyo/caller-session` with `@CallerSessionId()` on the call), the token is bound to it:
+  `@leyyo/caller-session` with `@CallerSession()` or `@CallerSessionId()` on the call), the token is bound to it:
   `<random>.<binding>`, the binding being the session id and the random part protected by the
   key ring for the purpose `caller.csrf` when `@leyyo/protect` is set up (the session id is not
   readable in the token), else their HMAC-SHA256 made with the first cookie secret; a binding of

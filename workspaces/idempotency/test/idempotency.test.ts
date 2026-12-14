@@ -20,6 +20,7 @@ import { Post } from '@leyyo/common-http';
 import { Controller, HTTP_RESPONSE, httpServer, MemoryHttpProvider } from '@leyyo/server';
 import { caller, defineCallerEnricher } from '@leyyo/caller';
 import { LockHost, locks } from '@leyyo/lock';
+import { answerCodec } from '../src/answer-codec.ts';
 import { fakeLockClock, type FakeLockClock } from '@leyyo/lock-testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
 import {
@@ -464,6 +465,32 @@ describe('settings', () => {
     assert.ok(error instanceof ConfigLoadError);
     assert.equal(config.isLoaded, false);
     assert.equal(new CallerIdempotencyConfig().ttlMs, 86_400_000);
+  });
+
+  test('[caller-t382] Set-Cookie or Authorization in the kept headers fails the config load', () => {
+    for (const kept of ['Location,Set-Cookie', 'authorization']) {
+      const error = testTool.errorOf(() => {
+        config.load({ sources: [testTool.source({ CALLER_IDEMPOTENCY_KEPT_HEADERS: kept })] });
+      });
+      assert.ok(error instanceof ConfigLoadError);
+      assert.ok(String(error.params['fix']).includes('CALLER_IDEMPOTENCY: refused'), kept);
+      assert.equal(config.isLoaded, false);
+    }
+    config.load({ sources: [testTool.source({ CALLER_IDEMPOTENCY_KEPT_HEADERS: 'Location' })] });
+    assert.equal(config.isLoaded, true);
+  });
+
+  test('[caller-t383] a cookie or a credential the handler set is never kept with the answer', () => {
+    const stored = answerCodec.ofResult(
+      { id: 1 },
+      {
+        status: 201,
+        headers: { 'Set-Cookie': 'sid=s1', Authorization: 'Bearer t', Location: '/orders/1' },
+        contentType: undefined,
+      },
+      ['Location', 'Set-Cookie', 'Authorization'],
+    );
+    testMatch.same(stored.headers, { Location: '/orders/1' });
   });
 
   test('[caller-t371] an idempotent call without an attached store keeps its key in a memory main made then', async () => {

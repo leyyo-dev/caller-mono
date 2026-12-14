@@ -4,6 +4,12 @@ import { Config, DeveloperError, Field } from '@leyyo/core';
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 /**
+ * The headers never kept with an answer, in lower case: a replay would hand one caller's cookie or
+ * credentials to another (caller-356).
+ */
+export const NEVER_KEPT_HEADERS: readonly string[] = ['set-cookie', 'authorization'];
+
+/**
  * Idempotent routes (`@Idempotent`): how long a key is kept, how long a running call holds it, and
  * the headers it reads and keeps. `CALLER_IDEMPOTENCY=off` turns the middleware off: every call
  * runs, nothing is stored. A header name that is not a token of RFC 9110 fails the config load.
@@ -28,6 +34,20 @@ const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
           header: wrong,
           hint: 'CALLER_IDEMPOTENCY_HEADER and CALLER_IDEMPOTENCY_KEPT_HEADERS name headers and CALLER_IDEMPOTENCY_CACHE_NAME a cache; each is a token of RFC 9110.',
           fix: 'Use header names such as Idempotency-Key, Location or ETag.',
+        },
+      );
+    }
+    const personal = (Array.isArray(kept) ? (kept as unknown[]) : []).filter(
+      (n) => typeof n === 'string' && NEVER_KEPT_HEADERS.includes(n.toLowerCase()),
+    );
+    if (personal.length > 0) {
+      throw new DeveloperError(
+        'leyyo.caller.idempotency.kept-header-refused',
+        `CALLER_IDEMPOTENCY_KEPT_HEADERS names ${personal.join(', ')}, which a replay would hand to another caller`,
+        {
+          headers: personal,
+          hint: 'A replayed answer goes to whoever sends the key again; a cookie or a credential of the first call (a session among them) must never be handed out twice.',
+          fix: `Remove ${personal.join(', ')} from CALLER_IDEMPOTENCY_KEPT_HEADERS; a route that must set a cookie on every call is no idempotent route.`,
         },
       );
     }
@@ -72,9 +92,9 @@ export class CallerIdempotencyConfig {
   @Field('leyyo.core.Integer')
   maxKeyLength = 255;
   /**
-   * The headers the handler set that are kept with the answer and sent again on a replay
-   * (`Set-Cookie` never is: a cookie of the first call, a session among them, is not handed out
-   * twice).
+   * The headers the handler set that are kept with the answer and sent again on a replay.
+   * `Set-Cookie` and `Authorization` are refused here, and never kept even so: a cookie or a
+   * credential of the first call, a session among them, is not handed out twice.
    */
   @Field('List<leyyo.core.PlainText>')
   keptHeaders: string[] = [
