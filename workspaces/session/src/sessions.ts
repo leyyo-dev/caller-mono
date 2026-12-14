@@ -113,6 +113,8 @@ const IDENTIFIED = token<{ readonly id: string; readonly record: SessionRecord |
 interface SessionState {
   readonly session: SessionImpl;
   readonly loadedId: string | undefined;
+  /** Whether the session the call loaded was stored signed in (`SessionRecord.isSignedIn`). */
+  readonly wasSignedIn: boolean;
 }
 
 class SessionImpl implements Session {
@@ -242,6 +244,14 @@ export interface Sessions {
    */
   of(ctx: HandlerContext): Session;
   /**
+   * Signs the session of the call in: gives it a new id (`regenerate()`), so an id an attacker set
+   * in the browser before the sign-in (session fixation) never becomes the signed-in session, and
+   * marks it signed in (`isSignedIn`). Call it right after the credentials were checked, before
+   * anything of the user is written into the session.
+   * @throws {DeveloperError} `leyyo.caller.session.off` when the middleware is not on the route.
+   */
+  signIn(ctx: HandlerContext): Session;
+  /**
    * Writes the id of the request's session cookie (signed when there are cookie secrets) into
    * `caller.sessionId`, before the checks run (`@CallerSessionId()`), so `@CallerCsrf()` binds its
    * token to it and `@RateLimit({ by: 'session' })` counts it. Only the id of a session the store
@@ -329,6 +339,12 @@ class SessionsImpl implements Sessions {
     return session;
   }
 
+  signIn(ctx: HandlerContext): Session {
+    const session = this.of(ctx);
+    session.regenerate();
+    return session;
+  }
+
   async identify(ctx: HandlerContext): Promise<void> {
     const settings = this.settings.current;
     if (settings === undefined) {
@@ -388,7 +404,11 @@ class SessionsImpl implements Sessions {
     if (!session.isNew) {
       this._publish(ctx, session.id);
     }
-    return { session, loadedId: isAlive ? id : undefined };
+    return {
+      session,
+      loadedId: isAlive ? id : undefined,
+      wasSignedIn: isAlive && record.isSignedIn === true,
+    };
   }
 
   async save(ctx: HandlerContext, state: SessionState): Promise<void> {
@@ -398,6 +418,7 @@ class SessionsImpl implements Sessions {
     }
     const store = this._storeOf(settings);
     const { session, loadedId } = state;
+    this._checkFixation(state);
     if (session.isDestroyed) {
       if (loadedId !== undefined) {
         await store.destroy(loadedId);
@@ -539,6 +560,34 @@ class SessionsImpl implements Sessions {
     const entry: StoreEntry = { name, store, options, isMemory, isChecked: false };
     this._stores.set(name, entry);
     return entry;
+  }
+
+  /**
+   * Warns once when a call signed a user in on the session it brought: the session was stored
+   * anonymous, the call ends with `caller.userId` and the id did not change, so whoever set that
+   * id in the browser (session fixation) now holds the signed-in session. A new session is never
+   * reported: its id was made in this call.
+   */
+  private _checkFixation(state: SessionState): void {
+    const { session, loadedId, wasSignedIn } = state;
+    if (
+      loadedId === undefined ||
+      wasSignedIn ||
+      session.isDestroyed ||
+      session.id !== loadedId ||
+      !asl.isActive ||
+      caller.userId === undefined
+    ) {
+      return;
+    }
+    developerWarnings.warn(
+      'leyyo.caller.session.fixation',
+      'A user was signed in on the session the request brought, without a new session id',
+      {
+        hint: 'An id set in the browser before the sign-in (a link, a subdomain, a shared machine) stays valid and is now a signed-in session: session fixation (OWASP).',
+        fix: 'Give the session a new id at the sign-in, right after the credentials were checked: sessions.signIn(ctx) (or sessions.of(ctx).regenerate()).',
+      },
+    );
   }
 
   /** A warning in `development` and `test`, a reason everywhere else (`docs/stores.md`). */

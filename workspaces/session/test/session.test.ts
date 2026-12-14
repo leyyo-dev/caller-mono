@@ -8,6 +8,7 @@ import {
   config,
   Container,
   DeveloperError,
+  developerWarnings,
   lifecycleExtensions,
   logger,
   registry,
@@ -50,6 +51,7 @@ afterEach(() => {
   rateLimiter.settings.$testReset();
   rateLimiter.$testReset();
   backgroundWork.$testReset();
+  developerWarnings.$testReset();
 });
 
 /** The `caller.sessionId` that `@CallerSessionId()` writes for a call with `cookie`. */
@@ -366,6 +368,77 @@ describe('sessions', () => {
     await call(`__Host-sid=${tokenId}`, (ctx) => {
       assert.equal(sessions.of(ctx).isNew, false);
     });
+  });
+
+  test('[caller-t393] sessions.signIn gives the brought session a new id and marks it signed in; the old id is gone', async () => {
+    sessions.attachMemory();
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('cart', [1]);
+    });
+    const fixedId = first.set[0]?.value ?? '';
+    const signedIn = await call(`__Host-sid=${fixedId}`, (ctx) => {
+      const session = sessions.signIn(ctx);
+      assert.equal(session, sessions.of(ctx));
+      assert.notEqual(session.id, fixedId);
+      assert.equal(session.isSignedIn, true);
+      assert.equal(caller.sessionId, session.id);
+      caller.set('userId', 'u-1');
+    });
+    const newId = signedIn.set[0]?.value ?? '';
+    assert.notEqual(newId, fixedId);
+    await call(`__Host-sid=${fixedId}`, (ctx) => {
+      assert.equal(sessions.of(ctx).isNew, true);
+    });
+    await call(`__Host-sid=${newId}`, (ctx) => {
+      assert.equal(sessions.of(ctx).isNew, false);
+      assert.equal(sessions.of(ctx).isSignedIn, true);
+      testMatch.same(sessions.of(ctx).get('cart'), [1]);
+    });
+    testMatch.error({ code: 'leyyo.caller.session.off' })(
+      await testTool.rejectionOf(() =>
+        inCall({}, (ctx) => Promise.resolve(sessions.signIn(ctx))).then(({ result }) => result),
+      ),
+    );
+  });
+
+  test('[caller-t394] a user signed in on the brought anonymous session without a new id is a developer warning', async () => {
+    sessions.attachMemory();
+    const lines = logger.$testCapture();
+    const fixations = (): number =>
+      lines.filter((l) => l.error?.code === 'leyyo.caller.session.fixation').length;
+    const anonymous = async (): Promise<string> =>
+      (
+        await call(undefined, (ctx) => {
+          sessions.of(ctx).set('cart', [1]);
+        })
+      ).set[0]?.value ?? '';
+    // A new session with a user, a regenerated one, and a call without a user: no warning.
+    await call(undefined, (ctx) => {
+      caller.set('userId', 'u-1');
+      sessions.of(ctx).set('cart', [1]);
+    });
+    await call(`__Host-sid=${await anonymous()}`, (ctx) => {
+      sessions.signIn(ctx);
+      caller.set('userId', 'u-2');
+    });
+    await call(`__Host-sid=${await anonymous()}`, (ctx) => {
+      sessions.of(ctx).set('cart', [2]);
+    });
+    assert.equal(fixations(), 0);
+    // The brought anonymous session gets the user and keeps its id.
+    const fixedId = await anonymous();
+    await call(`__Host-sid=${fixedId}`, (ctx) => {
+      caller.set('userId', 'u-3');
+      sessions.of(ctx).set('user', 'u-3');
+    });
+    assert.equal(fixations(), 1);
+    // Once stored signed in, the session is no longer reported.
+    developerWarnings.$testReset();
+    await call(`__Host-sid=${fixedId}`, (ctx) => {
+      caller.set('userId', 'u-3');
+      sessions.of(ctx).set('n', 2);
+    });
+    assert.equal(fixations(), 1);
   });
 
   test('[caller-t374] a memory store runs in development and test; elsewhere only with a reason', async () => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.28 (2026-12-14)
+
+Add sessions.signIn and warn about a sign-in that keeps the brought session id (caller-213)
+
 ## 2.0.27 (2026-12-14)
 
 Refuse a foreign Origin without Fetch Metadata, hash session keys, evict anonymous sessions first (caller-200, caller-216, caller-217)

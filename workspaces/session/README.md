@@ -52,7 +52,7 @@ SessionRecords.create().configure({ store: 'main' }).attach(); // the table leyy
 const session = sessions.of(ctx);
 session.set('cart', items);
 session.get('cart');
-session.regenerate(); // a new id after a sign-in
+sessions.signIn(ctx); // at a sign-in: a new id, signed in (session.regenerate() does the same)
 session.destroy(); // sign-out: the store forgets it, the cookie is deleted
 session.createdAt; // when it was made (milliseconds since the epoch)
 ```
@@ -81,7 +81,14 @@ session.createdAt; // when it was made (milliseconds since the epoch)
   never signs the users out (caller-t390). A session is signed in (`session.isSignedIn`, kept in
   the record as `isSignedIn`) once it was regenerated, `session.regenerate()` being the step right
   after a sign-in, or once a call wrote it with `caller.userId` set (caller-t391); call
-  `regenerate()` at every sign-in, also for that.
+  `sessions.signIn(ctx)` (or `regenerate()`) at every sign-in, also for that.
+- Session fixation: `sessions.signIn(ctx)` gives the session the request brought a new id right
+  after the credentials were checked, so an id set in the browser before (a link, a sibling
+  subdomain, a shared machine) never becomes a signed-in session; the old id is gone from the
+  store (caller-t393). A call that ends with `caller.userId` on a session it brought stored as
+  anonymous, with its id unchanged, logs the developer warning `leyyo.caller.session.fixation`
+  once (caller-t394); a new session is never reported, its id was made in that call. The cookie is
+  `__Host-sid`, so a sibling subdomain cannot set it either.
 - The memory store keys a session by its id as it is: a leak of its records is a leak of the
   process's memory, which holds the cookie secrets too, so hashing the ids there would protect
   nothing. The records store of `@leyyo/caller-session-records` keys them by their SHA-256.
