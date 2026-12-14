@@ -27,6 +27,7 @@
 🟩 testing
 🟩 memory-store
 🟩 experimental
+🟩 node-only
 
 🟦 typescript
 
@@ -34,6 +35,8 @@
 🟥 x-mr-child
 
 Stability: experimental, the API may still change.
+
+Runtime: Node.js only (test tooling).
 
 # @leyyo/caller-testing
 

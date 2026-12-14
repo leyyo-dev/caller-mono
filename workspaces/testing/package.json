@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-testing",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Test helpers of the Leyyo caller middleware: the shared idempotency and session store tests on Vitest",
   "keywords": [
     "leyyo",
@@ -8,6 +8,7 @@
     "testing",
     "memory-store",
     "experimental",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
