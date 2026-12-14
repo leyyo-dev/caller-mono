@@ -31,4 +31,12 @@ export class CallerCookieConfig {
   @Field('List<leyyo.core.PlainText>')
   @Secret()
   secrets: string[] = [];
+  /**
+   * Whether an `s:` cookie signed before 2026-12-14 is still read: its HMAC covers the value only,
+   * so it could be presented under another cookie's name. Cookies signed since cover `name=value`.
+   * On by default, so the cookies already in browsers keep working; turn it off once the longest
+   * signed cookie (a session's lifetime) has passed since the update.
+   */
+  @Field('boolean')
+  shouldReadUnboundSignatures = true;
 }

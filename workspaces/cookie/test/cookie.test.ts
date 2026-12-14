@@ -32,6 +32,12 @@ async function call(
   return { cookies: result, set: answer.cookies };
 }
 
+/** The HMAC `cookie-signature` makes of `text` with `secret`, without the text. */
+function signatureOf(text: string, secret: string): string {
+  const signed = sign(text, secret);
+  return signed.slice(signed.lastIndexOf('.') + 1);
+}
+
 afterEach(() => {
   config.$testReset();
   cookieJar.settings.$testReset();
@@ -47,6 +53,51 @@ describe('reading cookies', () => {
     );
     assert.equal(cookies?.plain['theme'], 'dark');
     testMatch.same(cookies.signed, { session: 'u1' });
+  });
+
+  test('[caller-t396] an s: cookie is signed over its name: its value is not taken under another name', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'new;old' })] });
+    const { set } = await call(undefined, (ctx) => {
+      cookieJar.setSigned(ctx, 'csrf', 'tok.en');
+    });
+    const value = set[0]?.value ?? '';
+    // The value may hold a dot; the HMAC is after the last one.
+    const rotated = `s:u1.${signatureOf('session=u1', 'old')}`;
+    const { cookies } = await call(
+      `csrf=${encodeURIComponent(value)}; session=${encodeURIComponent(value)}; ` +
+        `user=${encodeURIComponent(rotated)}; me=${encodeURIComponent(rotated.replace('u1', 'u2'))}; ` +
+        `bare=${encodeURIComponent('s:nodot')}; old=${encodeURIComponent(rotated)}`,
+    );
+    testMatch.same(cookies?.signed, { csrf: 'tok.en' });
+    const { cookies: own } = await call(`session=${encodeURIComponent(rotated)}`);
+    testMatch.same(own?.signed, { session: 'u1' });
+  });
+
+  test('[caller-t397] an s: cookie signed over its value only is read until CALLER_COOKIE_SHOULD_READ_UNBOUND_SIGNATURES is off', async () => {
+    const unbound = `s:${sign('u1', 'old')}`;
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'new;old' })] });
+    testMatch.same((await call(`session=${encodeURIComponent(unbound)}`)).cookies?.signed, {
+      session: 'u1',
+    });
+    config.$testReset();
+    cookieJar.settings.$testReset();
+    config.load({
+      sources: [
+        testTool.source({
+          CALLER_COOKIE_SECRETS: 'new;old',
+          CALLER_COOKIE_SHOULD_READ_UNBOUND_SIGNATURES: 'false',
+        }),
+      ],
+    });
+    const bound = `s:u1.${signatureOf('session=u1', 'old')}`;
+    testMatch.same(
+      (await call(`session=${encodeURIComponent(unbound)}; sid=${encodeURIComponent(bound)}`))
+        .cookies?.signed,
+      {},
+    );
+    testMatch.same((await call(`session=${encodeURIComponent(bound)}`)).cookies?.signed, {
+      session: 'u1',
+    });
   });
 
   test('[caller-t70] a request without cookies gives empty lists; CALLER_COOKIE=off reads nothing', async () => {
@@ -79,7 +130,7 @@ describe('setting cookies', () => {
     const { set } = await call(undefined, (ctx) => {
       cookieJar.setSigned(ctx, 'session', 'u1');
     });
-    assert.equal(set[0]?.value, `s:${sign('u1', 'new')}`);
+    assert.equal(set[0]?.value, `s:u1.${signatureOf('session=u1', 'new')}`);
     config.$testReset();
     await assert.rejects(
       call(undefined, (ctx) => {
@@ -217,6 +268,6 @@ describe('protected by the key ring of @leyyo/protect', () => {
       },
     );
     testMatch.same(cookies?.signed, {});
-    assert.equal(signed[0]?.value, `s:${sign('u2', 'new')}`);
+    assert.equal(signed[0]?.value, `s:u2.${signatureOf('other=u2', 'new')}`);
   });
 });

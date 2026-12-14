@@ -80,7 +80,8 @@ export interface CookieJar {
    * (`protection`), the value is encrypted and authenticated with the key ring, for the purpose
    * `caller.cookie` and the cookie's name (`p:<payload>`), so the browser cannot read it either and
    * a value cannot be moved to another cookie; else it is signed with the first secret
-   * (`s:<value>.<HMAC>`, readable by the browser). Both kinds are read back in `signed`.
+   * (`s:<value>.<HMAC>`, readable by the browser), the HMAC made over `name=value`, so it cannot be
+   * moved either. Both kinds are read back in `signed`.
    * @throws {DeveloperError} `leyyo.caller.cookie.no-secret` without protection and secrets,
    * `leyyo.caller.cookie.no-answer` outside an HTTP call.
    */
@@ -111,12 +112,14 @@ class CookieJarImpl implements CookieJar {
         plain[name] = value;
       }
     }
-    const secrets = this.settings.current?.secrets ?? [];
+    const settings = this.settings.current;
+    const secrets = settings?.secrets ?? [];
+    const isUnboundRead = settings?.shouldReadUnboundSignatures ?? true;
     const protection = this.protection;
     const signed: Record<string, string> = {};
     for (const [name, value] of Object.entries(plain)) {
       const verified = value.startsWith(SIGNED)
-        ? this._unsign(value.slice(SIGNED.length), secrets)
+        ? this._unsign(name, value.slice(SIGNED.length), secrets, isUnboundRead)
         : value.startsWith(PROTECTED) && protection !== undefined
           ? this._unprotect(protection, name, value.slice(PROTECTED.length))
           : undefined;
@@ -180,7 +183,7 @@ class CookieJarImpl implements CookieJar {
         },
       );
     }
-    this.set(ctx, name, SIGNED + sign(value, secret), options);
+    this.set(ctx, name, SIGNED + value + '.' + this._signatureOf(name, value, secret), options);
   }
 
   /**
@@ -248,11 +251,43 @@ class CookieJarImpl implements CookieJar {
     }
   }
 
-  private _unsign(value: string, secrets: readonly string[]): string | undefined {
+  /**
+   * The HMAC of an `s:` cookie: over `name=value`, so a signed value is never taken under another
+   * cookie's name; the form of `cookie-signature` (base64 of SHA-256, without padding).
+   */
+  private _signatureOf(name: string, value: string, secret: string): string {
+    const signed = sign(`${name}=${value}`, secret);
+    return signed.slice(signed.lastIndexOf('.') + 1);
+  }
+
+  /**
+   * The value of an `s:` cookie (`<value>.<HMAC>`) whose HMAC one of the secrets made over
+   * `name=value`; with `isUnboundRead`, also one made over the value only (cookies signed before
+   * 2026-12-14). `undefined` when none holds.
+   */
+  private _unsign(
+    name: string,
+    signed: string,
+    secrets: readonly string[],
+    isUnboundRead: boolean,
+  ): string | undefined {
+    const dot = signed.lastIndexOf('.');
+    if (dot < 0) {
+      return undefined;
+    }
+    const value = signed.slice(0, dot);
+    const bound = `${name}=${signed}`;
     for (const secret of secrets) {
-      const verified = unsign(value, secret);
-      if (verified !== false) {
-        return verified;
+      if (unsign(bound, secret) !== false) {
+        return value;
+      }
+    }
+    if (isUnboundRead) {
+      for (const secret of secrets) {
+        const verified = unsign(signed, secret);
+        if (verified !== false) {
+          return verified;
+        }
       }
     }
     return undefined;
