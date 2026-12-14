@@ -119,12 +119,16 @@ export async function enrich(
 export async function runCheck(
   middleware: DecoratorFactory<MiddlewareDef<undefined, 'check'>>,
   given: Partial<HttpRequest> | undefined,
+  kind = 'http',
 ): Promise<{ result: unknown; answer: Record<string, string> }> {
-  const { result, answer } = await inCall(given, (ctx) =>
-    registry
-      .get(middleware)
-      .invoke(ctx, undefined)
-      .catch((e: unknown) => e),
+  const { result, answer } = await inCall(
+    given,
+    (ctx) =>
+      registry
+        .get(middleware)
+        .invoke(ctx, undefined)
+        .catch((e: unknown) => e),
+    kind,
   );
   return { result, answer: answer.headers };
 }

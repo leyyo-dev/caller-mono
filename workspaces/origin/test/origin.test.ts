@@ -9,6 +9,7 @@ import {
   ForbiddenOriginError,
   MissingOriginError,
   originClassifier,
+  UnknownOriginError,
 } from '@leyyo/caller-origin';
 import { enrich, runCheck } from '../../../test/support.ts';
 
@@ -137,5 +138,57 @@ describe('@CallerOriginCheck', () => {
     assert.equal(await run({ method: 'POST', headers: { referer: 'https://ok.example/a' } }), true);
     originClassifier.settings.configure({ shouldRefuse: false });
     assert.equal(await run({ method: 'POST' }), true);
+  });
+
+  test('[caller-t398] with CALLER_ORIGIN_SHOULD_ALLOW_ONLY_KNOWN only known hosts call; dev hosts only in development and test', async () => {
+    const run = async (origin?: string): Promise<unknown> =>
+      (
+        await runCheck(CallerOriginCheck, {
+          method: 'POST',
+          headers: origin === undefined ? {} : { origin },
+        })
+      ).result;
+    originClassifier.settings.configure({
+      known: ['*.shop.example'],
+      shouldRefuse: true,
+      shouldAllowOnlyKnown: true,
+    });
+    assert.equal(await run('https://app.shop.example'), true);
+    const other = await run('https://partner.example');
+    assert.ok(other instanceof UnknownOriginError);
+    assert.ok(other instanceof ForbiddenError);
+    testMatch.like(other.params, { host: 'partner.example' });
+    assert.equal(await run('http://localhost:4200'), true);
+    assert.ok((await run()) instanceof MissingOriginError);
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
+    assert.ok((await run('http://localhost:4200')) instanceof UnknownOriginError);
+    assert.equal(await run('https://app.shop.example'), true);
+    // Off by default: another host still passes.
+    originClassifier.settings.configure({ shouldAllowOnlyKnown: false });
+    assert.equal(await run('https://partner.example'), true);
+  });
+
+  test('[caller-t399] a WebSocket from a page of another host is refused; one without a host passes', async () => {
+    originClassifier.settings.configure({ known: ['shop.example'], shouldRefuse: true });
+    const ws = async (headers: Record<string, string>): Promise<unknown> =>
+      (await runCheck(CallerOriginCheck, { method: 'GET', headers }, 'ws')).result;
+    const hijack = await ws({ origin: 'https://evil.example' });
+    assert.ok(hijack instanceof UnknownOriginError);
+    testMatch.like(hijack.params, { host: 'evil.example' });
+    assert.equal(await ws({ origin: 'https://shop.example' }), true);
+    assert.equal(await ws({}), true);
+    // An HTTP GET of the same host passes: only an upgrade is held to the known hosts.
+    assert.equal(
+      (
+        await runCheck(CallerOriginCheck, {
+          method: 'GET',
+          headers: { origin: 'https://evil.example' },
+        })
+      ).result,
+      true,
+    );
+    // Without CALLER_ORIGIN_SHOULD_REFUSE nothing is refused.
+    originClassifier.settings.configure({ shouldRefuse: false });
+    assert.equal(await ws({ origin: 'https://evil.example' }), true);
   });
 });

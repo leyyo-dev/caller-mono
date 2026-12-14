@@ -4,7 +4,9 @@
   "leyyo.caller.CallerOriginConfig.forbidden": "2.0.0",
   "leyyo.caller.CallerOriginConfig.known": "2.0.0",
   "leyyo.caller.CallerOriginConfig.safeMethods": "2.0.0",
+  "leyyo.caller.CallerOriginConfig.shouldAllowOnlyKnown": "2.0.0",
   "leyyo.caller.CallerOriginConfig.shouldRefuse": "2.0.0",
   "leyyo.caller.ForbiddenOriginError": "2.0.0",
-  "leyyo.caller.MissingOriginError": "2.0.0"
+  "leyyo.caller.MissingOriginError": "2.0.0",
+  "leyyo.caller.UnknownOriginError": "2.0.0"
 }

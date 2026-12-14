@@ -22,6 +22,13 @@ export class CallerOriginConfig {
    */
   @Field('boolean')
   shouldRefuse = false;
+  /**
+   * With `shouldRefuse`, refuses a call from any host that is not `known` (`UnknownOriginError`),
+   * not only the `forbidden` ones: an allow-list. `dev` hosts pass only in `development` and
+   * `test` (`DEPLOY_ENV`). A call without a host is left to `safeMethods` as before.
+   */
+  @Field('boolean')
+  shouldAllowOnlyKnown = false;
   /** HTTP methods that change nothing: the check lets them pass without a host. */
   @Field('List<leyyo.core.PlainText>')
   safeMethods: string[] = ['GET', 'HEAD', 'OPTIONS'];

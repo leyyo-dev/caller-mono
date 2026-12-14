@@ -77,14 +77,15 @@ enricher reads nothing while `@CallerFromGateway` is on; the fields come from th
 Hosts are separated by `;`; `*.leyyo.dev` stands for `leyyo.dev` and every subdomain of it.
 A forbidden host wins over the other lists.
 
-| Key                           | Default                     | What                                           |
-| ----------------------------- | --------------------------- | ---------------------------------------------- |
-| `CALLER_ORIGIN`               | on                          | `off` turns it off                             |
-| `CALLER_ORIGIN_KNOWN`         | empty                       | hosts of our own                               |
-| `CALLER_ORIGIN_FORBIDDEN`     | empty                       | hosts that must not call us                    |
-| `CALLER_ORIGIN_DEV`           | `localhost;127.0.0.1;[::1]` | hosts of developer machines                    |
-| `CALLER_ORIGIN_SHOULD_REFUSE` | `false`                     | `@CallerOriginCheck()` refuses forbidden hosts |
-| `CALLER_ORIGIN_SAFE_METHODS`  | `GET;HEAD;OPTIONS`          | HTTP methods that pass without a host          |
+| Key                                     | Default                     | What                                                         |
+| --------------------------------------- | --------------------------- | ------------------------------------------------------------ |
+| `CALLER_ORIGIN`                         | on                          | `off` turns it off                                           |
+| `CALLER_ORIGIN_KNOWN`                   | empty                       | hosts of our own                                             |
+| `CALLER_ORIGIN_FORBIDDEN`               | empty                       | hosts that must not call us                                  |
+| `CALLER_ORIGIN_DEV`                     | `localhost;127.0.0.1;[::1]` | hosts of developer machines                                  |
+| `CALLER_ORIGIN_SHOULD_REFUSE`           | `false`                     | `@CallerOriginCheck()` refuses forbidden hosts               |
+| `CALLER_ORIGIN_SAFE_METHODS`            | `GET;HEAD;OPTIONS`          | HTTP methods that pass without a host                        |
+| `CALLER_ORIGIN_SHOULD_ALLOW_ONLY_KNOWN` | `false`                     | refuse every host that is not known, not only forbidden ones |
 
 In code: `originClassifier.settings.configure({ known: ['*.leyyo.dev'] })`; code wins over the
 environment.
@@ -106,3 +107,17 @@ host (no `Origin` and no `Referer`, or `Origin: null`) ends with `MissingOriginE
 past the check. Safe calls and calls without an HTTP request (gRPC, a WebSocket message) pass
 without the headers. `Origin` and `Referer` are read from the request only, never from their
 query stand-in (caller-t182, caller-t183). The check classifies the host itself and needs no `@CallerOrigin()`.
+
+`CALLER_ORIGIN_SHOULD_ALLOW_ONLY_KNOWN=true` turns the list around: every host that is not `known`
+ends with `UnknownOriginError` (403, params `host`), not only the forbidden ones; a `dev` host
+passes only in `development` and `test` (`DEPLOY_ENV`), so a page on `localhost` of a user's
+machine never reaches production (caller-t398). A call without a host is still left to
+`CALLER_ORIGIN_SAFE_METHODS`.
+
+A WebSocket is always held to the known hosts while the check refuses: a browser opens one from
+any page with the site's cookies and sends that page's `Origin`, and the upgrade is a GET, so
+without this another site could ride the user's session over the socket (cross-site WebSocket
+hijacking). An upgrade (and every message of it, which carries the upgrade request) from a host
+that is not `known` (or `dev` in `development` and `test`) ends with `UnknownOriginError`; one
+without `Origin` (a client that is no browser) passes (caller-t399). Put the check on the
+connection (`@OnConnect()`) or on every call.

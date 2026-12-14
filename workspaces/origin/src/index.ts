@@ -5,4 +5,5 @@ export { originClassifier, type OriginClassifier, type OriginInfo } from './orig
 export { CallerOrigin } from './enricher.ts';
 export { ForbiddenOriginError } from './errors/forbidden-origin.error.ts';
 export { MissingOriginError } from './errors/missing-origin.error.ts';
+export { UnknownOriginError } from './errors/unknown-origin.error.ts';
 export { CallerOriginCheck } from './check.ts';
