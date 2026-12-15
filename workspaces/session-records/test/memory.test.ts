@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { backgroundWork, config, registry, SchemaConfig, type HandlerContext } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { cache } from '@leyyo/cache';
+import { CacheMemory } from '@leyyo/cache/testing';
 import { recordStores } from '@leyyo/record';
 import { MemoryRecordStore } from '@leyyo/record/testing';
 import { cookieJar } from '@leyyo/caller-cookie';
@@ -81,6 +83,65 @@ describe('on the memory record store', () => {
 
   sessionStoreSuite('records on memory, real clock', async () => ({ store: await memoryStore() }), {
     ttlMs: 50,
+  });
+});
+
+/** Past the millisecond of a write: a load in it is answered but not kept (`forget` of cache-aside). */
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 5));
+}
+
+describe('through a cache-aside', () => {
+  beforeEach(async () => {
+    recordStores.$testReset();
+    cache.$testReset();
+    await CacheMemory.create().configure({ prefix: 'sessions' }).attach().connect();
+  });
+
+  afterEach(() => {
+    cache.$testReset();
+  });
+
+  sessionStoreSuite('records on memory, cached', async () => {
+    const clock = fakeClock();
+    return {
+      store: await memoryStore({ clockRefreshMs: 0, cache: {} }, clock.now),
+      advance: clock.advance,
+    };
+  });
+
+  test('[caller-t401] a read is answered by the cache, "not found" too; every write forgets the session', async () => {
+    const store = await memoryStore({ cache: { clockSkewMs: 0 } });
+    const record = { data: { cart: 1 }, expiresAt: Date.now() + 60_000 };
+    await store.set(ID, record);
+    await settle();
+    testMatch.like(await store.get(ID), { data: { cart: 1 } });
+    // Written past the store: the cache still answers the session it read.
+    const found = await store.records.get(store.keyOf(ID));
+    assert.ok(found !== undefined);
+    await store.records.update(
+      store.keyOf(ID),
+      { ...found.value, data: { cart: 9 } },
+      found.revision,
+    );
+    testMatch.like(await store.get(ID), { data: { cart: 1 } });
+    // A write through the store forgets it: the next read takes the database's.
+    assert.equal(await store.update(ID, { ...record, data: { cart: 2 } }), true);
+    await settle();
+    testMatch.like(await store.get(ID), { data: { cart: 2 } });
+    // A missing session is kept as "not found" until a write of the store.
+    assert.equal(await store.get(OTHER), undefined);
+    await store.records.insertIfAbsent(store.keyOf(OTHER), {
+      data: {},
+      expiresAt: record.expiresAt,
+    });
+    assert.equal(await store.get(OTHER), undefined);
+    await store.set(OTHER, record);
+    await settle();
+    testMatch.like(await store.get(OTHER), { data: { cart: 1 } });
+    // A destroyed session is gone at once, a sign-out on every pod sharing the cache.
+    await store.destroy(ID);
+    assert.equal(await store.get(ID), undefined);
   });
 });
 

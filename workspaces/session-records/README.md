@@ -131,6 +131,23 @@ which `RecordCollection.define` of `@leyyo/record` registers when the store is m
 | `store`            | required | the record store the sessions live in, by name; the store's `name` is `records:{store}` |
 | `clockRefreshMs`   | `10000`  | how long the offset to the store's clock is used; `0` reads it every time               |
 | `shouldReadRawIds` | `true`   | also read a session by its raw id, the key up to 2.0.7; off after one session TTL       |
+| `cache`            | none     | read through a cache-aside on a shared cache connection (see below)                     |
+
+### A cache in front
+
+`cache: { connection?, ttlSeconds?, missingTtlSeconds?, clockSkewMs? }` reads the sessions through
+a cache-aside of `@leyyo/cache-aside` (installed by the application, with a cache connection of
+`@leyyo/cache`): a session for 600 s, a "not found" for 300 s, so a call reaches the database only
+on a miss. The cache is keyed by the hashed key (`keyOf`), never by the session id. `set`, `update`
+and `destroy` forget the session after the database took the write, on the shared cache, so a
+sign-out holds on every pod at once (caller-t401). Without the option every read goes to the
+database. There is no local layer: a copy per pod would keep a destroyed session alive.
+
+```ts
+SessionRecords.create()
+  .configure({ store: 'main', cache: { connection: 'main' } })
+  .attach();
+```
 
 Developer errors: those of `@leyyo/record`
 (`leyyo.record.missing-collection`, `leyyo.record.store.not-found`,

@@ -1,6 +1,10 @@
 import { DeveloperError } from '@leyyo/core';
 import { sessions } from '@leyyo/caller-session';
-import { recordsSessionStore, type RecordsSessionStore } from './records-session-store.ts';
+import {
+  recordsSessionStore,
+  type RecordsSessionStore,
+  type SessionCacheOptions,
+} from './records-session-store.ts';
 
 /** Where the sessions live on the system records. */
 export interface SessionRecordsOptions {
@@ -17,6 +21,12 @@ export interface SessionRecordsOptions {
    * TTL (`CALLER_SESSION_TTL_MS`) passed since the upgrade.
    */
   readonly shouldReadRawIds?: boolean;
+  /**
+   * Reads the sessions through a cache-aside on a shared cache connection (`@leyyo/cache-aside`,
+   * installed by the application); every write forgets the session. Left out, every read goes to
+   * the database.
+   */
+  readonly cache?: SessionCacheOptions;
 }
 
 /**

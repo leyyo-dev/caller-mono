@@ -2,6 +2,7 @@ import { createHash, randomInt } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { RecordCollection, RecordConflictError, type StoreValue } from '@leyyo/record';
 import type { SessionRecord, SessionStore } from '@leyyo/caller-session';
+import type { CacheAside } from '@leyyo/cache-aside';
 
 /** The namespace of the collection: the table is `{prefix}caller_sessions`. */
 export const SESSION_RECORDS_NAMESPACE = 'caller';
@@ -35,6 +36,29 @@ export interface RecordsSessionStoreOptions {
    * id has ended by then.
    */
   readonly shouldReadRawIds?: boolean;
+  /**
+   * Reads sessions through a cache-aside of `@leyyo/cache-aside` (the leyyo `cas` rule): a session
+   * and its "not found" are kept on a shared cache connection, so a call reaches the database only
+   * on a miss; every write (`set`, `update`, `destroy`) forgets it after the database took it.
+   * Left out, every read goes to the database. Only a shared cache: a copy per pod would keep a
+   * session another pod destroyed (a sign-out) alive until its TTL.
+   */
+  readonly cache?: SessionCacheOptions;
+}
+
+/** The cache-aside of `RecordsSessionStoreOptions.cache`. */
+export interface SessionCacheOptions {
+  /** The cache connection; `main` when left out. */
+  readonly connection?: string;
+  /** How long a session is kept, in seconds; 600 by default. */
+  readonly ttlSeconds?: number;
+  /** How long a "not found" is kept, in seconds; 300 by default. */
+  readonly missingTtlSeconds?: number;
+  /**
+   * How far the clocks of two pods may be apart, in milliseconds (`clockSkewMs` of the
+   * cache-aside); 1000 by default. A read within it after a write goes to the database.
+   */
+  readonly clockSkewMs?: number;
 }
 
 /**
@@ -102,10 +126,13 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
   readonly isProcessLocal = false;
   readonly records: RecordCollection<SessionRecordBody>;
   private readonly _shouldReadRawIds: boolean;
+  private readonly _cacheOptions: SessionCacheOptions | undefined;
+  private _aside: Promise<CacheAside<SessionRecord>> | undefined;
 
   constructor(options: RecordsSessionStoreOptions) {
     const store = options.store ?? 'main';
     this._shouldReadRawIds = options.shouldReadRawIds ?? true;
+    this._cacheOptions = options.cache;
     this.name = `records:${store}`;
     this.records = RecordCollection.define<SessionRecordBody>({
       namespace: SESSION_RECORDS_NAMESPACE,
@@ -133,10 +160,16 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
   }
 
   async get(id: string): Promise<SessionRecord | undefined> {
-    const found =
-      (await this.records.get(this.keyOf(id))) ??
-      (this._isRawReadable(id) ? await this.records.get(id) : undefined);
-    return found === undefined ? undefined : this._recordOf(found.value);
+    const key = this.keyOf(id);
+    const aside = await this._asideOf();
+    // The cache is keyed by the hashed key, never by the id: a look at the cache hands over no
+    // live session either. A record of a raw id is read past the cache; it moves at its next write.
+    const found = aside === undefined ? await this._load(key) : await aside.read(key);
+    if (found !== undefined || !this._isRawReadable(id)) {
+      return found;
+    }
+    const raw = await this.records.get(id);
+    return raw === undefined ? undefined : this._recordOf(raw.value);
   }
 
   async set(id: string, record: SessionRecord): Promise<void> {
@@ -150,12 +183,13 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
       return true;
     });
     await this._dropRaw(id);
+    await this._forget(key);
   }
 
-  update(id: string, record: SessionRecord): Promise<boolean> {
+  async update(id: string, record: SessionRecord): Promise<boolean> {
     const key = this.keyOf(id);
     const body = this._bodyOf(record);
-    return this._retry(async () => {
+    const isDone = await this._retry(async () => {
       // Only a live record: one that ended, or another call destroyed, is never made again.
       const found = await this.records.get(key);
       if (found !== undefined) {
@@ -174,6 +208,10 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
       await this._dropRaw(id);
       return true;
     });
+    if (isDone) {
+      await this._forget(key);
+    }
+    return isDone;
   }
 
   async destroy(id: string): Promise<void> {
@@ -186,6 +224,7 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
       return true;
     });
     await this._dropRaw(id);
+    await this._forget(key);
   }
 
   expire(): Promise<number> {
@@ -194,6 +233,40 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
 
   sweep(): Promise<number> {
     return this.expire();
+  }
+
+  /** The session of a hashed key in the database; `undefined` when there is none. */
+  private async _load(key: string): Promise<SessionRecord | undefined> {
+    const found = await this.records.get(key);
+    return found === undefined ? undefined : this._recordOf(found.value);
+  }
+
+  /** The cache-aside of the sessions, made at its first use; `undefined` without `cache`. */
+  private _asideOf(): Promise<CacheAside<SessionRecord>> | undefined {
+    const options = this._cacheOptions;
+    if (options === undefined) {
+      return undefined;
+    }
+    this._aside ??= import('@leyyo/cache-aside').then(
+      ({ CacheAside }) =>
+        new CacheAside<SessionRecord>({
+          name: 'caller-session',
+          load: (key) => this._load(key),
+          ...(options.connection === undefined ? {} : { cache: options.connection }),
+          ...(options.ttlSeconds === undefined ? {} : { ttlSeconds: options.ttlSeconds }),
+          ...(options.missingTtlSeconds === undefined
+            ? {}
+            : { missingTtlSeconds: options.missingTtlSeconds }),
+          ...(options.clockSkewMs === undefined ? {} : { clockSkewMs: options.clockSkewMs }),
+        }),
+    );
+    return this._aside;
+  }
+
+  /** Drops a session and its "not found" from the cache, after a write the database took. */
+  private async _forget(key: string): Promise<void> {
+    const aside = await this._asideOf();
+    await aside?.forget([key]);
   }
 
   /** Whether `id` may be read as a raw key: while `shouldReadRawIds`, and never a hashed key. */

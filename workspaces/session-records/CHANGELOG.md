@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.9 (2026-12-16)
+
+Session records through an optional cache-aside (caller-7)
+
 ## 2.0.8 (2026-12-14)
 
 Refuse a foreign Origin without Fetch Metadata, hash session keys, evict anonymous sessions first (caller-200, caller-216, caller-217)
