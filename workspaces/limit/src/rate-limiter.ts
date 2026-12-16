@@ -16,6 +16,7 @@ import {
 import { CallerLimitConfig } from './config/limit.config.ts';
 import type { RateLimitAnonymous } from './rate-limit-anonymous.ts';
 import type { RateLimitField } from './rate-limit-field.ts';
+import type { RateLimitRedisLibrary } from './rate-limit-redis-library.ts';
 
 const log = logger.named('leyyo.caller.RateLimiter');
 
@@ -69,20 +70,22 @@ export interface RateLimitOptions {
   readonly delayMs?: number;
 }
 
-/**
- * A Redis client the counters are kept in: ioredis, node-redis with `isNodeRedis`, or Upstash
- * Redis over REST with `isUpstash` (`@upstash/redis`, the `native` of a `CacheUpstash` of
- * `@leyyo/cache-upstash`), for runtimes without a socket (edge, serverless).
- */
+/** A Redis client the counters are kept in, and the library it is of. */
 export interface RateLimitRedis {
   readonly client: unknown;
-  /** The client is of the `redis` package (node-redis), not ioredis. */
-  readonly isNodeRedis?: boolean;
   /**
-   * The client is of `@upstash/redis` (`eval(script, keys, args)`), created with
-   * `automaticDeserialization: false` or not: the counter answers numbers either way.
+   * The library of the client; `ioredis` when missing. `upstash` takes a `Redis` of
+   * `@upstash/redis` (the `native` of a `CacheUpstash` of `@leyyo/cache-upstash`), for runtimes
+   * without a socket (edge, serverless).
    */
-  readonly isUpstash?: boolean;
+  readonly library?: RateLimitRedisLibrary;
+}
+
+/** The client as rate-limiter-flexible takes it. */
+interface StoreClient {
+  readonly client: unknown;
+  /** The client has the API of node-redis (`useRedisPackage`). */
+  readonly isNodeRedis: boolean;
 }
 
 /** What the counters need of an `@upstash/redis` client. */
@@ -118,7 +121,7 @@ class RateLimiterImpl implements RateLimiter {
   private readonly _limiters = new Map<string, CallLimiter>();
   /** The policies counted in each call so far, so two limiters of one call answer both. */
   private readonly _policies = new WeakMap<HandlerContext, Map<string, PolicyState>>();
-  private _redis: RateLimitRedis | undefined;
+  private _redis: StoreClient | undefined;
   private _skipped = 0;
   private _skippedSinceWarn = 0;
   private _warnedAt: number | undefined;
@@ -128,7 +131,11 @@ class RateLimiterImpl implements RateLimiter {
   }
 
   useRedis(redis: RateLimitRedis): void {
-    this._redis = redis.isUpstash === true ? this._upstashOf(redis.client) : redis;
+    const library = redis.library ?? 'ioredis';
+    this._redis =
+      library === 'upstash'
+        ? this._upstashOf(redis.client)
+        : { client: redis.client, isNodeRedis: library === 'node-redis' };
     this._limiters.clear();
   }
 
@@ -138,7 +145,7 @@ class RateLimiterImpl implements RateLimiter {
    * `eval(script, { keys, arguments })`.
    * @throws {DeveloperError} `leyyo.caller.limit.not-upstash` for a client without `eval`.
    */
-  private _upstashOf(client: unknown): RateLimitRedis {
+  private _upstashOf(client: unknown): StoreClient {
     if (
       typeof client !== 'object' ||
       client === null ||
@@ -148,8 +155,8 @@ class RateLimiterImpl implements RateLimiter {
         'leyyo.caller.limit.not-upstash',
         'The client is no Upstash client',
         {
-          hint: 'useRedis({ client, isUpstash: true }) takes a Redis of @upstash/redis, which runs a script as eval(script, keys, args).',
-          fix: "Give new Redis({ url, token }) of @upstash/redis, or cache.get('<name>').native of a CacheUpstash; for ioredis or node-redis leave isUpstash out.",
+          hint: "useRedis({ client, library: 'upstash' }) takes a Redis of @upstash/redis, which runs a script as eval(script, keys, args).",
+          fix: "Give new Redis({ url, token }) of @upstash/redis, or cache.get('<name>').native of a CacheUpstash; for ioredis or node-redis give library: 'ioredis' or 'node-redis'.",
         },
       );
     }
@@ -354,7 +361,7 @@ class RateLimiterImpl implements RateLimiter {
           main: new RateLimiterRedis({
             ...options,
             storeClient: redis.client,
-            useRedisPackage: redis.isNodeRedis === true,
+            useRedisPackage: redis.isNodeRedis,
             insuranceLimiter: fallback,
           }),
           fallback,

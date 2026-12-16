@@ -47,14 +47,16 @@ pipeline.use(registry.get(RateLimit)); // every call, with CALLER_LIMIT_*
 @RateLimit({ points: 5, windowMs: 60_000, by: 'ip' }) // a route's own counter
 login(input: LoginDto): Promise<TokenDto> { ... }
 
-rateLimiter.useRedis({ client: redis }); // ioredis; `isNodeRedis: true` for node-redis
+rateLimiter.useRedis({ client: redis }); // ioredis; `library: 'node-redis'` for node-redis
 ```
 
 On edge and serverless runtimes, where no Redis socket stays open, the counters live in Upstash
-Redis over its REST API: `rateLimiter.useRedis({ client, isUpstash: true })` takes a `Redis` of
+Redis over its REST API: `rateLimiter.useRedis({ client, library: 'upstash' })` takes a `Redis` of
 `@upstash/redis`, or the `native` of a `CacheUpstash` of `@leyyo/cache-upstash`
 (`cache.get('limits').native`). A call is counted with one `EVAL`, the script of the Redis
-counters (caller-t402); a client without `eval` is `leyyo.caller.limit.not-upstash`.
+counters (caller-t402); a client without `eval` is `leyyo.caller.limit.not-upstash`. `library`
+(`RateLimitRedisLibrary`: `ioredis`, the default, `node-redis`, `upstash`) names the API of the
+client, not how the servers stand.
 
 - Every counted answer carries the standard headers of the IETF draft "RateLimit header fields
   for HTTP" (draft-ietf-httpapi-ratelimit-headers-12, Structured Field lists):

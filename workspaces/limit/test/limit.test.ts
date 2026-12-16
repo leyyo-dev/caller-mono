@@ -142,7 +142,7 @@ describe('limits', () => {
   test('[caller-t402] an Upstash client keeps the counters: one EVAL per call', async () => {
     const counts = new Map<string, number>();
     rateLimiter.useRedis({
-      isUpstash: true,
+      library: 'upstash',
       client: {
         // As @upstash/redis takes it: the keys and the arguments as lists.
         eval: (script: string, keys: string[], args: string[]): Promise<[number, number]> => {
@@ -160,10 +160,10 @@ describe('limits', () => {
     testMatch.same([...counts.values()], [2]);
   });
 
-  test('[caller-t403] isUpstash with a client that has no eval is a developer error', () => {
+  test('[caller-t403] library upstash with a client that has no eval is a developer error', () => {
     assert.throws(
       () => {
-        rateLimiter.useRedis({ isUpstash: true, client: { get: () => undefined } });
+        rateLimiter.useRedis({ library: 'upstash', client: { get: () => undefined } });
       },
       (e: unknown) => e instanceof DeveloperError && e.code === 'leyyo.caller.limit.not-upstash',
     );

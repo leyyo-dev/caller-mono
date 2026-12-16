@@ -18,5 +18,9 @@
   "leyyo.caller.RateLimitField#client": "2.0.0",
   "leyyo.caller.RateLimitField#ip": "2.0.0",
   "leyyo.caller.RateLimitField#session": "2.0.0",
-  "leyyo.caller.RateLimitField#user": "2.0.0"
+  "leyyo.caller.RateLimitField#user": "2.0.0",
+  "leyyo.caller.RateLimitRedisLibrary": "2.0.0",
+  "leyyo.caller.RateLimitRedisLibrary#ioredis": "2.0.0",
+  "leyyo.caller.RateLimitRedisLibrary#node-redis": "2.0.0",
+  "leyyo.caller.RateLimitRedisLibrary#upstash": "2.0.0"
 }
