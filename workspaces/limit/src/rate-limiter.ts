@@ -84,8 +84,8 @@ export interface RateLimitRedis {
 /** The client as rate-limiter-flexible takes it. */
 interface StoreClient {
   readonly client: unknown;
-  /** The client has the API of node-redis (`useRedisPackage`). */
-  readonly isNodeRedis: boolean;
+  /** The client has the API of node-redis (`useRedisPackage` of rate-limiter-flexible). */
+  readonly useRedisPackage: boolean;
 }
 
 /** What the counters need of an `@upstash/redis` client. */
@@ -135,7 +135,7 @@ class RateLimiterImpl implements RateLimiter {
     this._redis =
       library === 'upstash'
         ? this._upstashOf(redis.client)
-        : { client: redis.client, isNodeRedis: library === 'node-redis' };
+        : { client: redis.client, useRedisPackage: library === 'node-redis' };
     this._limiters.clear();
   }
 
@@ -162,7 +162,7 @@ class RateLimiterImpl implements RateLimiter {
     }
     const upstash = client as UpstashEval;
     return {
-      isNodeRedis: true,
+      useRedisPackage: true,
       client: {
         eval: (script: string, options: { keys: string[]; arguments: string[] }) =>
           upstash.eval(script, options.keys, options.arguments),
@@ -361,7 +361,7 @@ class RateLimiterImpl implements RateLimiter {
           main: new RateLimiterRedis({
             ...options,
             storeClient: redis.client,
-            useRedisPackage: redis.isNodeRedis,
+            useRedisPackage: redis.useRedisPackage,
             insuranceLimiter: fallback,
           }),
           fallback,
