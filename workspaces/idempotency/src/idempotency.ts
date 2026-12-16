@@ -21,7 +21,12 @@ import {
   type HandlerContext,
   type IoOptions,
 } from '@leyyo/core';
-import { HTTP_REQUEST, HTTP_RESPONSE, type HttpResponseControl } from '@leyyo/common-http';
+import {
+  HTTP_REQUEST,
+  HTTP_RESPONSE,
+  type HttpFile,
+  type HttpResponseControl,
+} from '@leyyo/common-http';
 import { caller, CallerSettings } from '@leyyo/caller';
 import { locks, type Lease } from '@leyyo/lock';
 import { answerCodec, type CapturedAnswer, type StoredAnswer } from './answer-codec.ts';
@@ -311,7 +316,7 @@ class IdempotencyImpl implements Idempotency {
       header === undefined ? this._checked(given, settings) : this._keyOf(given, settings);
     const store = await this._open();
     const id = this._scopeOf(ctx, key);
-    const fingerprint = this._fingerprintOf(ctx);
+    const fingerprint = await this._fingerprintOf(ctx);
     const ttlMs = options.ttlMs ?? settings.ttlMs;
     for (let attempt = 0; attempt < TRIES; attempt++) {
       const found = await store.get(id);
@@ -600,9 +605,9 @@ class IdempotencyImpl implements Idempotency {
   }
 
   /**
-   * The id of a key in the store: SHA-256 of the tenant, the caller (its user, else its client;
-   * never its address), the route and the key. A caller without an identity shares the scope of
-   * the route with every other one.
+   * The id of a key in the store: SHA-256 of the tenant, the caller (its user, else its client,
+   * else its session; never its address), the route and the key. A caller with none of them
+   * shares the scope of the route with every other such caller.
    */
   private _scopeOf(ctx: HandlerContext, key: string): string {
     const tenant = this._tenant?.(ctx);
@@ -611,20 +616,47 @@ class IdempotencyImpl implements Idempotency {
         ? `user:${caller.userId}`
         : caller.clientId !== undefined
           ? `client:${caller.clientId}`
-          : '';
+          : caller.sessionId !== undefined
+            ? `session:${caller.sessionId}`
+            : '';
     const route = `${getFqn(ctx.host) ?? ctx.host.name}#${ctx.member}`;
     return this._sha256(JSON.stringify([tenant ?? '', who, route, key]));
   }
 
   /**
-   * SHA-256 of the request in a normal form: the body and the route parameters of an HTTP call
-   * (object keys sorted, so their order never counts), the raw input of the handler in other calls.
+   * SHA-256 of the request in a normal form: the body, the route parameters and the uploaded files
+   * of an HTTP call (object keys sorted, so their order never counts), the raw input of the
+   * handler in other calls. A file counts with its name, type, size and a SHA-256 of its bytes,
+   * read as a stream; a request without files has the fingerprint it had before files counted.
    */
-  private _fingerprintOf(ctx: HandlerContext): string {
+  private async _fingerprintOf(ctx: HandlerContext): Promise<string> {
     const http = ctx.find(HTTP_REQUEST);
-    const request =
-      http === undefined ? { raw: ctx.raw } : { body: http.body, params: http.params };
+    if (http === undefined) {
+      return this._sha256(JSON.stringify(this._normal({ raw: ctx.raw })));
+    }
+    const files: Record<string, unknown[]> = {};
+    for (const [field, list] of Object.entries(http.files)) {
+      if (list.length > 0) {
+        files[field] = await Promise.all(
+          list.map(async (f) => [f.name, f.type, f.size, await this._digestOf(f)]),
+        );
+      }
+    }
+    const request = {
+      body: http.body,
+      params: http.params,
+      ...(Object.keys(files).length === 0 ? {} : { files }),
+    };
     return this._sha256(JSON.stringify(this._normal(request)));
+  }
+
+  /** SHA-256 of the bytes of an uploaded file, read chunk by chunk. */
+  private async _digestOf(file: HttpFile): Promise<string> {
+    const hash = createHash('sha256');
+    for await (const chunk of file.stream()) {
+      hash.update(chunk);
+    }
+    return hash.digest('hex');
   }
 
   /** A value with its object keys sorted, bytes as base64 and dates as ISO text. */

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-idempotency",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "description": "Caller middleware of the Leyyo platform: the Idempotency-Key header, a repeated call answered with the stored answer of the first, refused while it runs or with another body",
   "keywords": [
     "leyyo",

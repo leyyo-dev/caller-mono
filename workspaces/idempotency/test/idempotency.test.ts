@@ -16,7 +16,7 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { Post } from '@leyyo/common-http';
+import { Post, type HttpFile } from '@leyyo/common-http';
 import { Controller, HTTP_RESPONSE, httpServer, MemoryHttpProvider } from '@leyyo/server';
 import { caller, defineCallerEnricher } from '@leyyo/caller';
 import { LockHost, locks } from '@leyyo/lock';
@@ -36,6 +36,10 @@ const userDef = defineCallerEnricher('test.TestUser', (ctx) => {
   const user = ctx.find(CALL_REQUEST)?.headers['user'];
   if (user !== undefined) {
     caller.set('userId', user);
+  }
+  const session = ctx.find(CALL_REQUEST)?.headers['session'];
+  if (session !== undefined) {
+    caller.set('sessionId', session);
   }
 });
 const TestUser = userDef.factory(() => userDef.decorate());
@@ -424,6 +428,60 @@ describe('scope without an identity', () => {
     const other = await from('203.0.113.9');
     assert.equal(first.status, 201);
     assert.equal(other.headers['Idempotent-Replayed'], 'true');
+    assert.equal(handler.runs, 1);
+  });
+});
+
+describe('scope and request of anonymous callers and uploads (server-453)', () => {
+  test('[caller-t404] a caller without a user or a client is scoped by its session', async () => {
+    await open();
+    await post('k-s', undefined, { session: 's1' });
+    assert.equal(
+      (await post('k-s', undefined, { session: 's1' })).headers['Idempotent-Replayed'],
+      'true',
+    );
+    const other = await post('k-s', undefined, { session: 's2' });
+    assert.equal(other.headers['Idempotent-Replayed'], undefined);
+    // A user comes before the session: the same user in another session keeps its keys.
+    await post('k-u', undefined, { user: 'u1', session: 's1' });
+    assert.equal(
+      (await post('k-u', undefined, { user: 'u1', session: 's2' })).headers['Idempotent-Replayed'],
+      'true',
+    );
+    assert.equal(handler.runs, 3);
+  });
+
+  test('[caller-t405] uploaded files are part of the request: other bytes under the same key are a 422', async () => {
+    await open();
+    const file = (text: string, name = 'bill.txt'): HttpFile => {
+      const bytes = new TextEncoder().encode(text);
+      return {
+        name,
+        type: 'text/plain',
+        size: bytes.byteLength,
+        arrayBuffer: () => Promise.resolve(bytes.buffer),
+        stream: () =>
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(bytes);
+              controller.close();
+            },
+          }),
+      };
+    };
+    const upload = (bill: HttpFile): ReturnType<MemoryHttpProvider['inject']> =>
+      server.inject({
+        method: 'POST',
+        path: '/orders/main',
+        headers: { 'idempotency-key': 'k-f' },
+        body: { item: 'tyre', qty: 2 },
+        files: { bill: [bill] },
+      });
+    assert.equal((await upload(file('alpha'))).status, 201);
+    assert.equal((await upload(file('alpha'))).headers['Idempotent-Replayed'], 'true');
+    // The same size and name, other bytes.
+    assert.equal((await upload(file('gamma'))).status, 422);
+    assert.equal((await upload(file('alpha', 'other.txt'))).status, 422);
     assert.equal(handler.runs, 1);
   });
 });

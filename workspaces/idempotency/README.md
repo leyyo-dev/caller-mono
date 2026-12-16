@@ -84,11 +84,14 @@ corrected body under the same key runs. A 5xx frees the key, so a retry after a 
 after a side effect runs it again; keep such work behind an outbox or make it idempotent itself.
 
 - **Scope.** A key belongs to the tenant (when `useTenant` is set), the caller (`caller.userId`,
-  else `caller.clientId`, of `@leyyo/caller`; never the IP) and the route (caller-t255, caller-t348). A caller without an
-  identity shares the keys of the route with every other one. The store keeps only a SHA-256 of
+  else `caller.clientId`, else `caller.sessionId`, of `@leyyo/caller`; never the IP) and the route
+  (caller-t255, caller-t348, caller-t404). A caller with none of them shares the keys of the route
+  with every other such caller. The store keeps only a SHA-256 of
   the scope and the key.
 - **The request** is told apart by a SHA-256 of its body and route parameters, object keys sorted,
-  so the order of the fields never counts (caller-t248). Uploaded files are not part of it. They are read from
+  so the order of the fields never counts (caller-t248). Uploaded files are part of it: each with
+  its name, type, size and a SHA-256 of its bytes, so a repeat with another file is a 422, not the
+  first answer (caller-t405); a keyed upload is therefore read once more, as a stream. They are read from
   `HTTP_REQUEST` of `@leyyo/common-http`, and the answer is captured through its `HTTP_RESPONSE`,
   so the package depends on the HTTP contract, not on `@leyyo/server`.
 - **The key** may be sent as the draft writes it, a quoted sf-string (`Idempotency-Key: "8e03"`),
