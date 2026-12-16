@@ -139,6 +139,36 @@ describe('limits', () => {
     assert.equal(counts.size, 2);
   });
 
+  test('[caller-t402] an Upstash client keeps the counters: one EVAL per call', async () => {
+    const counts = new Map<string, number>();
+    rateLimiter.useRedis({
+      isUpstash: true,
+      client: {
+        // As @upstash/redis takes it: the keys and the arguments as lists.
+        eval: (script: string, keys: string[], args: string[]): Promise<[number, number]> => {
+          assert.match(script, /incrby/);
+          const key = keys[0] ?? '';
+          const count = (counts.get(key) ?? 0) + Number(args[0]);
+          counts.set(key, count);
+          return Promise.resolve([count, 60_000]);
+        },
+      },
+    });
+    const options = { bucket: 'up', points: 1, windowMs: 60_000 };
+    assert.equal((await call(options)).error, undefined);
+    assert.ok((await call(options)).error instanceof TooManyRequestsError);
+    testMatch.same([...counts.values()], [2]);
+  });
+
+  test('[caller-t403] isUpstash with a client that has no eval is a developer error', () => {
+    assert.throws(
+      () => {
+        rateLimiter.useRedis({ isUpstash: true, client: { get: () => undefined } });
+      },
+      (e: unknown) => e instanceof DeveloperError && e.code === 'leyyo.caller.limit.not-upstash',
+    );
+  });
+
   test('[caller-t202] a Redis that does not answer in redisTimeoutMs never holds the call; the instance counts it', async () => {
     const lines = logger.$testCapture();
     rateLimiter.settings.configure({ redisTimeoutMs: 20 });

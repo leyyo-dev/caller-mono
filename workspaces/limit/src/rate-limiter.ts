@@ -1,4 +1,10 @@
-import { logger, testResets, TooManyRequestsError, type HandlerContext } from '@leyyo/core';
+import {
+  DeveloperError,
+  logger,
+  testResets,
+  TooManyRequestsError,
+  type HandlerContext,
+} from '@leyyo/core';
 import { caller, CallerSettings, ipAddress } from '@leyyo/caller';
 import { HTTP_RESPONSE } from '@leyyo/server';
 import {
@@ -63,11 +69,25 @@ export interface RateLimitOptions {
   readonly delayMs?: number;
 }
 
-/** A Redis client the counters are kept in: ioredis, or node-redis with `isNodeRedis`. */
+/**
+ * A Redis client the counters are kept in: ioredis, node-redis with `isNodeRedis`, or Upstash
+ * Redis over REST with `isUpstash` (`@upstash/redis`, the `native` of a `CacheUpstash` of
+ * `@leyyo/cache-upstash`), for runtimes without a socket (edge, serverless).
+ */
 export interface RateLimitRedis {
   readonly client: unknown;
   /** The client is of the `redis` package (node-redis), not ioredis. */
   readonly isNodeRedis?: boolean;
+  /**
+   * The client is of `@upstash/redis` (`eval(script, keys, args)`), created with
+   * `automaticDeserialization: false` or not: the counter answers numbers either way.
+   */
+  readonly isUpstash?: boolean;
+}
+
+/** What the counters need of an `@upstash/redis` client. */
+interface UpstashEval {
+  eval(script: string, keys: string[], args: string[]): Promise<unknown>;
 }
 
 /** Counts the calls of each caller and refuses or slows the ones over the limit. */
@@ -108,8 +128,39 @@ class RateLimiterImpl implements RateLimiter {
   }
 
   useRedis(redis: RateLimitRedis): void {
-    this._redis = redis;
+    this._redis = redis.isUpstash === true ? this._upstashOf(redis.client) : redis;
     this._limiters.clear();
+  }
+
+  /**
+   * An `@upstash/redis` client as the node-redis client the counters take: the counter of a call
+   * is one `EVAL` (its windows are a second or longer), which node-redis sends as
+   * `eval(script, { keys, arguments })`.
+   * @throws {DeveloperError} `leyyo.caller.limit.not-upstash` for a client without `eval`.
+   */
+  private _upstashOf(client: unknown): RateLimitRedis {
+    if (
+      typeof client !== 'object' ||
+      client === null ||
+      typeof (client as Partial<UpstashEval>).eval !== 'function'
+    ) {
+      throw new DeveloperError(
+        'leyyo.caller.limit.not-upstash',
+        'The client is no Upstash client',
+        {
+          hint: 'useRedis({ client, isUpstash: true }) takes a Redis of @upstash/redis, which runs a script as eval(script, keys, args).',
+          fix: "Give new Redis({ url, token }) of @upstash/redis, or cache.get('<name>').native of a CacheUpstash; for ioredis or node-redis leave isUpstash out.",
+        },
+      );
+    }
+    const upstash = client as UpstashEval;
+    return {
+      isNodeRedis: true,
+      client: {
+        eval: (script: string, options: { keys: string[]; arguments: string[] }) =>
+          upstash.eval(script, options.keys, options.arguments),
+      },
+    };
   }
 
   async consume(ctx: HandlerContext, given?: RateLimitOptions): Promise<void> {
