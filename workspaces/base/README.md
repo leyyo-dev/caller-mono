@@ -112,6 +112,18 @@ name)` reads a header or its query stand-in, `CallerSettings` holds a config sec
 settings given in code, `LruCache` keeps costly results (at most `maxSize`, 1,000 by default; the entries it forgets are counted in `evicted`). `defineCallerEnricher(fqn, enrich, { isReplacedByGateway: true })`
 defines one whose fields the gateway's header carries.
 
+## Stored answers
+
+`answerCodecs.of(purpose)` turns the answer of a call into JSON a store keeps and back: the result
+(none, bytes, or JSON), the status, content type and headers the handler set, or the 4xx error it
+threw with the headers it asked for. `@Idempotent` of `@leyyo/caller-idempotency` keeps its answers
+with it (`leyyo.caller.idempotency`), the response cache of `@leyyo/caller-cache` too
+(`leyyo.caller.cache`). Fields marked `@Pii` or `@Secret` are sealed with `@leyyo/protect` for the
+purpose, so a store never holds personal data in clear; without a loaded key ring such an answer is
+refused (`leyyo.caller.answer.no-protection`). `NEVER_KEPT_HEADERS` (`set-cookie`,
+`authorization`) are never kept, whatever a setting names: a stored answer goes to whoever asks for
+it again.
+
 ## IP addresses
 
 `ipAddress` gives an IP address the one form every caller package compares (`caller.ip`, the rate

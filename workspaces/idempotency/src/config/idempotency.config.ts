@@ -1,13 +1,8 @@
 import { Config, DeveloperError, Field } from '@leyyo/core';
+import { NEVER_KEPT_HEADERS } from '@leyyo/caller';
 
 /** A header name: a token of RFC 9110. */
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-
-/**
- * The headers never kept with an answer, in lower case: a replay would hand one caller's cookie or
- * credentials to another (caller-356).
- */
-export const NEVER_KEPT_HEADERS: readonly string[] = ['set-cookie', 'authorization'];
 
 /**
  * Idempotent routes (`@Idempotent`): how long a key is kept, how long a running call holds it, and

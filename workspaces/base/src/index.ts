@@ -10,6 +10,14 @@ export { CallerSettings, type CallerOptions } from './settings.ts';
 export { CALLER_CONTEXTS, defineCallerEnricher, type CallerEnricherOptions } from './enricher.ts';
 export { callerGatewaySwitch, type CallerGatewaySwitch } from './gateway-switch.ts';
 export { LruCache } from './lru-cache.ts';
+export {
+  answerCodecs,
+  NEVER_KEPT_HEADERS,
+  type AnswerCodec,
+  type AnswerCodecs,
+  type CapturedAnswer,
+  type StoredAnswer,
+} from './answer-codec.ts';
 export { ipAddress, type IpAddress } from './ip-address.ts';
 export {
   sessionChanges,

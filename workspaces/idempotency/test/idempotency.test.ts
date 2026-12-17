@@ -20,7 +20,9 @@ import { Post, type HttpFile } from '@leyyo/common-http';
 import { Controller, HTTP_RESPONSE, httpServer, MemoryHttpProvider } from '@leyyo/server';
 import { caller, defineCallerEnricher } from '@leyyo/caller';
 import { LockHost, locks } from '@leyyo/lock';
-import { answerCodec } from '../src/answer-codec.ts';
+import { answerCodecs } from '@leyyo/caller';
+
+const answerCodec = answerCodecs.of('leyyo.caller.idempotency');
 import { fakeLockClock, type FakeLockClock } from '@leyyo/lock-testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
 import {
@@ -122,6 +124,24 @@ class OrderController {
         email: 'a@b.example',
       }),
     );
+  }
+
+  @Post('/:shop/charge')
+  @Idempotent({ keepServerErrors: true })
+  @Input(OrderInput)
+  @Output(OrderDto)
+  async charge(input: OrderInput): Promise<OrderDto> {
+    handler.runs++;
+    await handler.gate;
+    if (handler.fail !== undefined) {
+      throw handler.fail();
+    }
+    return Object.assign(new OrderDto(), {
+      id: 'o-c',
+      item: input.item,
+      qty: input.qty,
+      email: 'a@b.example',
+    });
   }
 
   @Post('/:shop/strict')
@@ -360,6 +380,18 @@ describe('failures', () => {
     assert.equal(again.status, 201);
     assert.equal(again.headers['Idempotent-Replayed'], undefined);
     assert.equal(handler.runs, 2);
+  });
+
+  test('[caller-t406] with keepServerErrors a 5xx is kept: the repeat gets it again, unrun', async () => {
+    await open();
+    handler.fail = () => new InternalServerError();
+    const first = await post('k-10', undefined, {}, '/orders/main/charge');
+    handler.fail = undefined;
+    const again = await post('k-10', undefined, {}, '/orders/main/charge');
+    assert.equal(first.status, 500);
+    assert.equal(again.status, 500);
+    assert.equal(again.headers['Idempotent-Replayed'], 'true');
+    assert.equal(handler.runs, 1);
   });
 
   test('[caller-t252] a 4xx is kept: the repeat gets the same error without running the handler', async () => {

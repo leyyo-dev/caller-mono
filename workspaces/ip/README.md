@@ -108,6 +108,17 @@ proxy, in `X-Forwarded-For` or `Forwarded` (RFC 7239): `for=192.0.2.60;proto=htt
 - An `unknown` or obfuscated (`for=_hidden`) node, an element without `for` and a malformed
   element are hops that are not trusted: when the walk reaches one, the address is unknown and
   `caller.ip` stays unset.
+
+**The scheme** (security-7). Behind an ingress that ends TLS the socket of the service is plain
+HTTP for a call the client made over HTTPS. When the package is imported it registers
+`ipResolver.forwardedTls` with `requestTls` of `@leyyo/core`: when the connection's address is a
+trusted proxy, the scheme is the last entry of `X-Forwarded-Proto` (read with `X-Forwarded-For`) or
+the `proto` of the last element of `Forwarded`, the one the nearest proxy wrote; when both are read
+and they disagree, or the peer is no trusted proxy, the transport's own `CallRequest.isTls` counts
+(caller-t407). `@leyyo/security-basic` refuses Basic credentials that came in plain text by it.
+Make the nearest proxy write the scheme the client used (nginx ingress behind a load balancer:
+`use-forwarded-headers`), not its own.
+
 - `Forwarded` is split at every `,` and `;`, also inside quotes (a node never holds them): a quote
   the client leaves open cannot swallow the element its proxy appends (caller-t144).
 

@@ -339,7 +339,7 @@ proposal; built the same day).
   are encrypted with `@leyyo/protect` (purpose `leyyo.caller.idempotency`, one payload per field)
   and decrypted on the replay. `@leyyo/protect` is an optional peer found on `globalThis`, as in
   `@leyyo/caller-cookie`; an answer with such fields and no loaded key ring is sent, not stored
-  (`leyyo.caller.idempotency.no-protection` logged), so a repeat runs again.
+  (`leyyo.caller.answer.no-protection` logged), so a repeat runs again.
 - **The store contract** is small, so a store of system records can carry it: `now()`, `get`,
   `insert` if absent, `update` and `remove` by revision, each record with its time to live by the
   store's clock (`CALLER_IDEMPOTENCY_TTL_MS`, 24 h; `@Idempotent({ ttlMs })` per route). Never

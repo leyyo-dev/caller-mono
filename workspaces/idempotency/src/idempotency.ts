@@ -27,9 +27,14 @@ import {
   type HttpFile,
   type HttpResponseControl,
 } from '@leyyo/common-http';
-import { caller, CallerSettings } from '@leyyo/caller';
+import {
+  answerCodecs,
+  caller,
+  CallerSettings,
+  type CapturedAnswer,
+  type StoredAnswer,
+} from '@leyyo/caller';
 import { locks, type Lease } from '@leyyo/lock';
-import { answerCodec, type CapturedAnswer, type StoredAnswer } from './answer-codec.ts';
 import { CallerIdempotencyConfig } from './config/idempotency.config.ts';
 import { IDEMPOTENCY_KEY_TYPE, PRINTABLE } from './idempotency-key.ts';
 import { IdempotencyKeyInvalidError } from './errors/idempotency-key-invalid.error.ts';
@@ -66,6 +71,13 @@ export interface IdempotentOptions {
   readonly ttlMs?: number;
   /** A call without the key is refused with 400 (`IdempotencyKeyMissingError`); off by default. */
   readonly required?: boolean;
+  /**
+   * Keeps a 5xx answer too, so a repeat gets it again instead of running the handler a second
+   * time; off by default, when a 5xx frees the key. For a route whose side effect may be done before
+   * it fails (a payment charged, then a 500 of the database), where a second run would do it again
+   * and a caller should look the outcome up instead (caller-360). A stream is never kept.
+   */
+  readonly keepServerErrors?: boolean;
 }
 
 /** Reads the tenant of a call, for the scope of its keys; `undefined` without one. */
@@ -180,6 +192,9 @@ const REPLAYED = 'Idempotent-Replayed';
 const CACHE_STATUS = 'Cache-Status';
 
 const log = logger.named('leyyo.caller.Idempotency');
+
+/** The codec of the stored answers; their personal fields are sealed for this purpose. */
+const answerCodec = answerCodecs.of('leyyo.caller.idempotency');
 
 /** Whether a handler's result is a stream (an async iterable). */
 function isStream(value: unknown): boolean {
@@ -357,7 +372,13 @@ class IdempotencyImpl implements Idempotency {
         await this._release(lease);
         continue;
       }
-      return this._run(ctx, { id, revision, fingerprint, ttlMs, lease }, call, settings);
+      const keepsServerErrors = options.keepServerErrors === true;
+      return this._run(
+        ctx,
+        { id, revision, fingerprint, ttlMs, lease, keepsServerErrors },
+        call,
+        settings,
+      );
     }
     throw this._running(settings.retryAfterSeconds);
   }
@@ -370,7 +391,7 @@ class IdempotencyImpl implements Idempotency {
 
   /**
    * Runs the handler under the lease and keeps its answer: a success or a 4xx is stored, a 5xx
-   * (and an answer that cannot be stored) frees the key.
+   * too with `keepServerErrors`, else it frees the key, as does an answer that cannot be stored.
    */
   private async _run(
     ctx: HandlerContext,
@@ -380,6 +401,7 @@ class IdempotencyImpl implements Idempotency {
       readonly fingerprint: string;
       readonly ttlMs: number;
       readonly lease: Lease;
+      readonly keepsServerErrors: boolean;
     },
     call: () => Promise<unknown>,
     settings: Readonly<CallerIdempotencyConfig>,
@@ -392,11 +414,12 @@ class IdempotencyImpl implements Idempotency {
         result = await call();
       } catch (e) {
         const status = answerCodec.statusOf(e);
-        await this._finish(held, status >= 500 ? undefined : answerCodec.ofError(e, status));
+        const isKept = status < 500 || held.keepsServerErrors;
+        await this._finish(held, isKept ? answerCodec.ofError(e, status) : undefined);
         throw e;
       }
       const answered = captured?.answer();
-      if (isStream(result) || (answered?.status ?? 0) >= 500) {
+      if (isStream(result) || ((answered?.status ?? 0) >= 500 && !held.keepsServerErrors)) {
         // A stream has no answer to keep, and a 5xx the handler set itself frees the key.
         await this._finish(held, undefined);
         return result;

@@ -1,6 +1,6 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, ConfigLoadError, registry } from '@leyyo/core';
+import { config, ConfigLoadError, registry, requestTls } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { caller } from '@leyyo/caller';
 import { CallerIp, ipResolver, proxyAddr } from '@leyyo/caller-ip';
@@ -9,6 +9,51 @@ import { enrich, inCall } from '../../../test/support.ts';
 afterEach(() => {
   config.$testReset();
   ipResolver.settings.$testReset();
+});
+
+describe('ipResolver.forwardedTls', () => {
+  test('[caller-t407] reads the scheme only from a trusted proxy, the entry the nearest one wrote', () => {
+    assert.equal(ipResolver.forwardedTls('10.0.0.1', { 'x-forwarded-proto': 'https' }), undefined);
+    ipResolver.settings.configure({ trustedProxies: ['10.0.0.0/8'] });
+    assert.equal(ipResolver.forwardedTls('10.0.0.1', { 'x-forwarded-proto': 'https' }), true);
+    assert.equal(
+      ipResolver.forwardedTls('10.0.0.1', { 'x-forwarded-proto': 'https, http' }),
+      false,
+    );
+    assert.equal(
+      ipResolver.forwardedTls('203.0.113.7', { 'x-forwarded-proto': 'https' }),
+      undefined,
+    );
+    assert.equal(ipResolver.forwardedTls('10.0.0.1', {}), undefined);
+    assert.equal(
+      requestTls.of({
+        headers: { 'x-forwarded-proto': 'https' },
+        query: {},
+        peer: '10.0.0.1',
+        isTls: false,
+      }),
+      true,
+    );
+    assert.equal(
+      requestTls.of({
+        headers: { 'x-forwarded-proto': 'https' },
+        query: {},
+        peer: '203.0.113.7',
+        isTls: false,
+      }),
+      false,
+    );
+    ipResolver.settings.configure({
+      trustedProxies: ['10.0.0.0/8'],
+      forwardedHeaders: ['X-Forwarded-For', 'Forwarded'],
+    });
+    const both = { 'x-forwarded-proto': 'https', forwarded: 'for=1.1.1.1;proto=https' };
+    assert.equal(ipResolver.forwardedTls('10.0.0.1', both), true);
+    assert.equal(
+      ipResolver.forwardedTls('10.0.0.1', { ...both, forwarded: 'for=1.1.1.1;proto=http' }),
+      undefined,
+    );
+  });
 });
 
 describe('ipResolver.resolve', () => {

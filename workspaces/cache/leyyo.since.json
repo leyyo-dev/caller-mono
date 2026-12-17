@@ -1,0 +1,8 @@
+{
+  "leyyo.caller.CallerCacheConfig": "2.0.0",
+  "leyyo.caller.CallerCacheConfig.cacheName": "2.0.0",
+  "leyyo.caller.CallerCacheConfig.keptHeaders": "2.0.0",
+  "leyyo.caller.CallerCacheConfig.maxAgeSeconds": "2.0.0",
+  "leyyo.caller.CallerCacheConfig.maxEntries": "2.0.0",
+  "leyyo.caller.CallerCacheConfig.ttlMs": "2.0.0"
+}

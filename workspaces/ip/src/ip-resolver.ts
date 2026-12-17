@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import type { IncomingMessage } from 'node:http';
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, requestTls } from '@leyyo/core';
 import { CallerSettings, ipAddress, LruCache } from '@leyyo/caller';
 import type * as geoipLite from 'geoip-lite';
 import proxyAddr from 'proxy-addr';
@@ -55,6 +55,17 @@ export interface IpResolver {
    */
   resolve(peer: string, headers: Readonly<Record<string, string>>): string | undefined;
   /**
+   * Whether the client reached the proxies over TLS, as a trusted proxy states it (security-7):
+   * the last entry of `X-Forwarded-Proto` or the `proto` of the last element of `Forwarded`
+   * (RFC 7239), read like the addresses by `forwardedHeaders`, the entry the nearest proxy wrote.
+   * `undefined` when the connection's own address is no trusted proxy (a client's header never
+   * counts), when no proxy stated a scheme, or when both headers are read and disagree; then
+   * `requestTls` of `@leyyo/core` takes the transport's own. Registered with `requestTls` when
+   * the package is imported, so `@leyyo/security-basic` refuses plain text behind an ingress too.
+   * @see RFC 7239
+   */
+  forwardedTls(peer: string, headers: Readonly<Record<string, string>>): boolean | undefined;
+  /**
    * Whether the address is in the known and VPN lists; the address and the lists are compared in
    * the form of `ipAddress.normalize`.
    * @throws {DeveloperError} `leyyo.caller.ip.invalid-address` for a malformed list entry.
@@ -100,6 +111,26 @@ class IpResolverImpl implements IpResolver {
       return this._plain(peer);
     }
     return xff !== undefined ? byXff : forwarded !== undefined ? byForwarded : this._plain(peer);
+  }
+
+  forwardedTls(peer: string, headers: Readonly<Record<string, string>>): boolean | undefined {
+    const settings = this.settings.current;
+    if (settings === undefined || settings.trustedProxies.length === 0) {
+      return undefined;
+    }
+    if (!this._matcher(settings.trustedProxies)(this._plain(peer) ?? peer, 0)) {
+      return undefined;
+    }
+    const read = this._forwardedHeaders(settings.forwardedHeaders);
+    const proto = read.has('x-forwarded-for') ? headers['x-forwarded-proto'] : undefined;
+    const forwarded = read.has('forwarded') ? headers['forwarded'] : undefined;
+    const byProto = proto === undefined ? undefined : proto.split(',').at(-1)?.trim();
+    const byForwarded = forwarded === undefined ? undefined : this._forwardedProto(forwarded);
+    if (byProto !== undefined && byForwarded !== undefined && byProto !== byForwarded) {
+      return undefined;
+    }
+    const scheme = (byProto ?? byForwarded)?.toLowerCase();
+    return scheme === 'https' ? true : scheme === 'http' ? false : undefined;
   }
 
   classify(ip: string): IpKind {
@@ -168,6 +199,18 @@ class IpResolverImpl implements IpResolver {
     });
   }
 
+  /** The `proto` of the last element of a `Forwarded` value (RFC 7239), unquoted. */
+  private _forwardedProto(value: string): string | undefined {
+    const last = value.split(',').at(-1) ?? '';
+    for (const pair of last.split(';')) {
+      const proto = /^proto\s*=(.*)$/i.exec(pair.trim())?.[1]?.trim();
+      if (proto !== undefined) {
+        return proto.replace(/^"(.*)"$/, '$1').toLowerCase();
+      }
+    }
+    return undefined;
+  }
+
   /** The address of a `for` node (`192.0.2.43`, `"192.0.2.43:4711"`, `"[2001:db8::1]:4711"`). */
   private _node(raw: string): string | undefined {
     let node = raw;
@@ -233,3 +276,8 @@ class IpResolverImpl implements IpResolver {
 
 /** The address of the caller, also outside a call: `ipResolver.classify('10.0.0.7')`. */
 export const ipResolver: IpResolver = new IpResolverImpl();
+
+// The scheme a trusted proxy states is what `requestTls` reads first (security-7).
+requestTls.useProxyResolver((request) =>
+  request.peer === undefined ? undefined : ipResolver.forwardedTls(request.peer, request.headers),
+);

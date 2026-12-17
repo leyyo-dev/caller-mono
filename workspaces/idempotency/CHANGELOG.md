@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.21 (2026-12-17)
+
+Shared answer codec, @leyyo/caller-cache, forwardedTls
+
 ## 0.1.20 (2026-12-16)
 
 Idempotency: anonymous callers scoped by session; uploaded files in the fingerprint (server-453)

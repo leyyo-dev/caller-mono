@@ -64,15 +64,15 @@ pay(input: PaymentInput): Promise<PaymentDto> { ... }
 
 ## What a call gets
 
-| Call                                                 | Answer                                                                |
-| ---------------------------------------------------- | --------------------------------------------------------------------- |
-| no key                                               | runs as usual; 400 `IdempotencyKeyMissingError` with `required: true` |
-| a key that is empty, too long or not printable ASCII | 400 `IdempotencyKeyInvalidError`                                      |
-| a new key                                            | runs; a success or a 4xx is kept, a 5xx frees the key                 |
-| the key again, same body and route parameters        | the kept answer: status, kept headers, body (or the same 4xx error)   |
-| the key again, another body or route parameters      | 422 `IdempotencyKeyReusedError`                                       |
-| the key again while the first call runs              | 409 `IdempotencyKeyRunningError`, `Retry-After`                       |
-| the key of a call whose pod died                     | taken over once the lease of the dead call ended, and run             |
+| Call                                                 | Answer                                                                           |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------- |
+| no key                                               | runs as usual; 400 `IdempotencyKeyMissingError` with `required: true`            |
+| a key that is empty, too long or not printable ASCII | 400 `IdempotencyKeyInvalidError`                                                 |
+| a new key                                            | runs; a success or a 4xx is kept, a 5xx frees the key (`keepServerErrors`: kept) |
+| the key again, same body and route parameters        | the kept answer: status, kept headers, body (or the same 4xx error)              |
+| the key again, another body or route parameters      | 422 `IdempotencyKeyReusedError`                                                  |
+| the key again while the first call runs              | 409 `IdempotencyKeyRunningError`, `Retry-After`                                  |
+| the key of a call whose pod died                     | taken over once the lease of the dead call ended, and run                        |
 
 A replay carries `Idempotent-Replayed: true`, the key header as it came and
 `Cache-Status: leyyo-idempotency; hit` (RFC 9211).
@@ -82,6 +82,9 @@ Only what the handler answers is kept. An input that fails its checks (422
 kept: the same invalid body answers the same error again without `Idempotent-Replayed`, and a
 corrected body under the same key runs. A 5xx frees the key, so a retry after a failure that came
 after a side effect runs it again; keep such work behind an outbox or make it idempotent itself.
+Where that is not possible, `@Idempotent({ keepServerErrors: true })` keeps the 5xx too: a repeat
+gets the same error with `Idempotent-Replayed: true` and the handler is not run again, so the
+caller looks the outcome up instead of charging twice (caller-t406). A stream is never kept.
 
 - **Scope.** A key belongs to the tenant (when `useTenant` is set), the caller (`caller.userId`,
   else `caller.clientId`, else `caller.sessionId`, of `@leyyo/caller`; never the IP) and the route
@@ -105,7 +108,7 @@ after a side effect runs it again; keep such work behind an outbox or make it id
 - **Personal data.** Fields of the answer marked `@Pii` or `@Secret` are encrypted with
   `@leyyo/protect` before they reach the store, and decrypted on the replay. Set up
   `@leyyo/protect` for routes whose answers hold them; without a loaded key ring such an answer is
-  sent but not kept (logged as `leyyo.caller.idempotency.no-protection`), so a repeat runs again.
+  sent but not kept (logged as `leyyo.caller.answer.no-protection`), so a repeat runs again.
 - **Running calls** are held by a lease of `@leyyo/lock` (`CALLER_IDEMPOTENCY_LEASE_MS`), renewed
   while the handler runs. A handler that runs longer than a lease whose renewals failed loses the
   key to the next call; its own answer is then not written over the newer one.
@@ -236,4 +239,5 @@ cache name that is not a token of RFC 9110, or a number below 1, fails the confi
 | `IdempotencyKeyRunningError` | 409    | the first call with the key still runs            |
 
 Developer errors: `leyyo.caller.idempotency.memory-refused`, `name-taken`, `invalid-name`,
-`unknown`, `no-protection`, `invalid-header`, `invalid-number`; and those of `@leyyo/lock`.
+`unknown`, `invalid-header`, `invalid-number`; `leyyo.caller.answer.no-protection` of the answer
+codec of `@leyyo/caller`; and those of `@leyyo/lock`.
