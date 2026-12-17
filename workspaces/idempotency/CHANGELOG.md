@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.22 (2026-12-17)
+
+Commit the shared answer codec; raise the @leyyo/caller floor
+
 ## 0.1.21 (2026-12-17)
 
 Shared answer codec, @leyyo/caller-cache, forwardedTls
