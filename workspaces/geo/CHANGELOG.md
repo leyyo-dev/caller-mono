@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-23)
+
+caller-geo: needs @leyyo/caller-types 2.0.5 for the wide types
+
 ## 2.0.22 (2026-12-23)
 
 caller-geo: wideFiller fills the values of MoneyWide, UnitWide and DateWide on the backend and drops what a client sent (doc-222)
