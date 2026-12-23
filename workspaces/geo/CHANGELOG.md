@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-23)
+
+caller-geo: wideFiller fills the values of MoneyWide, UnitWide and DateWide on the backend and drops what a client sent (doc-222)
+
 ## 2.0.21 (2026-12-14)
 
 Name the external standards the code follows with @see tags (common-155)

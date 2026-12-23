@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { getFqn } from '@leyyo/core';
+import { BaseError, DeveloperError, getFqn } from '@leyyo/core';
+import * as pkg from '@leyyo/caller-geo';
 import {
   CountryCodeItems,
   CurrencyCodeItems,
@@ -78,6 +79,30 @@ describe('country codes', () => {
     const texts = en['leyyo.caller.CountryCode'] ?? {};
     for (const value of CountryCodeItems) {
       assert.equal(typeof texts[value] === 'string' && texts[value] !== '', true, value);
+    }
+  });
+});
+
+describe('error texts', () => {
+  test('[caller-t425] every exported error class has a text', () => {
+    const texts = en['leyyo.caller.error'] ?? {};
+    const exported: unknown[] = Object.values(pkg);
+    const errors = exported.filter(
+      (v): v is typeof BaseError =>
+        typeof v === 'function' &&
+        v.prototype instanceof BaseError &&
+        !(v.prototype instanceof DeveloperError),
+    );
+    testMatch.same(errors.map((e) => e.name).sort(), [
+      'InvalidWideValueError',
+      'WideRateMissingError',
+    ]);
+    for (const error of errors) {
+      assert.equal(
+        typeof texts[error.name] === 'string' && texts[error.name] !== '',
+        true,
+        error.name,
+      );
     }
   });
 });

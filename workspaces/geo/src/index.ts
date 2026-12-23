@@ -1,7 +1,19 @@
 import './guard.ts';
 export { TimeZoneItems } from './literals.ts';
 
-export type { Country, Currency, Geo, TimeZone } from './types.ts';
+export type {
+  Country,
+  Currency,
+  DateWideFill,
+  Geo,
+  MoneyWideFill,
+  TimeZone,
+  UnitWideFill,
+  WideFiller,
+  WideRateSource,
+  WideUnitFactor,
+  WideUnitLookup,
+} from './types.ts';
 // The literals of @leyyo/caller-types, so a backend imports them from one place.
 export {
   CountryCodeItems,
@@ -11,7 +23,10 @@ export {
   type CurrencyCode,
   type ExchangeCurrency,
 } from '@leyyo/caller-types';
+export { InvalidWideValueError } from './errors/invalid-wide-value.error.ts';
+export { WideRateMissingError } from './errors/wide-rate-missing.error.ts';
 export { geo } from './geo.ts';
+export { wideFiller } from './wide-filler.ts';
 export { IsCountry, IsCurrency, IsTimeZone } from './rules.ts';
 export { default as countriesAndTimezones } from 'countries-and-timezones';
 export { default as countryToCurrency } from 'country-to-currency';

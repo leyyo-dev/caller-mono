@@ -661,3 +661,47 @@ it.
   stored or passed on.
 
 **caller-u295** caller-t288, caller-t289, caller-t290, caller-t291
+
+## The other currencies, units and zones of a value, filled on save (`wideFiller`, 2026-12-23)
+
+**Situation.** An order is entered as 1250.50 TRY, 3 km, due at 01:30 in Istanbul; the list shows
+it in USD and EUR, in miles, in New York time, and a report sums `values.USD`. A front end that
+sends those numbers itself can send any number.
+
+**In NestJS.** Nothing built in; each service multiplies by a rate with `Math.round(x * 100) / 100`
+(1.005 becomes 1.00) and formats zones with a date library of its choice.
+
+**What Leyyo offers.** `wideFiller.fillMoney`, `fillUnit` and `fillDate` of `@leyyo/caller-geo`
+take the value as the client sent it, drop its `values`, and fill them again: the amount in the
+`selected` currencies at the rates the service gives, the units from its unit lookup, the moment in
+the IANA zones.
+
+**What it brings.**
+
+- A client cannot set a derived value: whatever `values` it sent is never read.
+- Money is converted in exact decimals and rounded once, half away from zero, to the minor unit of
+  each currency (ISO 4217: `JPY` 0, `KWD` 3); no service repeats the float mistake.
+- The offset of a zone is the one it has at that moment, daylight saving time included, from the
+  engine's own time zone data.
+
+**caller-u426** caller-t416, caller-t417, caller-t418, caller-t420, caller-t422, caller-t423
+
+## A wide value that cannot be filled is refused, by kind (`wideFiller`, 2026-12-23)
+
+**Situation.** A client sends `"try"` as the currency, `+03:00` as the time zone or 30 February as
+the day; the rate service has no rate for a currency yet; a developer lists a unit in `selected`
+that the lookup lacks.
+
+**In NestJS.** Each service decides; often a `NaN` or `Invalid Date` is stored.
+
+**What Leyyo offers.** One error class per kind: `InvalidWideValueError` (422) with the widget and
+the part that is wrong, `WideRateMissingError` (503) with the two currencies, and a
+`DeveloperError` with a fix for a wrong `selected`, `precision` or unit factor.
+
+**What it brings.**
+
+- Nothing half-filled is stored: a value is filled whole or the save fails.
+- The user's mistake, the missing rate and the developer's mistake are told apart by class, and the
+  error never carries the entered value.
+
+**caller-u427** caller-t419, caller-t421, caller-t424, caller-t425

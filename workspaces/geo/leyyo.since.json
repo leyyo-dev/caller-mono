@@ -2,5 +2,7 @@
   "leyyo.caller.CountryCode": "2.0.0",
   "leyyo.caller.CurrencyCode": "2.0.0",
   "leyyo.caller.ExchangeCurrency": "2.0.0",
-  "leyyo.caller.TimeZone": "2.0.0"
+  "leyyo.caller.InvalidWideValueError": "2.0.0",
+  "leyyo.caller.TimeZone": "2.0.0",
+  "leyyo.caller.WideRateMissingError": "2.0.0"
 }
