@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import {
   asl,
   backgroundWork,
+  config,
   deployment,
   DeveloperError,
   developerWarnings,
@@ -496,7 +497,6 @@ class SessionsImpl implements Sessions {
       );
     if (entry.isMemory && !entry.isChecked) {
       this._checkMemory(entry, settings);
-      entry.isChecked = true;
     }
     const store = entry.store;
     if (this._stopSweeps === undefined && !this._isClosed && settings.sweepIntervalMs > 0) {
@@ -590,7 +590,10 @@ class SessionsImpl implements Sessions {
     );
   }
 
-  /** A warning in `development` and `test`, a reason everywhere else (`docs/stores.md`). */
+  /**
+   * A warning in `development` and `test`, a reason everywhere else (`docs/stores.md`); the entry
+   * is marked as checked once it passed, so it is checked, and logged, once.
+   */
   private _checkMemory(entry: StoreEntry, settings: Readonly<CallerSessionConfig>): void {
     const environment = deployment.environment;
     if (environment === 'development' || environment === 'test') {
@@ -603,10 +606,19 @@ class SessionsImpl implements Sessions {
           fix: `Keep them in the database: SessionRecords.create('${entry.name}').configure({ store: 'main' }).attach() of @leyyo/caller-session-records.`,
         },
       );
+      entry.isChecked = true;
       return;
     }
-    const reason = entry.options.memory?.reason ?? settings.memoryReason;
-    if (reason === undefined || reason.trim() === '') {
+    if (!config.isLoaded) {
+      // Before the config stage the variable cannot be read (`settings` are the defaults then): the
+      // check waits for the next call with a session.
+      return;
+    }
+    // The option first, the variable second; an empty text of one never hides the other.
+    const reason = [entry.options.memory?.reason, settings.memoryReason].find(
+      (i) => typeof i === 'string' && i.trim() !== '',
+    );
+    if (reason === undefined) {
       throw new DeveloperError(
         'leyyo.caller.session.memory-refused',
         `The session store ${entry.name} would keep the sessions in memory in ${environment}`,
@@ -621,8 +633,14 @@ class SessionsImpl implements Sessions {
     developerWarnings.warn(
       'leyyo.caller.session.memory.exception',
       `The session store ${entry.name} keeps the sessions in memory in ${environment}`,
-      { name: entry.name, environment, reason },
+      {
+        name: entry.name,
+        environment,
+        reason,
+        hint: 'The reason is taken as given and cannot be checked. A memory store is not shared by the instances of the service and a restart loses it.',
+      },
     );
+    entry.isChecked = true;
   }
 
   /**

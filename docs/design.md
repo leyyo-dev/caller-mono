@@ -356,6 +356,15 @@ proposal; built the same day).
   refused unless a reason is given (`memory: { reason }`, `CALLER_IDEMPOTENCY_MEMORY_REASON`). The
   start (`IdempotencyHost`) makes and checks it when `@Idempotent` is used, so the former
   `leyyo.caller.idempotency.no-store` is gone.
+  2026-12-23 (the user): a process that never starts `IdempotencyHost` (no lifecycle, only
+  `idempotency.handle`) has no start to fail at, so there the first call with a key checks the
+  memory `main` before the store keeps anything: refused, the call fails with
+  `leyyo.caller.idempotency.memory-refused`; allowed, the line `…memory.exception` is logged then
+  (now with a `hint`). Each store is checked and logged once, whichever comes first, the start or
+  the first call; a later call costs one flag. Before the config stage the variable cannot be read,
+  so the check waits for the start or the next call. An empty option no longer hides the variable
+  (before, `memory: { reason: '' }` was refused although the variable was set). A store taken with
+  `idempotency.get()` and written by hand is not checked there.
 - **The durable store** (2026-12-02, the user): not SQL and document drivers of this repository but
   a records store on `@leyyo/record` of leyyo/entity-mono, the shared layer of system
   records; its collection is named `idempotency` in the namespace `caller`, which the layer writes
@@ -422,6 +431,10 @@ the system record layer; caller-301 in the same round).
   with a developer warning in `development` and `test` and is refused elsewhere unless a reason is
   given (`memory: { reason }`, `CALLER_SESSION_MEMORY_REASON`), instead of the former warning
   outside a local run.
+  2026-12-23 (the user): the check is at the first call with a session (sessions have no start
+  check), once per store; before the config stage the variable cannot be read, so a call there is
+  not decided and the next call after the load is. The line `…memory.exception` carries a `hint`,
+  and an empty option no longer hides the variable.
   `@leyyo/caller-session` keeps only the memory store; the document store and its
   `SessionCollection` and `SessionQuery` are removed. Sessions were never kept in Redis only; a
   cache in front of the records store may only be cache-aside (caller-7).

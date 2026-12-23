@@ -13,7 +13,8 @@ import {
   Pii,
   provider,
   testResets,
-  type HandlerContext,
+  HandlerContext,
+  developerWarnings,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { Post, type HttpFile } from '@leyyo/common-http';
@@ -634,6 +635,81 @@ describe('the start', () => {
     await run.start();
     await run.stop();
     assert.equal(idempotency.find()?.name, 'memory');
+  });
+
+  test('[caller-t428] an empty reason of the option never hides the variable: the memory store runs and is logged once with the reason of the variable', async () => {
+    config.load({
+      sources: [
+        testTool.source({
+          DEPLOY_ENV: 'production',
+          CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
+        }),
+      ],
+    });
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    idempotency.attachMemory('main', { memory: { reason: ' ' } });
+    const run = testTool.lifecycle([IdempotencyHost]);
+    await run.start();
+    await run.stop();
+    assert.deepEqual(
+      warned.mock.calls
+        .filter((c) => c[0] === 'leyyo.caller.idempotency.memory.exception')
+        .map((c) => c[2]?.['reason']),
+      ['a preview deploy'],
+    );
+  });
+
+  test('[caller-t430] in a process that never starts IdempotencyHost the first call with a key checks the memory store: refused without a reason and nothing kept, logged once with one', async () => {
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    const logged = (): (Record<string, unknown> | undefined)[] =>
+      warned.mock.calls
+        .filter((c) => c[0] === 'leyyo.caller.idempotency.memory.exception')
+        .map((c) => c[2]);
+    /** One call of the keyed handler with `key`, straight through `idempotency.handle`. */
+    const run = (key: string): Promise<unknown> => {
+      const ctx = new HandlerContext({
+        context: 'event',
+        host: OrderController,
+        member: 'keyed',
+        raw: {},
+      });
+      const input = Object.assign(new KeyedOrderInput(), { shop: 's', requestId: key, item: 'i' });
+      ctx.$leyyo.setInput(input);
+      return idempotency.handle(ctx, {}, () => new OrderController().keyed(input));
+    };
+    // The lock store and the key store of data protection have reasons of their own.
+    await open({
+      DEPLOY_ENV: 'production',
+      LOCK_MEMORY_REASON: 'one pod',
+      PROTECT_MEMORY_REASON: 'one pod',
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      testMatch.error({ code: 'leyyo.caller.idempotency.memory-refused' })(
+        await testTool.rejectionOf(run('k-430')),
+      );
+    }
+    assert.equal(handler.runs, 0, 'the handler never ran');
+    assert.equal(store.size, 0, 'a refused store keeps nothing');
+    assert.deepEqual(logged(), []);
+
+    idempotency.$testReset();
+    const stated = idempotency.attachMemory('main', { memory: { reason: 'one pod' } });
+    await run('k-430');
+    await run('k-430');
+    await run('k-431');
+    assert.equal(handler.runs, 2, 'the repeat was replayed');
+    assert.equal(stated.size, 2);
+    assert.deepEqual(
+      logged().map((i) => i?.['reason']),
+      ['one pod'],
+    );
+    assert.match(String(logged()[0]?.['hint']), /taken as given and cannot be checked/);
   });
 
   test('[caller-t381] the lazy memory lock store is refused at the start, not at the first call with a key, together with the key store', async () => {

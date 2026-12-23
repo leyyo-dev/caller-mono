@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.29 (2026-12-23)
+
+the memory reason: a blank option no longer hides the variable, and the first use checks a store that no start checked (prd.12)
+
 ## 2.0.28 (2026-12-14)
 
 Add sessions.signIn and warn about a sign-in that keeps the brought session id (caller-213)

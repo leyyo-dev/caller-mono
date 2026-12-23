@@ -1,4 +1,4 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, describe, test, vi, onTestFinished } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { AssertionError, strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
@@ -464,6 +464,70 @@ describe('sessions', () => {
     });
     assert.equal((await call(undefined, write)).error, undefined);
     assert.equal(sessions.get().isProcessLocal, true);
+  });
+
+  test('[caller-t429] an empty reason of the option never hides the variable: the memory store runs and is logged once with the reason of the variable', async () => {
+    const write = (ctx: HandlerContext): void => {
+      sessions.of(ctx).set('n', 1);
+    };
+    config.load({
+      sources: [
+        testTool.source({
+          DEPLOY_ENV: 'production',
+          CALLER_SESSION_MEMORY_REASON: 'a preview deploy',
+        }),
+      ],
+    });
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    sessions.attachMemory('main', { memory: { reason: '' } });
+    assert.equal((await call(undefined, write)).error, undefined);
+    assert.equal((await call(undefined, write)).error, undefined);
+    assert.deepEqual(
+      warned.mock.calls
+        .filter((c) => c[0] === 'leyyo.caller.session.memory.exception')
+        .map((c) => c[2]?.['reason']),
+      ['a preview deploy'],
+    );
+  });
+
+  test('[caller-t431] before the config stage the memory store is not decided yet; after it the first call with a session is refused without a reason and keeps nothing, and logged once with one', async () => {
+    const write = (ctx: HandlerContext): void => {
+      sessions.of(ctx).set('n', 1);
+    };
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+      vi.unstubAllEnvs();
+    });
+    const exceptions = (): unknown[] =>
+      warned.mock.calls
+        .filter((c) => c[0] === 'leyyo.caller.session.memory.exception')
+        .map((c) => c[2]?.['reason']);
+    const store = sessions.attachMemory();
+    // The variable cannot be read yet: the call is neither refused nor logged.
+    assert.equal((await call(undefined, write)).error, undefined);
+    assert.deepEqual(exceptions(), []);
+    sessions.$testReset();
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
+    const bare = sessions.attachMemory();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      testMatch.error({ code: 'leyyo.caller.session.memory-refused' })(
+        (await call(undefined, write)).error,
+      );
+    }
+    assert.equal(bare.size, 0, 'a refused store keeps nothing');
+    assert.equal(store.size, 1);
+    sessions.$testReset();
+    sessions.attachMemory('main', { memory: { reason: 'one pod' } });
+    assert.equal((await call(undefined, write)).error, undefined);
+    assert.equal((await call(undefined, write)).error, undefined);
+    assert.deepEqual(exceptions(), ['one pod']);
+    const hint = warned.mock.calls.find((c) => c[0] === 'leyyo.caller.session.memory.exception');
+    assert.match(String(hint?.[2]?.['hint']), /taken as given and cannot be checked/);
   });
 
   test('[caller-t375] stores are attached by name: a taken name, a bad name and an unknown name are developer errors', () => {

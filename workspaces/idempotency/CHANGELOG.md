@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.23 (2026-12-23)
+
+the memory reason: a blank option no longer hides the variable, and the first use checks a store that no start checked (prd.12)
+
 ## 0.1.22 (2026-12-17)
 
 Commit the shared answer codec; raise the @leyyo/caller floor

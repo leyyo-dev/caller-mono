@@ -210,7 +210,9 @@ of `@leyyo/lock` the calls hold their keys with (`locks.get()`): a refused memor
 `CALLER_IDEMPOTENCY_MEMORY_REASON` and `LOCK_MEMORY_REASON`, or attach durable stores) stops the
 start instead of the first call with a key (caller-t373, caller-t381). Both are checked before
 either stops the start: when both are refused, one `MultipleError` holds the two, so one start
-says both reasons.
+says both reasons. A process that never runs the start (no lifecycle, `idempotency.handle` called
+directly) is checked at its first call with a key instead: a refused memory store fails that call
+and keeps nothing (caller-t430). Either way a store is checked and logged once.
 
 ## Config
 

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   CALL_REQUEST,
+  config,
   deployment,
   DeveloperError,
   MultipleError,
@@ -160,6 +161,8 @@ interface StoreEntry {
   readonly store: IdempotencyStore;
   readonly options: IdempotencyAttachOptions;
   readonly isMemory: boolean;
+  /** Whether a memory store passed the check against the environment: checked, and logged, once. */
+  isChecked: boolean;
   opening: Promise<IdempotencyStore> | undefined;
 }
 
@@ -723,11 +726,17 @@ class IdempotencyImpl implements Idempotency {
   }
 
   /**
-   * The store `main`, opened once; concurrent first uses share one open.
-   * @throws {DeveloperError} the errors of `get`.
+   * The store `main`, opened once; concurrent first uses share one open. A memory store not
+   * checked yet (no `verify` ran) is checked against the environment first.
+   * @throws {DeveloperError} the errors of `get`; `leyyo.caller.idempotency.memory-refused`.
    */
   private _open(): Promise<IdempotencyStore> {
     const entry = this._entryOf(IDEMPOTENCY_DEFAULT_NAME);
+    if (entry.isMemory && !entry.isChecked) {
+      // A process that never starts `IdempotencyHost` has no start to fail at: the first call with
+      // a key checks, before the store keeps it.
+      this._checkMemory(entry);
+    }
     const store = entry.store;
     entry.opening ??= store.open().then(
       () => store,
@@ -782,7 +791,14 @@ class IdempotencyImpl implements Idempotency {
         },
       );
     }
-    const entry: StoreEntry = { name, store, options, isMemory, opening: undefined };
+    const entry: StoreEntry = {
+      name,
+      store,
+      options,
+      isMemory,
+      isChecked: false,
+      opening: undefined,
+    };
     if (isMemory && this._isVerified) {
       // Made after the start's check (a memory `main` made by its first call): checked here, so a
       // refused one fails the call that made it.
@@ -792,8 +808,15 @@ class IdempotencyImpl implements Idempotency {
     return entry;
   }
 
-  /** A warning in `development` and `test`, a reason everywhere else (`docs/stores.md`). */
+  /**
+   * A warning in `development` and `test`, a reason everywhere else (`docs/stores.md`). Each store
+   * is checked, and logged, once, whichever comes first: `verify` (the start) or its first call
+   * with a key.
+   */
   private _checkMemory(entry: StoreEntry): void {
+    if (entry.isChecked) {
+      return;
+    }
     const environment = deployment.environment;
     if (environment === 'development' || environment === 'test') {
       developerWarnings.warn(
@@ -805,10 +828,19 @@ class IdempotencyImpl implements Idempotency {
           fix: `Attach a store: IdempotencyRecords.create('${entry.name}').configure({ store: 'main' }).attach() of @leyyo/caller-idempotency-records.`,
         },
       );
+      entry.isChecked = true;
       return;
     }
-    const reason = entry.options.memory?.reason ?? this.settings.current?.memoryReason;
-    if (reason === undefined || reason.trim() === '') {
+    if (!config.isLoaded) {
+      // Before the config stage the variable cannot be read (the settings are the defaults then):
+      // the check waits for the start or for the next call with a key.
+      return;
+    }
+    // The option first, the variable second; an empty text of one never hides the other.
+    const reason = [entry.options.memory?.reason, this.settings.current?.memoryReason].find(
+      (i) => typeof i === 'string' && i.trim() !== '',
+    );
+    if (reason === undefined) {
       throw new DeveloperError(
         'leyyo.caller.idempotency.memory-refused',
         `The idempotency store ${entry.name} would keep its keys in memory in ${environment}`,
@@ -823,8 +855,14 @@ class IdempotencyImpl implements Idempotency {
     developerWarnings.warn(
       'leyyo.caller.idempotency.memory.exception',
       `The idempotency store ${entry.name} keeps its keys in memory in ${environment}`,
-      { name: entry.name, environment, reason },
+      {
+        name: entry.name,
+        environment,
+        reason,
+        hint: 'The reason is taken as given and cannot be checked. A memory store is lost on a restart and not shared by the pods, so a retry that reaches another pod runs again.',
+      },
     );
+    entry.isChecked = true;
   }
 }
 
