@@ -84,6 +84,12 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `en.json`, checked by its texts test.
 - Test runs are quiet: console output shows only for failing tests, and test workers write
   nothing to stdout (`vitest.setup.ts`).
+- The record stores of `@leyyo/caller-idempotency-records` and `@leyyo/caller-session-records` run
+  on the servers of the leyyo catalog when their keys are set (`test/servers.test.ts`), skipped
+  otherwise. Each such suite names what it runs against with `vitestKit.useRealRun(...)` of
+  `@leyyo/test` (a dev dependency of the root); a full run with the server keys and
+  `LEYYO_REAL_RUNS=1` (`LEYYO_REAL_RUNS=1 npm test`) records it in `docs/real-runs.json`. Never
+  record with a filter (`-t`, one file), never write a line by hand.
 
 ## Notes from the todo (2026-11-09)
 
