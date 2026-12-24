@@ -202,37 +202,17 @@ describe('the records session store', () => {
     assert.equal(await store.get(ID), undefined);
   });
 
-  test('[caller-t389] a record of a raw id from before is read, moved to its hashed key at its next write and removed with the session', async () => {
+  test('[caller-t389] a record keyed by a raw id is no session: it is neither read, moved nor removed', async () => {
     const clock = fakeClock();
     const store = await memoryStore({ clockRefreshMs: 0 }, clock.now);
-    const old = (user: string): SessionRecordBody => ({
-      data: { user },
-      expiresAt: clock.now() + 60_000,
-    });
-    await store.records.insertIfAbsent(ID, old('u1'));
-    await store.records.insertIfAbsent(OTHER, old('u2'));
-    assert.deepEqual((await store.get(ID))?.data, { user: 'u1' });
-    // update moves it.
-    assert.equal(
-      await store.update(ID, { data: { user: 'u1b' }, expiresAt: clock.now() + 1000 }),
-      true,
-    );
-    assert.equal(await store.records.get(ID), undefined);
-    assert.deepEqual((await store.records.get(store.keyOf(ID)))?.value.data, { user: 'u1b' });
-    // set writes the hashed key and drops the raw one; destroy removes both.
-    await store.set(OTHER, { data: { user: 'u2b' }, expiresAt: clock.now() + 1000 });
-    assert.equal(await store.records.get(OTHER), undefined);
-    await store.records.insertIfAbsent(OTHER, old('u2'));
-    await store.destroy(OTHER);
-    assert.equal(await store.get(OTHER), undefined);
-    assert.equal(await store.records.get(OTHER), undefined);
-    // Turned off once a TTL passed: a raw record is no longer a session.
-    const strict = await memoryStore({ clockRefreshMs: 0, shouldReadRawIds: false }, clock.now);
-    await strict.records.insertIfAbsent(ID, old('u3'));
-    assert.equal(await strict.get(ID), undefined);
-    assert.equal(await strict.update(ID, { data: {}, expiresAt: clock.now() + 1 }), false);
-    await strict.destroy(ID);
-    assert.notEqual(await strict.records.get(ID), undefined);
+    const old: SessionRecordBody = { data: { user: 'u1' }, expiresAt: clock.now() + 60_000 };
+    await store.records.insertIfAbsent(ID, old);
+    assert.equal(await store.get(ID), undefined);
+    assert.equal(await store.update(ID, { data: {}, expiresAt: clock.now() + 1000 }), false);
+    await store.set(ID, { data: { user: 'u2' }, expiresAt: clock.now() + 1000 });
+    assert.deepEqual((await store.get(ID))?.data, { user: 'u2' });
+    await store.destroy(ID);
+    assert.deepEqual((await store.records.get(ID))?.value.data, { user: 'u1' });
   });
 
   test('[caller-t355] never reads, moves or drops the collection of the old document store', async () => {

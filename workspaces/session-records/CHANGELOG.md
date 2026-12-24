@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.11 (2026-12-24)
+
+Drop the fallbacks for sessions and cookies stored before 2026-12-14
+
 ## 2.0.10 (2026-12-23)
 
 tests: suites against real servers record their run with vitestKit.useRealRun (site-33)

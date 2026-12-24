@@ -64,23 +64,20 @@ cookieJar.clear(ctx, 'theme');
   before, and `setSigned` without either is `leyyo.caller.cookie.no-secret`.
 - An `s:` cookie is `s:<value>.<HMAC>`, the HMAC (that of `cookie-signature`) made over
   `name=value`, so a signed value is never taken under another cookie's name, as a `p:` one is not
-  (caller-t396); `cookie-parser` of Express, which signs the value only, does not read it. Cookies
-  signed over the value only (before 2026-12-14) are still read while
-  `CALLER_COOKIE_SHOULD_READ_UNBOUND_SIGNATURES` is on, so the cookies in browsers keep working;
-  turn it off once the longest signed cookie (a session's lifetime) has passed (caller-t397).
+  (caller-t396); `cookie-parser` of Express, which signs the value only, does not read it.
+  A cookie signed over the value only (before 2026-12-14) is left out (caller-t397).
 - `cookieJar.set`, `clear` and `setSigned` write with the defaults also on a route without the
   middleware; outside an HTTP call they are a developer error (`leyyo.caller.cookie.no-answer`).
 - The defaults fill only what a cookie does not give itself. With `CALLER_COOKIE=off` the
   section's own defaults (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`) still fill them in
   `cookieJar`; `cookieJar.defaults` answers them.
 
-| Key                                            | Default | What                                                                                             |
-| ---------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `CALLER_COOKIE`                                | on      | `off`: the middleware neither reads nor changes them                                             |
-| `CALLER_COOKIE_IS_SECURE`                      | `true`  | `Secure`; a cookie that ends up `SameSite=None` (settings or its own options) is always `Secure` |
-| `CALLER_COOKIE_IS_HTTP_ONLY`                   | `true`  | `HttpOnly`                                                                                       |
-| `CALLER_COOKIE_SAME_SITE`                      | `lax`   | `lax`, `strict` or `none` (`CookieSameSite`); another value fails the config load                |
-| `CALLER_COOKIE_PATH`                           | `/`     | `Path`                                                                                           |
-| `CALLER_COOKIE_DOMAIN`                         | none    | `Domain`                                                                                         |
-| `CALLER_COOKIE_SECRETS`                        | none    | secrets of signed cookies, newest first (`;`); secret                                            |
-| `CALLER_COOKIE_SHOULD_READ_UNBOUND_SIGNATURES` | `true`  | read `s:` cookies signed over the value only, from before 2026-12-14                             |
+| Key                          | Default | What                                                                                             |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `CALLER_COOKIE`              | on      | `off`: the middleware neither reads nor changes them                                             |
+| `CALLER_COOKIE_IS_SECURE`    | `true`  | `Secure`; a cookie that ends up `SameSite=None` (settings or its own options) is always `Secure` |
+| `CALLER_COOKIE_IS_HTTP_ONLY` | `true`  | `HttpOnly`                                                                                       |
+| `CALLER_COOKIE_SAME_SITE`    | `lax`   | `lax`, `strict` or `none` (`CookieSameSite`); another value fails the config load                |
+| `CALLER_COOKIE_PATH`         | `/`     | `Path`                                                                                           |
+| `CALLER_COOKIE_DOMAIN`       | none    | `Domain`                                                                                         |
+| `CALLER_COOKIE_SECRETS`      | none    | secrets of signed cookies, newest first (`;`); secret                                            |

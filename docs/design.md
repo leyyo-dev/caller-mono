@@ -135,8 +135,7 @@ Decided 2026-11-14 (security review).
   `caller.userId`) only when no anonymous one is left, so a flood of anonymous sessions never signs
   the users out (counted, logged once a minute), and warns once outside a local run. The records
   store keys a session by the SHA-256 of its id (`sha256:` and base64url), so a read-only leak of
-  the table or a backup hands over no live session; it reads the raw id of an older record while
-  `shouldReadRawIds` is on (one session TTL after the upgrade) and moves it at its next write. The
+  the table or a backup hands over no live session. The
   memory store keeps raw ids: whoever reads its records reads the process, cookie secrets too. A session ends `CALLER_SESSION_MAX_LIFETIME_MS` after its creation however often it
   is used, and the sweep and the save after the handler have their own limits (section 7).
 - The CSRF token is bound to `caller.sessionId` when the call has one: `<random>.<HMAC-SHA256 of

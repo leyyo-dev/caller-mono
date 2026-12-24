@@ -29,14 +29,6 @@ export interface RecordsSessionStoreOptions {
    */
   readonly clockRefreshMs?: number;
   /**
-   * Whether a session not found by its hashed key is looked up by its raw id too, the key of the
-   * records written before the keys were hashed (up to 2.0.7); `true` by default. Such a
-   * record is moved to its hashed key at its next write and removed with the session. Turn it off
-   * once one session TTL (`CALLER_SESSION_TTL_MS`) passed since the upgrade: every record of a raw
-   * id has ended by then.
-   */
-  readonly shouldReadRawIds?: boolean;
-  /**
    * Reads sessions through a cache-aside of `@leyyo/cache-aside` (the leyyo `cas` rule): a session
    * and its "not found" are kept on a shared cache connection, so a call reaches the database only
    * on a miss; every write (`set`, `update`, `destroy`) forgets it after the database took it.
@@ -78,7 +70,7 @@ export interface RecordsSessionStore extends SessionStore {
   readonly records: RecordCollection<SessionRecordBody>;
   /**
    * The key of a session's record: `sha256:` and the SHA-256 of the id, in base64url
-   * (`sha256:Xk…`, 50 characters); the prefix keeps it apart from the raw ids of older records.
+   * (`sha256:Xk…`, 50 characters).
    */
   keyOf(id: string): string;
   /**
@@ -117,7 +109,7 @@ export interface RecordsSessionStore extends SessionStore {
 const MAX_ATTEMPTS = 10;
 /** The most a retry waits, in milliseconds, picked at random so the writers spread out. */
 const MAX_JITTER_MS = 5;
-/** The start of a hashed key; a session id (base64url) never has it, so no id reads one raw. */
+/** The start of a hashed key; it names the hash, so a look at the records tells what the key is. */
 const KEY_PREFIX = 'sha256:';
 
 /** The session store on a record collection. */
@@ -125,13 +117,11 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
   readonly name: string;
   readonly isProcessLocal = false;
   readonly records: RecordCollection<SessionRecordBody>;
-  private readonly _shouldReadRawIds: boolean;
   private readonly _cacheOptions: SessionCacheOptions | undefined;
   private _aside: Promise<CacheAside<SessionRecord>> | undefined;
 
   constructor(options: RecordsSessionStoreOptions) {
     const store = options.store ?? 'main';
-    this._shouldReadRawIds = options.shouldReadRawIds ?? true;
     this._cacheOptions = options.cache;
     this.name = `records:${store}`;
     this.records = RecordCollection.define<SessionRecordBody>({
@@ -163,13 +153,8 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
     const key = this.keyOf(id);
     const aside = await this._asideOf();
     // The cache is keyed by the hashed key, never by the id: a look at the cache hands over no
-    // live session either. A record of a raw id is read past the cache; it moves at its next write.
-    const found = aside === undefined ? await this._load(key) : await aside.read(key);
-    if (found !== undefined || !this._isRawReadable(id)) {
-      return found;
-    }
-    const raw = await this.records.get(id);
-    return raw === undefined ? undefined : this._recordOf(raw.value);
+    // live session either.
+    return aside === undefined ? this._load(key) : aside.read(key);
   }
 
   async set(id: string, record: SessionRecord): Promise<void> {
@@ -182,7 +167,6 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
       }
       return true;
     });
-    await this._dropRaw(id);
     await this._forget(key);
   }
 
@@ -192,20 +176,10 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
     const isDone = await this._retry(async () => {
       // Only a live record: one that ended, or another call destroyed, is never made again.
       const found = await this.records.get(key);
-      if (found !== undefined) {
-        await this.records.update(key, body, found.revision);
-        return true;
-      }
-      // A live record of the raw id moves to the hashed key.
-      const raw = this._isRawReadable(id) ? await this.records.get(id) : undefined;
-      if (raw === undefined) {
+      if (found === undefined) {
         return false;
       }
-      const done = await this.records.insertIfAbsent(key, body);
-      if (!done.isInserted) {
-        await this.records.update(key, body, done.record.revision);
-      }
-      await this._dropRaw(id);
+      await this.records.update(key, body, found.revision);
       return true;
     });
     if (isDone) {
@@ -223,7 +197,6 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
       }
       return true;
     });
-    await this._dropRaw(id);
     await this._forget(key);
   }
 
@@ -267,25 +240,6 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
   private async _forget(key: string): Promise<void> {
     const aside = await this._asideOf();
     await aside?.forget([key]);
-  }
-
-  /** Whether `id` may be read as a raw key: while `shouldReadRawIds`, and never a hashed key. */
-  private _isRawReadable(id: string): boolean {
-    return this._shouldReadRawIds && !id.startsWith(KEY_PREFIX);
-  }
-
-  /** Removes the record of the raw id, when `shouldReadRawIds` and one is there. */
-  private async _dropRaw(id: string): Promise<void> {
-    if (!this._isRawReadable(id)) {
-      return;
-    }
-    await this._retry(async () => {
-      const found = await this.records.get(id);
-      if (found !== undefined) {
-        await this.records.remove(id, found.revision);
-      }
-      return true;
-    });
   }
 
   /**

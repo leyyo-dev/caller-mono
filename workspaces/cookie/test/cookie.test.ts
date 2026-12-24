@@ -46,8 +46,8 @@ afterEach(() => {
 describe('reading cookies', () => {
   test('[caller-t69] reads the plain cookies; a signed one counts only when a secret verifies it', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'new;old' })] });
-    const good = `s:${sign('u1', 'old')}`;
-    const bad = `s:${sign('u2', 'other')}`;
+    const good = `s:u1.${signatureOf('session=u1', 'old')}`;
+    const bad = `s:u2.${signatureOf('fake=u2', 'other')}`;
     const { cookies } = await call(
       `theme=dark; session=${encodeURIComponent(good)}; fake=${encodeURIComponent(bad)}`,
     );
@@ -73,31 +73,11 @@ describe('reading cookies', () => {
     testMatch.same(own?.signed, { session: 'u1' });
   });
 
-  test('[caller-t397] an s: cookie signed over its value only is read until CALLER_COOKIE_SHOULD_READ_UNBOUND_SIGNATURES is off', async () => {
-    const unbound = `s:${sign('u1', 'old')}`;
+  test('[caller-t397] an s: cookie signed over its value only is not read', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'new;old' })] });
-    testMatch.same((await call(`session=${encodeURIComponent(unbound)}`)).cookies?.signed, {
-      session: 'u1',
-    });
-    config.$testReset();
-    cookieJar.settings.$testReset();
-    config.load({
-      sources: [
-        testTool.source({
-          CALLER_COOKIE_SECRETS: 'new;old',
-          CALLER_COOKIE_SHOULD_READ_UNBOUND_SIGNATURES: 'false',
-        }),
-      ],
-    });
-    const bound = `s:u1.${signatureOf('session=u1', 'old')}`;
-    testMatch.same(
-      (await call(`session=${encodeURIComponent(unbound)}; sid=${encodeURIComponent(bound)}`))
-        .cookies?.signed,
-      {},
-    );
-    testMatch.same((await call(`session=${encodeURIComponent(bound)}`)).cookies?.signed, {
-      session: 'u1',
-    });
+    const unbound = `s:${sign('u1', 'old')}`;
+    const { cookies } = await call(`session=${encodeURIComponent(unbound)}`);
+    testMatch.same(cookies?.signed, {});
   });
 
   test('[caller-t70] a request without cookies gives empty lists; CALLER_COOKIE=off reads nothing', async () => {
@@ -247,10 +227,10 @@ describe('protected by the key ring of @leyyo/protect', () => {
     assert.equal(cookies?.plain['admin'], value);
   });
 
-  test('[caller-t79] legacy cookies signed with the secrets are still read', async () => {
+  test('[caller-t79] with a key ring, cookies signed with the secrets are still read', async () => {
     await useProtection({ CALLER_COOKIE_SECRETS: 'new;old' });
-    const legacy = `s:${sign('u1', 'old')}`;
-    const { cookies } = await call(`session=${encodeURIComponent(legacy)}`);
+    const signed = `s:u1.${signatureOf('session=u1', 'old')}`;
+    const { cookies } = await call(`session=${encodeURIComponent(signed)}`);
     testMatch.same(cookies?.signed, { session: 'u1' });
   });
 

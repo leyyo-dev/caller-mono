@@ -16,12 +16,6 @@ export interface SessionRecordsOptions {
    */
   readonly clockRefreshMs?: number;
   /**
-   * Whether a session not found by its hashed key is looked up by its raw id too, the key of the
-   * records written before the keys were hashed; `true` by default. Turn it off once one session
-   * TTL (`CALLER_SESSION_TTL_MS`) passed since the upgrade.
-   */
-  readonly shouldReadRawIds?: boolean;
-  /**
    * Reads the sessions through a cache-aside on a shared cache connection (`@leyyo/cache-aside`,
    * installed by the application); every write forgets the session. Left out, every read goes to
    * the database.

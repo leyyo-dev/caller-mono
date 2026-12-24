@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.19 (2026-12-24)
+
+Drop the fallbacks for sessions and cookies stored before 2026-12-14
+
 ## 2.0.18 (2026-12-14)
 
 Sign s: cookies over name=value; read the old form behind a setting (caller-215)

@@ -112,14 +112,12 @@ class CookieJarImpl implements CookieJar {
         plain[name] = value;
       }
     }
-    const settings = this.settings.current;
-    const secrets = settings?.secrets ?? [];
-    const isUnboundRead = settings?.shouldReadUnboundSignatures ?? true;
+    const secrets = this.settings.current?.secrets ?? [];
     const protection = this.protection;
     const signed: Record<string, string> = {};
     for (const [name, value] of Object.entries(plain)) {
       const verified = value.startsWith(SIGNED)
-        ? this._unsign(name, value.slice(SIGNED.length), secrets, isUnboundRead)
+        ? this._unsign(name, value.slice(SIGNED.length), secrets)
         : value.startsWith(PROTECTED) && protection !== undefined
           ? this._unprotect(protection, name, value.slice(PROTECTED.length))
           : undefined;
@@ -262,15 +260,9 @@ class CookieJarImpl implements CookieJar {
 
   /**
    * The value of an `s:` cookie (`<value>.<HMAC>`) whose HMAC one of the secrets made over
-   * `name=value`; with `isUnboundRead`, also one made over the value only (cookies signed before
-   * 2026-12-14). `undefined` when none holds.
+   * `name=value`; `undefined` when none holds, as for one made over the value only.
    */
-  private _unsign(
-    name: string,
-    signed: string,
-    secrets: readonly string[],
-    isUnboundRead: boolean,
-  ): string | undefined {
+  private _unsign(name: string, signed: string, secrets: readonly string[]): string | undefined {
     const dot = signed.lastIndexOf('.');
     if (dot < 0) {
       return undefined;
@@ -280,14 +272,6 @@ class CookieJarImpl implements CookieJar {
     for (const secret of secrets) {
       if (unsign(bound, secret) !== false) {
         return value;
-      }
-    }
-    if (isUnboundRead) {
-      for (const secret of secrets) {
-        const verified = unsign(signed, secret);
-        if (verified !== false) {
-          return verified;
-        }
       }
     }
     return undefined;
