@@ -4,6 +4,7 @@ import {
   config,
   ConfigLoadError,
   DeveloperError,
+  errorHeaders,
   logger,
   registry,
   TooManyRequestsError,
@@ -427,6 +428,23 @@ describe('standard headers', () => {
     assert.ok(window !== null);
     assert.ok(Number(over.headers['Retry-After']) >= Number(window[1]));
     assert.equal(over.headers['RateLimit-Policy'], '"login";q=1;w=30');
+  });
+
+  test('[caller-t432] the error of a refused call carries its headers, also in a call without an HTTP answer', async () => {
+    const options = { bucket: 'login', points: 1, windowMs: 30_000 };
+    await call(options, undefined, 'graphql');
+    const over = await call(options, undefined, 'graphql');
+    assert.ok(over.error instanceof TooManyRequestsError);
+    assert.equal(over.headers['Retry-After'], undefined);
+    const headers = errorHeaders.of(over.error);
+    assert.equal(headers?.['Retry-After'], String(over.error.params['retryAfterSeconds']));
+    assert.equal(headers['RateLimit-Policy'], '"login";q=1;w=30');
+    assert.match(headers['RateLimit'] ?? '', /^"login";a=0;w=\d+$/);
+    rateLimiter.settings.configure({ hasHeaders: false });
+    const quiet = await call({ ...options, bucket: 'quiet' }, undefined, 'graphql');
+    const refused = await call({ ...options, bucket: 'quiet' }, undefined, 'graphql');
+    assert.equal(quiet.error, undefined);
+    testMatch.same(Object.keys(errorHeaders.of(refused.error) ?? {}), ['Retry-After']);
   });
 
   test('[caller-t280] two limiters of one call list both policies; a route bucket and the caller stay hidden', async () => {

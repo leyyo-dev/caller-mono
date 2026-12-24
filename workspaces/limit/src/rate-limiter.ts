@@ -1,5 +1,6 @@
 import {
   DeveloperError,
+  errorHeaders,
   logger,
   testResets,
   TooManyRequestsError,
@@ -198,10 +199,15 @@ class RateLimiterImpl implements RateLimiter {
       }
       const retryAfterSeconds = Math.max(1, Math.ceil(e.msBeforeNext / 1000));
       control?.setHeader('Retry-After', String(retryAfterSeconds));
-      if (settings.hasHeaders) {
-        this._headers(ctx, this._policyOf(bucket, given), points, windowMs, e);
-      }
-      throw new TooManyRequestsError({ retryAfterSeconds });
+      const limits = settings.hasHeaders
+        ? this._headers(ctx, this._policyOf(bucket, given), points, windowMs, e, true)
+        : undefined;
+      // On the error too: a transport without the answer's headers in its context (GraphQL over
+      // HTTP) sends them from there.
+      throw errorHeaders.set(new TooManyRequestsError({ retryAfterSeconds }), {
+        'Retry-After': String(retryAfterSeconds),
+        ...limits,
+      });
     }
     if (settings.hasHeaders) {
       this._headers(ctx, this._policyOf(bucket, given), points, windowMs, state);
@@ -387,7 +393,8 @@ class RateLimiterImpl implements RateLimiter {
    * and the window in seconds) and `RateLimit: "app";a=99;w=42` (what is left and the seconds until
    * the window ends). Both are Structured Field lists; a call counted by two limiters (the app's
    * and its route's) lists both. No partition key (`pk`): it would be the caller's IP or user id.
-   * A refused call has `a=0` and `Retry-After` no earlier than the end of the window (draft 5).
+   * A refused call has `a=0` and `Retry-After` no earlier than the end of the window (draft 5);
+   * its headers are made also without the answer in the context (`isRefused`), for its error.
    * @see draft-ietf-httpapi-ratelimit-headers-12 2
    * @see draft-ietf-httpapi-ratelimit-headers-12 3
    * @see draft-ietf-httpapi-ratelimit-headers-12 5
@@ -399,10 +406,11 @@ class RateLimiterImpl implements RateLimiter {
     points: number,
     windowMs: number,
     state: RateLimiterRes,
-  ): void {
+    isRefused = false,
+  ): Readonly<Record<string, string>> | undefined {
     const control = ctx.find(HTTP_RESPONSE);
-    if (control === undefined) {
-      return;
+    if (control === undefined && !isRefused) {
+      return undefined;
     }
     let policies = this._policies.get(ctx);
     if (policies === undefined) {
@@ -418,8 +426,13 @@ class RateLimiterImpl implements RateLimiter {
       limit: `${item};a=${String(available)};w=${String(left)}`,
     });
     const states = [...policies.values()];
-    control.setHeader('RateLimit-Policy', states.map((p) => p.policy).join(', '));
-    control.setHeader('RateLimit', states.map((p) => p.limit).join(', '));
+    const headers = {
+      'RateLimit-Policy': states.map((p) => p.policy).join(', '),
+      RateLimit: states.map((p) => p.limit).join(', '),
+    };
+    control?.setHeader('RateLimit-Policy', headers['RateLimit-Policy']);
+    control?.setHeader('RateLimit', headers.RateLimit);
+    return headers;
   }
 
   /**
