@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { BaseError, DeveloperError, getFqn } from '@leyyo/core';
+import { BaseError, DeveloperError, getFqn, LanguageCodeItems } from '@leyyo/core';
 import * as pkg from '@leyyo/caller-geo';
 import {
   CountryCodeItems,
@@ -11,6 +11,7 @@ import {
   ExchangeCurrencyItems,
   geo,
   isoCountries,
+  LocaleCodeItems,
   TimeZoneItems,
 } from '@leyyo/caller-geo';
 
@@ -79,6 +80,37 @@ describe('country codes', () => {
     const texts = en['leyyo.caller.CountryCode'] ?? {};
     for (const value of CountryCodeItems) {
       assert.equal(typeof texts[value] === 'string' && texts[value] !== '', true, value);
+    }
+  });
+});
+
+describe('locales', () => {
+  test('[caller-t477] LocaleCode is a LanguageCode and a CountryCode in the canonical form of BCP 47, each once', () => {
+    const languages: readonly string[] = LanguageCodeItems;
+    const countries: readonly string[] = CountryCodeItems;
+    for (const value of LocaleCodeItems) {
+      const [language = '', country = '', ...rest] = value.split('-');
+      assert.ok(languages.includes(language) && countries.includes(country), value);
+      assert.equal(rest.length, 0, value);
+      testMatch.same(Intl.getCanonicalLocales(value), [value]);
+    }
+    assert.equal(new Set(LocaleCodeItems).size, LocaleCodeItems.length);
+    assert.equal(getFqn(LocaleCodeItems), 'leyyo.caller.LocaleCode');
+  });
+
+  test('[caller-t478] the list keeps its 461 published values and the usual locales', () => {
+    // The list may grow, never shrink: raise the number with it.
+    assert.ok(LocaleCodeItems.length >= 461);
+    const items: readonly string[] = LocaleCodeItems;
+    for (const value of ['tr-TR', 'en-US', 'en-GB', 'de-DE', 'pt-BR', 'zh-CN', 'zh-TW', 'nb-NO']) {
+      assert.ok(items.includes(value), value);
+    }
+  });
+
+  test('[caller-t479] every LocaleCode value has a text', () => {
+    const texts = en['leyyo.caller.LocaleCode'] ?? {};
+    for (const value of LocaleCodeItems) {
+      assert.equal(typeof texts[value] === 'string' && texts[value] !== value, true, value);
     }
   });
 });

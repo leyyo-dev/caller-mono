@@ -45,6 +45,11 @@ The literals of the Leyyo caller packages that a front end needs, without Node.j
 - `ExchangeCurrency` / `ExchangeCurrencyItems`: the currencies every multi-currency amount is
   stored in (`TRY`, `USD`, `EUR`, `INR`), a part of `CurrencyCode`; the list may grow but
   never shrinks.
+- `LocaleCode` / `LocaleCodeItems`: a language and a country as BCP 47 writes them (`tr-TR`,
+  `en-GB`, 461 pairs), for how a user reads dates, numbers and money; FQN
+  `leyyo.caller.LocaleCode`. An application offers the few it supports, checked by the type:
+  `const LOCALES = ['tr-TR', 'en-GB'] as const satisfies readonly LocaleCode[]`. A front end shows
+  their names with `Intl.DisplayNames` (`{ type: 'language' }`). The list may grow but never shrinks.
 - The package imports only its own files (caller-t366), so it builds for a browser as it is.
 - `TimeZone`: an IANA time zone id (`Europe/Istanbul`), a plain string: the zone database changes
   several times a year, so `Intl.supportedValuesOf('timeZone')` is the list to check against.

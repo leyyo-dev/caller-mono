@@ -19,9 +19,11 @@ export {
   CountryCodeItems,
   CurrencyCodeItems,
   ExchangeCurrencyItems,
+  LocaleCodeItems,
   type CountryCode,
   type CurrencyCode,
   type ExchangeCurrency,
+  type LocaleCode,
 } from '@leyyo/caller-types';
 export { InvalidWideValueError } from './errors/invalid-wide-value.error.ts';
 export { WideRateMissingError } from './errors/wide-rate-missing.error.ts';

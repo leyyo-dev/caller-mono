@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import {
   CurrencyCodeItems,
   ExchangeCurrencyItems,
+  LocaleCodeItems,
   type DateWide,
   type FiscalWide,
   type FiscalWideInput,
@@ -24,6 +25,7 @@ describe('caller types', () => {
     }
     assert.equal(geo.CurrencyCodeItems, CurrencyCodeItems);
     assert.equal(geo.ExchangeCurrencyItems, ExchangeCurrencyItems);
+    assert.equal(geo.LocaleCodeItems, LocaleCodeItems);
     assert.ok(ExchangeCurrencyItems.every((i) => CurrencyCodeItems.includes(i)));
   });
 

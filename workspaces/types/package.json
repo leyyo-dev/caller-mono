@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-types",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "Types of the Leyyo caller packages, for Node.js and front ends alike: currency codes and the exchange currencies",
   "keywords": [
     "leyyo",

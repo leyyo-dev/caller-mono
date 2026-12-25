@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.6 (2026-12-25)
+
+caller-types: LocaleCode, a language and a country as BCP 47 writes them (caller-t477..t479)
+
 ## 2.0.5 (2026-12-14)
 
 Name the external standards the code follows with @see tags (common-155)

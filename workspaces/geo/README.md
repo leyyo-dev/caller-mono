@@ -101,6 +101,17 @@ the currencies every multi-currency amount is stored in (`MoneyDimension`, `@Exc
 case). `ExchangeCurrencyItems` is its runtime list; the names are in `assets/i18n/en.json`. The list
 may grow, never shrink: a test fails when a published value is gone (caller-t126).
 
+## Locales
+
+`LocaleCode` (FQN `leyyo.caller.LocaleCode`, in `@leyyo/caller-types`) is a language and a country as
+BCP 47 writes them: `tr-TR`, `en-GB`. It says how a user reads dates, numbers and money; the language
+of the texts is `leyyo.core.LanguageCode`. The list holds the 460 pairs of `LanguageCode` and
+`CountryCode` that CLDR 48 has data for, and `nb-NO`, which browsers send and engines read as
+`no-NO`. It is a fixed list and not the engine's, so the front end, the backend and every Node.js
+version have the same one; it may grow, never shrink (caller-t478). A tag with a script (`sr-Latn-RS`) or
+of a language without a two-letter code is not in it: such a field is a text with `@IsLocale()` of
+`@leyyo/rule-format`. The English names are in `assets/i18n/en.json` (caller-t479).
+
 ## Time zones
 
 `TimeZoneItems` (FQN `leyyo.caller.TimeZone`) is the list of IANA time zones of the running

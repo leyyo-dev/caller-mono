@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-25)
+
+caller-types: LocaleCode, a language and a country as BCP 47 writes them (caller-t477..t479)
+
 ## 2.0.23 (2026-12-23)
 
 caller-geo: needs @leyyo/caller-types 2.0.5 for the wide types
