@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 (2026-12-25)
+
+caller: sessions, idempotency and limits hold under parallel calls and an unreachable store
+
 ## 0.1.7 (2026-12-14)
 
 Mark the Node.js-only packages: the node-only keyword and the runtime line of the README (key.1.8)

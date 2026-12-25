@@ -13,11 +13,19 @@ import {
   logger,
   registry,
   TooManyRequestsError,
+  UnauthorizedError,
 } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { RateLimit, rateLimiter } from '@leyyo/caller-limit';
-import { CallerSession, CallerSessionId, sessions, sessionStores } from '@leyyo/caller-session';
+import {
+  CallerSession,
+  CallerSessionId,
+  sessions,
+  sessionStores,
+  type SessionStore,
+} from '@leyyo/caller-session';
+import { HTTP_RESPONSE } from '@leyyo/server';
 import { inCall, type SetCookie } from '../../../test/support.ts';
 
 /** One call through the middleware with `cookie`; `handler` stands for the route. */
@@ -140,6 +148,148 @@ describe('sessions', () => {
       sessions.of(ctx).destroy();
     });
     testMatch.like(destroyed.set[0]?.options, { maxAge: 0 });
+  });
+
+  test('[caller-t453] destroy ends the session of a call that then fails, in the store and in the browser', async () => {
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('role', 'admin');
+    });
+    const id = first.set[0]?.value ?? '';
+    const kicked = await call(`__Host-sid=${id}`, (ctx) => {
+      sessions.of(ctx).destroy();
+      throw new UnauthorizedError();
+    });
+    assert.ok(kicked.error instanceof UnauthorizedError);
+    assert.equal(kicked.set[0]?.options?.maxAge, 0);
+    assert.equal(await sessions.get().get(id), undefined);
+  });
+
+  test('[caller-t454] regenerate moves the session of a call that then fails to the new id, without what the call wrote', async () => {
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('cart', [1]);
+    });
+    const id = first.set[0]?.value ?? '';
+    const failed = await call(`__Host-sid=${id}`, (ctx) => {
+      sessions.signIn(ctx).set('role', 'admin');
+      throw new UnauthorizedError();
+    });
+    assert.equal(await sessions.get().get(id), undefined);
+    const fresh = failed.set[0]?.value ?? '';
+    assert.notEqual(fresh, '');
+    const record = await sessions.get().get(fresh);
+    testMatch.same(record?.data, { cart: [1] });
+    assert.equal(record?.isSignedIn, undefined);
+    // A new session has nothing to move, and a failed store never hides the error of the call.
+    const none = await call(undefined, (ctx) => {
+      sessions.of(ctx).regenerate();
+      throw new UnauthorizedError();
+    });
+    testMatch.same(none.set, []);
+    logger.$testCapture();
+    vi.spyOn(sessions.get(), 'destroy').mockRejectedValue(new Error('store is away'));
+    const away = await call(`__Host-sid=${fresh}`, (ctx) => {
+      sessions.of(ctx).destroy();
+      throw new UnauthorizedError();
+    });
+    assert.ok(away.error instanceof UnauthorizedError);
+  });
+
+  test('[caller-t455] a call that only read moves the end of the session and leaves what another call wrote meanwhile', async () => {
+    const first = await call(undefined, (ctx) => {
+      const session = sessions.of(ctx);
+      session.set('role', 'admin');
+      session.set('coupon', 'c1');
+    });
+    const id = first.set[0]?.value ?? '';
+    const cookie = `__Host-sid=${id}`;
+    const before = (await sessions.get().get(id))?.expiresAt ?? 0;
+    await testTool.settle(5);
+    const slow = await call(cookie, async (ctx) => {
+      assert.equal(sessions.of(ctx).get('role'), 'admin');
+      await call(cookie, (other) => {
+        const session = sessions.of(other);
+        session.set('role', 'viewer');
+        session.delete('coupon');
+      });
+    });
+    assert.equal(slow.set[0]?.value, id);
+    const record = await sessions.get().get(id);
+    testMatch.same(record?.data, { role: 'viewer' });
+    assert.ok((record?.expiresAt ?? 0) > before);
+  });
+
+  test('[caller-t456] a store without touch gets the values it holds now, not those of the start of the call', async () => {
+    const memory = sessionStores.memory();
+    const store: SessionStore = {
+      get: (id) => memory.get(id),
+      set: (id, record) => memory.set(id, record),
+      update: (id, record) => memory.update(id, record),
+      destroy: (id) => memory.destroy(id),
+    };
+    sessions.attach('main', store);
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('n', 1);
+    });
+    const id = first.set[0]?.value ?? '';
+    await call(`__Host-sid=${id}`, async (ctx) => {
+      assert.equal(sessions.of(ctx).get('n'), 1);
+      await call(`__Host-sid=${id}`, (other) => {
+        sessions.of(other).set('n', 2);
+      });
+    });
+    testMatch.same((await store.get(id))?.data, { n: 2 });
+  });
+
+  test('[caller-t457] a value changed in place is written too', async () => {
+    const memory = sessionStores.memory();
+    // A store of a database: what it hands out and takes is a copy.
+    const store: SessionStore = {
+      get: async (id) => structuredClone(await memory.get(id)),
+      set: (id, record) => memory.set(id, structuredClone(record)),
+      update: (id, record) => memory.update(id, structuredClone(record)),
+      touch: (id, end) => memory.touch?.(id, end) ?? Promise.resolve(false),
+      destroy: (id) => memory.destroy(id),
+    };
+    sessions.attach('main', store);
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('cart', [1]);
+    });
+    const id = first.set[0]?.value ?? '';
+    await call(`__Host-sid=${id}`, (ctx) => {
+      (sessions.of(ctx).get('cart') as number[]).push(2);
+    });
+    testMatch.same((await store.get(id))?.data, { cart: [1, 2] });
+  });
+
+  test('[caller-t458] an answer that sets the session cookie is never one a shared cache may keep', async () => {
+    const first = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('n', 1);
+    });
+    const cookie = `__Host-sid=${first.set[0]?.value ?? ''}`;
+    const answered = async (value: string): Promise<Record<string, string>> => {
+      const { answer } = await inCall({ headers: { cookie } }, (ctx) =>
+        registry.get(CallerSession).invoke(ctx, undefined, () => {
+          ctx.find(HTTP_RESPONSE)?.setHeader('Cache-Control', value);
+          return Promise.resolve();
+        }),
+      );
+      assert.equal(answer.cookies.length, 1);
+      return answer.headers;
+    };
+    testMatch.same(await answered('public, max-age=60, s-maxage=600'), {
+      'Cache-Control': 'private, max-age=60',
+    });
+    testMatch.same(await answered('max-age=60'), { 'Cache-Control': 'private, max-age=60' });
+    testMatch.same(await answered('no-store'), { 'Cache-Control': 'no-store' });
+    // Without a cookie in the answer nothing changes.
+    sessions.settings.configure({ isRolling: false });
+    const { answer } = await inCall({ headers: { cookie } }, (ctx) =>
+      registry.get(CallerSession).invoke(ctx, undefined, () => {
+        ctx.find(HTTP_RESPONSE)?.setHeader('Cache-Control', 'public, max-age=60');
+        return Promise.resolve();
+      }),
+    );
+    testMatch.same(answer.headers, { 'Cache-Control': 'public, max-age=60' });
   });
 
   test('[caller-t190] a rolling call never brings back a session another call ended', async () => {
@@ -772,6 +922,7 @@ describe('session ids the limiter counts', () => {
       },
       set: (id, record) => store.set(id, record),
       update: (id, record) => store.update(id, record),
+      touch: (id, end) => store.touch?.(id, end) ?? Promise.resolve(false),
       destroy: (id) => store.destroy(id),
     });
     const first = await call(undefined, (ctx) => {

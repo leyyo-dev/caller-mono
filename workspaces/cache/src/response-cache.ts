@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { getFqn, logger, testResets, type HandlerContext } from '@leyyo/core';
+import { developerWarnings, getFqn, logger, testResets, type HandlerContext } from '@leyyo/core';
 import { HTTP_REQUEST, HTTP_RESPONSE, type HttpResponseControl } from '@leyyo/common-http';
 import {
   answerCodecs,
+  answerControls,
   caller,
   CallerSettings,
   type CapturedAnswer,
@@ -24,7 +25,8 @@ export interface CacheResponseOptions {
   /**
    * The answer is the same for every caller: one entry for all of them, `Cache-Control: public`.
    * Off by default: each caller (its user, else its client, else its session) has entries of its
-   * own and the answer is `private`.
+   * own and the answer is `private`; a call without any of them is not cached, since nothing says
+   * that two such callers may see the same answer.
    */
   readonly isShared?: boolean;
   /**
@@ -62,7 +64,8 @@ export interface ResponseCache {
   useTenant(reader: ResponseCacheTenantReader): void;
   /**
    * The work of `@CacheResponse` around a handler call (`call`): answers from the store, or runs
-   * the call and keeps its answer. Calls other than an HTTP GET run as they are. A store
+   * the call and keeps its answer. Calls other than an HTTP GET, and calls without a user, client or
+   * session on a route that is not `isShared`, run as they are. A store
    * that fails is logged and the call runs; the cache never refuses a call.
    */
   handle(
@@ -142,8 +145,22 @@ class ResponseCacheImpl implements ResponseCache {
     if (directives.has('no-store')) {
       return call();
     }
+    const route = `${getFqn(ctx.host) ?? ctx.host.name}#${ctx.member}`;
+    const who = options.isShared === true ? '' : this._callerOf();
+    if (who === undefined) {
+      developerWarnings.warn(
+        'leyyo.caller.cache.anonymous',
+        `An answer of ${route} was not cached: nothing says who called`,
+        {
+          route,
+          hint: 'The route is not shared, and the call had no caller.userId, caller.clientId or caller.sessionId. One entry for all such calls would give the answer of one caller to another (an API key the handler reads itself).',
+          fix: 'When the answer is the same for everybody, say so: @CacheResponse({ isShared: true }). Else run the middleware that writes the caller (a JWT check, @CallerFromSession()) before the route.',
+        },
+      );
+      return call();
+    }
     const vary = this._varyOf(options);
-    const key = this._keyOf(ctx, options, vary, request);
+    const key = this._keyOf(ctx, [who, route], vary, request);
     const ttlMs = options.ttlMs ?? settings.ttlMs;
     const marks = {
       'Cache-Control': this._cacheControlOf(options, settings),
@@ -186,7 +203,10 @@ class ResponseCacheImpl implements ResponseCache {
     try {
       const captured = this._capture(ctx, control);
       const result = await call();
-      entry = this._entryOf(result, captured.answer(), settings.keptHeaders);
+      entry = this._entryOf(ctx, result, captured.answer(), settings.keptHeaders, {
+        isShared: options.isShared === true,
+        vary,
+      });
       if (entry === undefined) {
         return result;
       }
@@ -259,19 +279,27 @@ class ResponseCacheImpl implements ResponseCache {
 
   /**
    * The entry of a handler's answer, or `undefined` when it is not kept: a stream, a status other
-   * than 200, an answer that set a cookie, or one whose personal fields cannot be sealed.
+   * than 200, an answer that set a cookie, one whose own `Cache-Control` or `Vary` rules it out, or
+   * one whose personal fields cannot be sealed.
    */
   private _entryOf(
+    ctx: HandlerContext,
     result: unknown,
     captured: CapturedAnswer & { readonly hasCookie: boolean },
     kept: readonly string[],
+    scope: { readonly isShared: boolean; readonly vary: readonly string[] },
   ): CacheEntry | undefined {
-    if (isStream(result) || captured.hasCookie || (captured.status ?? 200) !== 200) {
+    if (
+      isStream(result) ||
+      captured.hasCookie ||
+      (captured.status ?? 200) !== 200 ||
+      !this._mayKeep(captured.headers, scope)
+    ) {
       return undefined;
     }
     let answer: StoredAnswer;
     try {
-      answer = answerCodec.ofResult(result, captured, kept);
+      answer = answerCodec.ofResult(result, captured, kept, ctx);
     } catch (e) {
       log.error('a cached answer could not be stored; it goes out without the cache', e);
       return undefined;
@@ -281,6 +309,28 @@ class ResponseCacheImpl implements ResponseCache {
     }
     const etag = `W/"${createHash('sha256').update(JSON.stringify(answer)).digest('base64url').slice(0, 27)}"`;
     return { etag, storedAt: Date.now(), answer };
+  }
+
+  /**
+   * Whether the headers the handler set let the answer be kept: not with `no-store` or `no-cache`,
+   * not `private` for a shared entry, and not with a `Vary` that names a header outside the key.
+   * @see RFC 9111 3, 4.1
+   */
+  private _mayKeep(
+    headers: Readonly<Record<string, string>>,
+    scope: { readonly isShared: boolean; readonly vary: readonly string[] },
+  ): boolean {
+    const valueOf = (name: string): string | undefined =>
+      Object.entries(headers).findLast(([n]) => n.toLowerCase() === name)?.[1];
+    const directives = this._directivesOf(valueOf('cache-control'));
+    if (
+      directives.has('no-store') ||
+      directives.has('no-cache') ||
+      (scope.isShared && directives.has('private'))
+    ) {
+      return false;
+    }
+    return [...this._directivesOf(valueOf('vary'))].every((n) => scope.vary.includes(n));
   }
 
   /** Answers a kept entry: a 304 when the client has it, else its status, headers and body. */
@@ -339,7 +389,7 @@ class ResponseCacheImpl implements ResponseCache {
     return maxAge > 0 ? `${scope}, max-age=${String(maxAge)}` : `${scope}, no-cache`;
   }
 
-  /** The directives of a request's `Cache-Control`, in lower case. */
+  /** The directives of a `Cache-Control` (or the names of a `Vary`), in lower case. */
   private _directivesOf(header: string | undefined): Set<string> {
     return new Set(
       (header ?? '')
@@ -362,14 +412,25 @@ class ResponseCacheImpl implements ResponseCache {
     );
   }
 
+  /** The caller of the call: its user, else its client, else its session; `undefined` for none. */
+  private _callerOf(): string | undefined {
+    return caller.userId !== undefined
+      ? `user:${caller.userId}`
+      : caller.clientId !== undefined
+        ? `client:${caller.clientId}`
+        : caller.sessionId !== undefined
+          ? `session:${caller.sessionId}`
+          : undefined;
+  }
+
   /**
-   * The key of an answer: SHA-256 of the tenant, the caller (its user, else its client, else its
-   * session; none when the route is shared), the route, its parameters, its query (keys sorted)
+   * The key of an answer: SHA-256 of the tenant, the caller (empty when the route is shared), the
+   * route, its parameters, its query (keys sorted)
    * and the values of the headers it varies by. A HEAD shares the entry of its GET.
    */
   private _keyOf(
     ctx: HandlerContext,
-    options: CacheResponseOptions,
+    [who, route]: readonly [who: string, route: string],
     vary: readonly string[],
     request: {
       readonly params: Readonly<Record<string, string>>;
@@ -378,17 +439,6 @@ class ResponseCacheImpl implements ResponseCache {
     },
   ): string {
     const tenant = this._tenant?.(ctx) ?? '';
-    const who =
-      options.isShared === true
-        ? ''
-        : caller.userId !== undefined
-          ? `user:${caller.userId}`
-          : caller.clientId !== undefined
-            ? `client:${caller.clientId}`
-            : caller.sessionId !== undefined
-              ? `session:${caller.sessionId}`
-              : '';
-    const route = `${getFqn(ctx.host) ?? ctx.host.name}#${ctx.member}`;
     const sorted = (record: Readonly<Record<string, unknown>>): unknown[] =>
       Object.keys(record)
         .sort()
@@ -417,8 +467,7 @@ class ResponseCacheImpl implements ResponseCache {
     let contentType: string | undefined;
     let hasCookie = false;
     const headers: Record<string, string> = {};
-    const wrapped: HttpResponseControl = {
-      ...control,
+    const wrapped = answerControls.wrap<HttpResponseControl>(control, {
       setStatus: (value) => {
         status = value;
         control.setStatus(value);
@@ -438,7 +487,7 @@ class ResponseCacheImpl implements ResponseCache {
         hasCookie = true;
         control.setCookie(name, value, cookieOptions);
       },
-    };
+    });
     ctx.setLocal(HTTP_RESPONSE, wrapped);
     return { answer: () => ({ status, headers: { ...headers }, contentType, hasCookie }) };
   }

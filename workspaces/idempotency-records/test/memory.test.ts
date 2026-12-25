@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, test } from 'vitest';
+import { beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, SchemaConfig } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
@@ -70,6 +70,16 @@ describe('on the memory record store', () => {
     async () => ({ store: await memoryStore() }),
     { ttlMs: 50 },
   );
+
+  test('[caller-t475] a write of a key runs outside the transaction of the caller', async () => {
+    const store = await memoryStore();
+    const outside = vi.spyOn(
+      recordStores.get(store.name.slice('records:'.length)),
+      'outsideTransaction',
+    );
+    assert.ok((await store.insert(KEY, { state: 'running' }, 60_000)) !== undefined);
+    assert.ok(outside.mock.calls.length > 0);
+  });
 });
 
 describe('the records idempotency store', () => {

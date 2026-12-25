@@ -18,8 +18,10 @@ import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerSessionConfig } from './config/session.config.ts';
 import {
   sessionStores,
+  touched,
   type MemorySessionOptions,
   type MemorySessionStore,
+  type SessionEnd,
   type SessionRecord,
   type SessionStore,
 } from './store.ts';
@@ -81,11 +83,13 @@ export interface Session {
   /**
    * A new id for the same values, e.g. right after a sign-in (session fixation); the session
    * counts as signed in from now on (`isSignedIn`). The CSRF token of `@leyyo/caller-csrf` is
-   * renewed for the new id on its own (`sessionChanges`).
+   * renewed for the new id on its own (`sessionChanges`). The old id ends also when the call then
+   * fails: the session moves to the new one as it was before the call.
    */
   regenerate(): void;
   /**
-   * Ends the session: forgotten by the store and the cookie deleted at the end of the call. The
+   * Ends the session: forgotten by the store and the cookie deleted at the end of the call, also of
+   * one that fails (`destroy(); throw new UnauthorizedError()`). The
    * CSRF token of `@leyyo/caller-csrf` is renewed, unbound, on its own (`sessionChanges`).
    */
   destroy(): void;
@@ -126,6 +130,8 @@ class SessionImpl implements Session {
    * first value (only then is it going to be stored) or from `regenerate()` on.
    */
   private _isPublished: boolean;
+  /** The objects handed out, as JSON then: a change in place is a change of the session. */
+  private readonly _handed = new Map<string, string | undefined>();
 
   constructor(
     private _id: string,
@@ -148,6 +154,9 @@ class SessionImpl implements Session {
   }
 
   get values(): Readonly<Record<string, unknown>> {
+    for (const key of Object.keys(this._values)) {
+      this._hand(key);
+    }
     return { ...this._values };
   }
 
@@ -156,7 +165,15 @@ class SessionImpl implements Session {
   }
 
   get isChanged(): boolean {
-    return this._isChanged;
+    return (
+      this._isChanged ||
+      [...this._handed].some(([key, json]) => json === undefined || json !== this._jsonOf(key))
+    );
+  }
+
+  /** The values to write. */
+  get data(): Readonly<Record<string, unknown>> {
+    return { ...this._values };
   }
 
   get isDestroyed(): boolean {
@@ -164,6 +181,7 @@ class SessionImpl implements Session {
   }
 
   get(key: string): unknown {
+    this._hand(key);
     return this._values[key];
   }
 
@@ -196,6 +214,22 @@ class SessionImpl implements Session {
   destroy(): void {
     this._isDestroyed = true;
     this._onId(undefined, true);
+  }
+
+  private _hand(key: string): void {
+    const value = this._values[key];
+    if (typeof value === 'object' && value !== null && !this._handed.has(key)) {
+      this._handed.set(key, this._jsonOf(key));
+    }
+  }
+
+  /** A value as JSON; `undefined` for one JSON cannot write, which then counts as changed. */
+  private _jsonOf(key: string): string | undefined {
+    try {
+      return JSON.stringify(this._values[key]);
+    } catch {
+      return undefined;
+    }
   }
 }
 
@@ -278,10 +312,18 @@ export interface Sessions {
   /**
    * Writes the session at the end of a call that succeeded: the store and the cookie. A session
    * the call loaded is only updated while it is still in the store (`SessionStore.update`), so a
-   * session ended by another call meanwhile stays ended.
+   * session ended by another call meanwhile stays ended. A call that changed nothing only moves its
+   * end (`SessionStore.touch`), so it never writes over what another call wrote meanwhile.
    * @internal
    */
   save(ctx: HandlerContext, state: SessionState): Promise<void>;
+  /**
+   * What stays of a session at the end of a call that failed: a destroyed one is ended, a
+   * regenerated one moves to its new id with the values it had before the call. Nothing else is
+   * written.
+   * @internal
+   */
+  saveFailed(ctx: HandlerContext, state: SessionState): Promise<void>;
   /** Forgets every store; the sweep stopped. Only for tests. */
   $testReset(): void;
 }
@@ -369,6 +411,8 @@ class SessionsImpl implements Sessions {
       return undefined;
     }
     const store = this._storeOf(settings);
+    // The cookie is written after the handler, when a `Cache-Control` may be there already.
+    cookieJar.keepPrivate(ctx);
     const id = this._cookieId(ctx, settings.cookieName);
     const identified = ctx.find(IDENTIFIED);
     const record =
@@ -427,8 +471,9 @@ class SessionsImpl implements Sessions {
       this._clearCookie(ctx, settings.cookieName);
       return;
     }
-    const hasValues = Object.keys(session.values).length > 0;
-    if (!session.isChanged && !(settings.isRolling && loadedId !== undefined)) {
+    const hasValues = Object.keys(session.data).length > 0;
+    const { isChanged } = session;
+    if (!isChanged && !(settings.isRolling && loadedId !== undefined)) {
       return;
     }
     if (session.isNew && !hasValues) {
@@ -446,7 +491,7 @@ class SessionsImpl implements Sessions {
       return;
     }
     const record: SessionRecord = {
-      data: session.values,
+      data: session.data,
       expiresAt,
       createdAt: session.createdAt,
       ...(session.isSignedIn ? { isSignedIn: true } : {}),
@@ -454,7 +499,10 @@ class SessionsImpl implements Sessions {
     if (loadedId !== undefined && loadedId === session.id) {
       // The session the call loaded is only updated, never made again: a call that ends it (a
       // logout) at the same time wins, and a slower call cannot bring it back.
-      if (!(await store.update(session.id, record))) {
+      const isThere = isChanged
+        ? await store.update(session.id, record)
+        : await this._touch(store, session.id, record);
+      if (!isThere) {
         return;
       }
     } else {
@@ -463,14 +511,33 @@ class SessionsImpl implements Sessions {
       }
       await store.set(session.id, record);
     }
-    const maxAge = Math.max(1, Math.floor((expiresAt - now) / 1000));
-    const cookie = cookieJar.hostCookie(settings.cookieName);
-    const options = { ...cookie.options, maxAge };
-    if (this._cookieSecrets().length > 0) {
-      cookieJar.setSigned(ctx, cookie.name, session.id, options);
-    } else {
-      cookieJar.set(ctx, cookie.name, session.id, options);
+    this._setCookie(ctx, settings.cookieName, session.id, expiresAt - now);
+  }
+
+  async saveFailed(ctx: HandlerContext, state: SessionState): Promise<void> {
+    const settings = this.settings.current;
+    const { session, loadedId } = state;
+    if (settings === undefined) {
+      return;
     }
+    if (session.isDestroyed) {
+      await this.save(ctx, state);
+      return;
+    }
+    if (loadedId === undefined || loadedId === session.id) {
+      return;
+    }
+    const store = this._storeOf(settings);
+    // The store is asked again, so a session another call ended meanwhile is not made again.
+    const current = await store.get(loadedId);
+    await store.destroy(loadedId);
+    const now = await this._now(store);
+    if (!this._isAlive(current, settings, now)) {
+      this._clearCookie(ctx, settings.cookieName);
+      return;
+    }
+    await store.set(session.id, current);
+    this._setCookie(ctx, settings.cookieName, session.id, current.expiresAt - now);
   }
 
   $testReset(): void {
@@ -738,6 +805,26 @@ class SessionsImpl implements Sessions {
   private _stopSweep(): void {
     this._stopSweeps?.();
     this._stopSweeps = undefined;
+  }
+
+  /** Moves the end of a session; a store without `touch` gets what it holds now with the new end. */
+  private async _touch(store: SessionStore, id: string, end: SessionEnd): Promise<boolean> {
+    if (store.touch !== undefined) {
+      return store.touch(id, end);
+    }
+    const current = await store.get(id);
+    return current !== undefined && store.update(id, touched(current, end));
+  }
+
+  /** Sets the session cookie, signed when there are cookie secrets, for `lifeMs`. */
+  private _setCookie(ctx: HandlerContext, cookieName: string, id: string, lifeMs: number): void {
+    const cookie = cookieJar.hostCookie(cookieName);
+    const options = { ...cookie.options, maxAge: Math.max(1, Math.floor(lifeMs / 1000)) };
+    if (this._cookieSecrets().length > 0) {
+      cookieJar.setSigned(ctx, cookie.name, id, options);
+    } else {
+      cookieJar.set(ctx, cookie.name, id, options);
+    }
   }
 
   /** Deletes the session cookie in the browser, under the name and path it was set with. */

@@ -12,15 +12,18 @@ import {
   Output,
   Pii,
   provider,
+  registry,
   testResets,
   HandlerContext,
   developerWarnings,
+  Logger,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { Post, type HttpFile } from '@leyyo/common-http';
 import { Controller, HTTP_RESPONSE, httpServer, MemoryHttpProvider } from '@leyyo/server';
+import { inCall, ServerControl } from '../../../test/support.ts';
 import { caller, defineCallerEnricher } from '@leyyo/caller';
-import { LockHost, locks } from '@leyyo/lock';
+import { LockHost, LockLostError, locks } from '@leyyo/lock';
 import { answerCodecs } from '@leyyo/caller';
 
 const answerCodec = answerCodecs.of('leyyo.caller.idempotency');
@@ -83,6 +86,7 @@ const handler = {
   runs: 0,
   gate: undefined as Promise<void> | undefined,
   fail: undefined as (() => unknown) | undefined,
+  signal: undefined as AbortSignal | undefined,
 };
 
 @Controller({ path: '/orders' })
@@ -95,6 +99,7 @@ class OrderController {
   async create(input: OrderInput, ctx: HandlerContext): Promise<OrderDto> {
     handler.runs++;
     const run = handler.runs;
+    handler.signal = ctx.signal;
     await handler.gate;
     if (handler.fail !== undefined) {
       throw handler.fail();
@@ -127,12 +132,22 @@ class OrderController {
     );
   }
 
+  @Post('/:shop/plain')
+  @Idempotent()
+  @Input(OrderInput)
+  @Output(OrderDto)
+  plain(input: OrderInput): OrderDto {
+    handler.runs++;
+    return { id: 'o-p', item: input.item, qty: input.qty, email: 'buyer@shop.example' };
+  }
+
   @Post('/:shop/charge')
   @Idempotent({ keepServerErrors: true })
   @Input(OrderInput)
   @Output(OrderDto)
-  async charge(input: OrderInput): Promise<OrderDto> {
+  async charge(input: OrderInput, ctx: HandlerContext): Promise<OrderDto> {
     handler.runs++;
+    handler.signal = ctx.signal;
     await handler.gate;
     if (handler.fail !== undefined) {
       throw handler.fail();
@@ -372,6 +387,148 @@ describe('failures', () => {
     assert.equal(replay.headers['Location'], '/orders/2');
   });
 
+  test('[caller-t465] a handler that stops with the abort reason of its lost lease keeps no answer: the key is freed, or its outcome is unknown with keepServerErrors', async () => {
+    await open({ CALLER_IDEMPOTENCY_LEASE_MS: '90' });
+    for (const [path, status, name] of [
+      ['/orders/main', 201, undefined],
+      ['/orders/main/charge', 409, 'leyyo.caller.IdempotencyOutcomeUnknownError'],
+    ] as const) {
+      const runs = handler.runs;
+      let stop: (e: unknown) => void = () => undefined;
+      handler.signal = undefined;
+      handler.gate = new Promise((_resolve, reject) => {
+        stop = reject;
+      });
+      const first = post(`k-lost${path}`, undefined, {}, path);
+      await vi.waitFor(() => {
+        assert.equal(handler.runs, runs + 1);
+      });
+      const signal = handler.signal as AbortSignal | undefined;
+      assert.ok(signal !== undefined);
+      signal.addEventListener('abort', () => {
+        stop(signal.reason);
+      });
+      lockClock.advance(30_001);
+      assert.equal((await first).status, 409);
+      handler.gate = undefined;
+      const again = await post(`k-lost${path}`, undefined, {}, path);
+      assert.equal(again.status, status);
+      assert.equal(again.headers['Idempotent-Replayed'], undefined);
+      assert.equal(status === 409 ? nameOf(again.body) : undefined, name);
+    }
+  });
+
+  test('[caller-t466] with keepServerErrors a record whose write landed without an answer is taken back, since the handler never ran', async () => {
+    await open();
+    const insert = store.insert.bind(store);
+    const write = vi.spyOn(store, 'insert').mockImplementationOnce(async (...args) => {
+      await insert(...args);
+      throw new InternalServerError();
+    });
+    const runs = handler.runs;
+    const first = await post('k-landed', undefined, {}, '/orders/main/charge');
+    write.mockRestore();
+    assert.equal(first.status, 500);
+    assert.equal(handler.runs, runs);
+    assert.equal((await post('k-landed', undefined, {}, '/orders/main/charge')).status, 201);
+    assert.equal(handler.runs, runs + 1);
+  });
+
+  test('[caller-t464] a call whose write fails after its lease ended leaves the record of the call that took the key', async () => {
+    await open({ CALLER_IDEMPOTENCY_LEASE_MS: '90' });
+    let fail = (): void => undefined;
+    const write = vi.spyOn(store, 'insert').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = () => {
+            reject(new InternalServerError());
+          };
+        }),
+    );
+    const path = '/orders/main/charge';
+    const first = post('k-taken', undefined, {}, path);
+    await vi.waitFor(() => {
+      assert.equal(write.mock.calls.length, 1);
+    });
+    lockClock.advance(30_001);
+    let release = (): void => undefined;
+    handler.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const runs = handler.runs;
+    const second = post('k-taken', undefined, {}, path);
+    await vi.waitFor(() => {
+      assert.equal(handler.runs, runs + 1);
+    });
+    const remove = vi.spyOn(store, 'remove');
+    fail();
+    assert.equal((await first).status, 500);
+    assert.equal(remove.mock.calls.length, 0);
+    release();
+    assert.equal((await second).status, 201);
+    handler.gate = undefined;
+    const third = await post('k-taken', undefined, {}, path);
+    assert.equal(third.headers['Idempotent-Replayed'], 'true');
+    assert.equal(handler.runs, runs + 1);
+  });
+
+  test('[caller-t471] the lease is renewed from the moment the key is taken, so a slow store does not lose it', async () => {
+    await open();
+    const keepAlive = vi.spyOn(locks, 'keepAlive');
+    const release = vi.spyOn(locks, 'release');
+    let kept = 0;
+    vi.spyOn(store, 'insert').mockImplementationOnce(() => {
+      kept = keepAlive.mock.calls.length;
+      return Promise.reject(new InternalServerError());
+    });
+    assert.equal((await post('k-slow')).status, 500);
+    assert.equal(kept, 1);
+    assert.equal(release.mock.calls.length, 1);
+    keepAlive.mockRestore();
+    release.mockRestore();
+  });
+
+  test('[caller-t472] a call that lost its lease while the store took the key does not run, and leaves no record', async () => {
+    await open({ CALLER_IDEMPOTENCY_LEASE_MS: '90' });
+    const insert = store.insert.bind(store);
+    vi.spyOn(store, 'insert').mockImplementationOnce(async (...args) => {
+      lockClock.advance(30_001);
+      await testTool.settle(150);
+      return insert(...args);
+    });
+    const path = '/orders/main/charge';
+    assert.equal((await post('k-late', undefined, {}, path)).status, 409);
+    assert.equal(handler.runs, 0);
+    assert.equal((await post('k-late', undefined, {}, path)).status, 201);
+    assert.equal(handler.runs, 1);
+  });
+
+  test('[caller-t461] a call whose lease is lost is told by ctx.signal; one that keeps it is not, also after its end', async () => {
+    await open({ CALLER_IDEMPOTENCY_LEASE_MS: '90' });
+    let release = (): void => undefined;
+    handler.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const first = post('k-15');
+    await vi.waitFor(() => {
+      assert.equal(handler.runs, 1);
+    });
+    const signal = handler.signal;
+    assert.equal(signal?.aborted, false);
+    // The renewals go on, but the lease ended by the clock of the lock store.
+    lockClock.advance(30_001);
+    await vi.waitFor(() => {
+      assert.equal(signal.aborted, true);
+    });
+    assert.ok(signal.reason instanceof LockLostError);
+    release();
+    // The answer of the handler still goes out: it did its work.
+    assert.equal((await first).status, 201);
+    handler.gate = undefined;
+    await post('k-16');
+    assert.equal(handler.signal?.aborted, false);
+  });
+
   test('[caller-t251] a 5xx frees the key: the repeat runs the handler again', async () => {
     await open();
     handler.fail = () => new InternalServerError();
@@ -392,6 +549,58 @@ describe('failures', () => {
     assert.equal(first.status, 500);
     assert.equal(again.status, 500);
     assert.equal(again.headers['Idempotent-Replayed'], 'true');
+    assert.equal(handler.runs, 1);
+  });
+
+  test('[caller-t442] a record that could not be written once is written again; the repeat gets the first answer', async () => {
+    await open();
+    const update = vi.spyOn(store, 'update').mockRejectedValueOnce(new Error('store is away'));
+    const first = await post('k-11', undefined, {}, '/orders/main/charge');
+    assert.equal(first.status, 201);
+    const again = await post('k-11', undefined, {}, '/orders/main/charge');
+    assert.equal(again.headers['Idempotent-Replayed'], 'true');
+    assert.deepEqual(again.body, first.body);
+    assert.equal(handler.runs, 1);
+    assert.equal(update.mock.calls.length, 2);
+  });
+
+  test('[caller-t443] a write that landed although it failed counts as written, without a warning', async () => {
+    await open();
+    const write = store.update.bind(store);
+    vi.spyOn(store, 'update').mockImplementationOnce(async (...args) => {
+      await write(...args);
+      throw new Error('the answer of the store was lost');
+    });
+    const warned: unknown[] = [];
+    const loggers = Logger.prototype as unknown as Record<'warn', unknown>;
+    const spy = vi.spyOn(loggers, 'warn', 'get').mockReturnValue((message: unknown) => {
+      warned.push(message);
+    });
+    try {
+      await post('k-12');
+    } finally {
+      spy.mockRestore();
+    }
+    assert.ok(!warned.some((m) => String(m).includes('changed while its call ran')));
+    assert.equal((await post('k-12')).headers['Idempotent-Replayed'], 'true');
+    assert.equal(handler.runs, 1);
+  });
+
+  test('[caller-t444] with keepServerErrors a call that ended without an answer is not run again: 409, its outcome is unknown', async () => {
+    await open();
+    // The store stays away until the call is over: nothing says how it ended.
+    const update = vi.spyOn(store, 'update').mockRejectedValue(new Error('store is away'));
+    assert.equal((await post('k-13', undefined, {}, '/orders/main/charge')).status, 201);
+    assert.ok(update.mock.calls.length > 1);
+    update.mockRestore();
+    const again = await post('k-13', undefined, {}, '/orders/main/charge');
+    assert.equal(again.status, 409);
+    assert.equal(nameOf(again.body), 'leyyo.caller.IdempotencyOutcomeUnknownError');
+    assert.equal(handler.runs, 1);
+    // The lease is given back, and another body is still another request.
+    assert.equal((await post('k-13', undefined, {}, '/orders/main/charge')).status, 409);
+    const other = await post('k-13', { item: 'rim', qty: 1 }, {}, '/orders/main/charge');
+    assert.equal(other.status, 422);
     assert.equal(handler.runs, 1);
   });
 
@@ -531,6 +740,28 @@ describe('personal data', () => {
     assert.deepEqual(replay.body, first.body);
   });
 
+  test('[caller-t438] a plain object of the declared type is encrypted too, and never stored in clear without @leyyo/protect', async () => {
+    await open();
+    const first = await post('k-20', undefined, {}, '/orders/main/plain');
+    const stored = JSON.stringify(store.peek(store.keys()[0] ?? ''));
+    assert.equal(stored.includes('buyer@shop.example'), false);
+    const replay = await post('k-20', undefined, {}, '/orders/main/plain');
+    assert.equal(handler.runs, 1);
+    assert.equal((replay.body as { email?: unknown }).email, 'buyer@shop.example');
+    assert.deepEqual(replay.body, first.body);
+    dataProtection.$testReset();
+    assert.equal((await post('k-21', undefined, {}, '/orders/main/plain')).status, 201);
+    assert.equal(store.size, 1);
+  });
+
+  test('[caller-t460] with keepServerErrors an answer that cannot be stored keeps the key: the repeat is refused, not run', async () => {
+    await open({}, false);
+    assert.equal((await post('k-14', undefined, {}, '/orders/main/charge')).status, 201);
+    const again = await post('k-14', undefined, {}, '/orders/main/charge');
+    assert.equal(again.status, 409);
+    assert.equal(handler.runs, 1);
+  });
+
   test('[caller-t257] without @leyyo/protect an answer with @Pii is sent but not stored; the key is freed', async () => {
     await open({}, false);
     const first = await post('k-12');
@@ -538,6 +769,33 @@ describe('personal data', () => {
     assert.equal(store.size, 0);
     assert.equal((await post('k-12')).headers['Idempotent-Replayed'], undefined);
     assert.equal(handler.runs, 2);
+  });
+});
+
+describe('the answer control of the server', () => {
+  test('[caller-t451] the first call and the repeat write on it, and what the server writes on the wrapped one reaches it', async () => {
+    await open();
+    const answered = async (): Promise<ServerControl> => {
+      const control = new ServerControl();
+      await inCall(
+        { method: 'POST', path: '/control', headers: { 'idempotency-key': 'k-17' } },
+        async (ctx) => {
+          ctx.setLocal(HTTP_RESPONSE, control);
+          await registry.get(Idempotent).invoke(ctx, {}, () => {
+            ctx.find(HTTP_RESPONSE)?.setStatus(202);
+            return Promise.resolve('done');
+          });
+          const wrapped = ctx.find(HTTP_RESPONSE);
+          assert.ok(wrapped instanceof ServerControl);
+          wrapped.after = 'tr';
+        },
+      );
+      return control;
+    };
+    const first = await answered();
+    const repeat = await answered();
+    testMatch.like(first, { status: 202, after: 'tr' });
+    testMatch.like(repeat, { status: 202, headers: { 'Idempotent-Replayed': 'true' } });
   });
 });
 

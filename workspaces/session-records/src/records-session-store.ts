@@ -1,7 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { RecordCollection, RecordConflictError, type StoreValue } from '@leyyo/record';
-import type { SessionRecord, SessionStore } from '@leyyo/caller-session';
+import type { SessionEnd, SessionRecord, SessionStore } from '@leyyo/caller-session';
 import type { CacheAside } from '@leyyo/cache-aside';
 
 /** The namespace of the collection: the table is `{prefix}caller_sessions`. */
@@ -128,6 +128,8 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
       namespace: SESSION_RECORDS_NAMESPACE,
       name: SESSION_RECORDS_NAME,
       store,
+      // A session belongs to the user, not to the transaction of one call: a rollback keeps it.
+      shouldJoinTransaction: false,
       ttl: 'expiresAt',
       ...(options.clockRefreshMs === undefined ? {} : { clockRefreshMs: options.clockRefreshMs }),
     });
@@ -180,6 +182,32 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
         return false;
       }
       await this.records.update(key, body, found.revision);
+      return true;
+    });
+    if (isDone) {
+      await this._forget(key);
+    }
+    return isDone;
+  }
+
+  async touch(id: string, end: SessionEnd): Promise<boolean> {
+    const key = this.keyOf(id);
+    const isDone = await this._retry(async () => {
+      const found = await this.records.get(key);
+      if (found === undefined) {
+        return false;
+      }
+      const createdAt = found.value.createdAt ?? end.createdAt;
+      // At the revision read: a write in between is read again, never written over.
+      await this.records.update(
+        key,
+        this._bodyOf({
+          ...this._recordOf(found.value),
+          expiresAt: end.expiresAt,
+          ...(createdAt === undefined ? {} : { createdAt }),
+        }),
+        found.revision,
+      );
       return true;
     });
     if (isDone) {

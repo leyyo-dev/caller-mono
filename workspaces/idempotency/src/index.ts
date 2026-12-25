@@ -5,6 +5,7 @@ export { IdempotencyKeyInvalidError } from './errors/idempotency-key-invalid.err
 export { IdempotencyKeyMissingError } from './errors/idempotency-key-missing.error.ts';
 export { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
 export { IdempotencyKeyRunningError } from './errors/idempotency-key-running.error.ts';
+export { IdempotencyOutcomeUnknownError } from './errors/idempotency-outcome-unknown.error.ts';
 export { IdempotencyKey } from './idempotency-key.ts';
 export {
   IDEMPOTENCY_DEFAULT_NAME,

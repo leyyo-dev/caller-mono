@@ -65,11 +65,18 @@ An answer is kept under SHA-256 of:
 
 - the tenant (`responseCache.useTenant`), so two tenants never share one;
 - the caller: its user, else its client, else its session, unless the route is `isShared` (then
-  one entry serves every caller and the answer says `public`);
+  one entry serves every caller and the answer says `public`). A call with none of them on a route
+  that is not `isShared` runs and is not cached (caller-t439);
 - the route (its class and method), its parameters and its query (keys sorted, so their order
   never counts);
 - the values of `Accept`, `Accept-Language` and the headers of the `vary` option; the answer names
   them in `Vary`.
+
+**Behaviour change (2026-12-24):** before, all calls without a user, client or session shared one
+entry of a route that is not `isShared`, so a caller the handler told apart itself (an API key, an
+IP address) could get the answer of another. Such calls are not cached now, and the developer
+warning `leyyo.caller.cache.anonymous` names the route once. A public route that relied on it says
+what it is: `@CacheResponse({ isShared: true })`.
 
 ## What is kept
 
@@ -80,6 +87,24 @@ an answer with `Set-Cookie` run every time. The answer is kept with the answer c
 `@leyyo/protect` (purpose `leyyo.caller.cache`), so the store never holds personal data in clear;
 without a loaded key ring such an answer is sent but not kept
 (`leyyo.caller.answer.no-protection` logged).
+
+**Behaviour change (2026-12-24):** the personal fields are found by the declared answer type of
+the route (`@Output`, else the return type recorded by `leyyo gen`) as well as by the class of each
+value, so a plain object, a row or parsed JSON is sealed like a DTO instance, at any depth. Before,
+only DTO instances were sealed and a plain object was kept in clear. Next to personal data a key
+the type does not declare is sealed too. A value without the form of a declared type that has
+personal data is sent, not kept (`leyyo.caller.answer.unmapped` logged).
+
+Entries written before the change stay as they are until they expire (`CALLER_CACHE_TTL_MS`); clear
+the store when they may hold personal data in clear.
+
+The handler's own headers can rule an answer out: `Cache-Control` with `no-store` or `no-cache`,
+`private` on an `isShared` route, and a `Vary` that is `*` or names a header that is not in the
+`vary` option (caller-t440, caller-t441). Such an answer goes out with the handler's headers,
+unchanged, and the next call runs the handler.
+
+**Behaviour change (2026-12-24):** before, these headers were ignored: the answer was kept and its
+`Cache-Control` and `Vary` were replaced by those of the cache.
 
 Concurrent calls of one scope run the handler once per pod: the others wait for its answer.
 

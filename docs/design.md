@@ -33,7 +33,8 @@ Decided 2026-11-13.
   and any malformed node (an IPv6 address without brackets, an open quote) are hops that are not
   addresses. proxy-addr never trusts them, so the walk stops there and `caller.ip` stays unset: a
   trusted proxy said it does not know the address, and the proxy's own address would be wrong.
-- Ports (`:4711`, obfuscated `:_abc`) are dropped; IPv4 mapped to IPv6 comes back as IPv4.
+- Ports (`:4711`, obfuscated `:_abc`) are dropped, in `X-Forwarded-For` and the client header too
+  (2026-12-24); IPv4 mapped to IPv6 comes back as IPv4.
 - The value is split at every `,` and `;`, also inside quotes. A node (an address, `unknown`,
   `_hidden`) never holds them, and a quote-aware split would let a client's open quote swallow
   the element its proxy appends and hide its address (from rate limiting by IP, for example).
@@ -125,7 +126,10 @@ Decided 2026-11-14 (security review).
   the call, not on the settings alone.
 - A session a call loaded is written back with `SessionStore.update`, which writes only while the
   store still has it (`replace` of the document collection; since 2026-12-02 an update by revision
-  of the records store, section 9), so a logout running at the same time wins. An ended session is deleted when a call meets it, and by a sweep every
+  of the records store, section 9), so a logout running at the same time wins. A call that changed
+  nothing only moves the end (`SessionStore.touch`, 2026-12-24), so a slow read never writes old values
+  over newer ones. `destroy()` and `regenerate()` count also when the call fails (2026-12-24): the old
+  id must not outlive the call that gave it up. An ended session is deleted when a call meets it, and by a sweep every
   `CALLER_SESSION_SWEEP_INTERVAL_MS` (2026-11-15; the records store's `expire` since 2026-12-02,
   section 9): the document collection had no expiry of its
   own (`@leyyo/document` has no TTL), so the sweep finds at most `CALLER_SESSION_SWEEP_BATCH`
@@ -318,12 +322,14 @@ proposal; built the same day).
   to a `running` record with the fingerprint. A call that finds the lock held answers 409
   `IdempotencyKeyRunningError` with `Retry-After` (`CALLER_IDEMPOTENCY_RETRY_AFTER_SECONDS`, 1).
   A call that gets the lock reads the record again: a `completed` one is replayed, a `running` one
-  belongs to a holder that died (its lease ended) and is taken over with an update by revision.
+  belongs to a holder that died (its lease ended) and is taken over with an update by revision;
+  with `keepServerErrors` it is not run but answered 409 `IdempotencyOutcomeUnknownError`
+  (2026-12-24), since that route asked for no second run of work that may be done.
 - **Finished.** A success or a 4xx is written as `completed` with an update by the revision of the
   running record, so a holder whose lease ended and whose key was taken over cannot overwrite the
   new answer (its write is refused and logged). A 5xx (thrown, or a status the handler set), a
   stream and an answer that cannot be stored remove the record. A store that fails after the
-  handler is logged, never turned into another answer: the work is done.
+  handler is asked again for up to a second under the lease (2026-12-24), then logged, never turned into another answer: the work is done.
 - **The stored answer.** A success keeps the status the handler set (none keeps the route's
   default on the replay), its media type, the headers of `CALLER_IDEMPOTENCY_KEPT_HEADERS`
   (`Location`, `Content-Location`, `ETag`, `Last-Modified`, `Link`, `Content-Disposition`; never
@@ -334,11 +340,15 @@ proposal; built the same day).
 - **Replay headers.** `Idempotent-Replayed: true`, the key header echoed as it came, and
   `Cache-Status: leyyo-idempotency; hit` (RFC 9211, `CALLER_IDEMPOTENCY_CACHE_NAME`; server-436's
   caller part), on a replayed success and a replayed error.
-- **Personal data.** The fields of the result marked `@Pii` or `@Secret`, at any depth of its DTOs,
-  are encrypted with `@leyyo/protect` (purpose `leyyo.caller.idempotency`, one payload per field)
+- **Personal data.** The fields marked `@Pii` or `@Secret`, at any depth, in the declared answer
+  type of the route (`@Output`, else its recorded signature) or in the class of a value, are
+  encrypted with `@leyyo/protect` (purpose `leyyo.caller.idempotency`, one payload per field)
   and decrypted on the replay. `@leyyo/protect` is an optional peer found on `globalThis`, as in
   `@leyyo/caller-cookie`; an answer with such fields and no loaded key ring is sent, not stored
-  (`leyyo.caller.answer.no-protection` logged), so a repeat runs again.
+  (`leyyo.caller.answer.no-protection` logged), so a repeat runs again. Sealing loses nothing, so
+  every doubt seals: a field personal in one member of a union, a key the type does not declare. A
+  value without the form of a declared type with personal data is not stored
+  (`leyyo.caller.answer.unmapped`).
 - **The store contract** is small, so a store of system records can carry it: `now()`, `get`,
   `insert` if absent, `update` and `remove` by revision, each record with its time to live by the
   store's clock (`CALLER_IDEMPOTENCY_TTL_MS`, 24 h; `@Idempotent({ ttlMs })` per route). Never

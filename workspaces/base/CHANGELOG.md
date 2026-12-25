@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.20 (2026-12-25)
+
+caller: sessions, idempotency and limits hold under parallel calls and an unreachable store
+
 ## 2.0.19 (2026-12-17)
 
 Commit the shared answer codec; raise the @leyyo/caller floor

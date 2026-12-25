@@ -82,6 +82,66 @@ describe('ipResolver.resolve', () => {
     assert.equal(ipResolver.resolve('203.0.113.7', headers), '203.0.113.7');
   });
 
+  test('[caller-t445] a port next to an address of X-Forwarded-For is dropped, as in Forwarded', () => {
+    ipResolver.settings.configure({ trustedProxies: ['10.0.0.0/8'] });
+    for (const [hops, ip] of [
+      ['203.0.113.7:51234', '203.0.113.7'],
+      ['[2001:db8::1]:443', '2001:db8::1'],
+      ['[2001:db8::1]', '2001:db8::1'],
+      ['2001:db8::1', '2001:db8::1'],
+      ['[::ffff:203.0.113.7]:443', '203.0.113.7'],
+      // A trusted hop with a port is still trusted, and only the last untrusted one counts.
+      ['1.1.1.1:1, 203.0.113.7:51234, 10.0.0.2:443', '203.0.113.7'],
+      // What is no address stays unknown.
+      ['203.0.113.7:http', undefined],
+      ['unknown', undefined],
+    ] as const) {
+      assert.equal(ipResolver.resolve('10.0.0.1', { 'x-forwarded-for': hops }), ip, hops);
+    }
+  });
+
+  test('[caller-t446] a port in the client header is dropped too', () => {
+    ipResolver.settings.configure({ trustedProxies: ['loopback'], clientHeader: 'X-Real-IP' });
+    const at = (value: string): string | undefined =>
+      ipResolver.resolve('127.0.0.1', { 'x-real-ip': value });
+    assert.equal(at('198.51.100.9:4711'), '198.51.100.9');
+    assert.equal(at('[2001:db8::1]:4711'), '2001:db8::1');
+    assert.equal(at('2001:db8::1'), '2001:db8::1');
+  });
+
+  test('[caller-t463] an IPv6 address with a port and no brackets loses the port when the text is no address itself', () => {
+    ipResolver.settings.configure({ trustedProxies: ['10.0.0.0/8', '::1'] });
+    const at = (hops: string): string | undefined =>
+      ipResolver.resolve('10.0.0.1', { 'x-forwarded-for': hops });
+    for (const [hops, ip] of [
+      ['2001:db8::1:51234', '2001:db8::1'],
+      ['2001:db8:1:2:3:4:5:6:443', '2001:db8:1:2:3:4:5:6'],
+      ['::ffff:203.0.113.7:443', '203.0.113.7'],
+      ['2001:db8::7:51234, ::1:51234, 10.0.0.2:443', '2001:db8::7'],
+      // Up to four digits read as a part of a shortened address: nothing tells them apart.
+      ['2001:db8::1:443', '2001:db8::1:443'],
+      ['2001:db8::1:70000', undefined],
+      ['2001:db8::1:', undefined],
+      ['2001:db8::1:51234:51234', undefined],
+    ] as const) {
+      assert.equal(at(hops), ip, hops);
+    }
+    // RFC 7239 asks for the brackets, so Forwarded takes no such node.
+    ipResolver.settings.configure({
+      trustedProxies: ['10.0.0.0/8'],
+      forwardedHeaders: ['Forwarded'],
+    });
+    assert.equal(
+      ipResolver.resolve('10.0.0.1', { forwarded: 'for="2001:db8::1:51234"' }),
+      undefined,
+    );
+    ipResolver.settings.configure({ trustedProxies: ['10.0.0.0/8'], clientHeader: 'X-Real-IP' });
+    assert.equal(
+      ipResolver.resolve('10.0.0.1', { 'x-real-ip': '2001:db8::1:51234' }),
+      '2001:db8::1',
+    );
+  });
+
   test('[caller-t132] a malformed trusted proxy is a developer error', () => {
     assert.throws(
       () => {

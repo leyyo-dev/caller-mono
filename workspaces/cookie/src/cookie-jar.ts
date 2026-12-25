@@ -1,5 +1,5 @@
 import { CALL_REQUEST, DeveloperError, token, type HandlerContext } from '@leyyo/core';
-import { CallerSettings } from '@leyyo/caller';
+import { answerControls, CallerSettings } from '@leyyo/caller';
 import { HTTP_RESPONSE, type CookieOptions, type HttpResponseControl } from '@leyyo/server';
 import type { DataProtection } from '@leyyo/protect';
 import { parseCookie } from 'cookie';
@@ -20,6 +20,9 @@ export interface RequestCookies {
 
 /** The cookies of the running call, kept in its handler context by the middleware. */
 export const HTTP_COOKIES = token<RequestCookies>('leyyo.caller.HttpCookies');
+
+/** Whether the answer of the call is watched by `keepPrivate`. */
+const KEPT_PRIVATE = token<boolean>('leyyo.caller.CookieKeptPrivate');
 
 /** What a signed cookie starts with, as `cookie-parser` writes it. */
 const SIGNED = 's:';
@@ -58,6 +61,15 @@ export interface CookieJar {
    * section's defaults do.
    */
   wrap(control: HttpResponseControl): HttpResponseControl;
+  /**
+   * From now on an answer of the call that sets a cookie is never one a shared cache may keep: its
+   * `Cache-Control` becomes `private` (without `public` and `s-maxage`; one with `private` or
+   * `no-store` stays), whether the header or the cookie comes first. `set` and `setSigned` do it on
+   * their own; a middleware that sets its cookie after the handler (`@CallerSession`) calls it
+   * before. Nothing outside an HTTP call.
+   * @see RFC 9111 7.3
+   */
+  keepPrivate(ctx: HandlerContext): void;
   /**
    * The attributes a cookie gets when it gives none itself (`Secure`, `HttpOnly`, `SameSite`,
    * `Path`, `Domain`); the section's defaults with `CALLER_COOKIE=off`.
@@ -139,20 +151,77 @@ class CookieJarImpl implements CookieJar {
   }
 
   wrap(control: HttpResponseControl): HttpResponseControl {
-    return {
-      ...control,
+    return answerControls.wrap(control, {
       setCookie: (name, value, options) => {
         control.setCookie(name, value, this._withDefaults(options));
       },
-    };
+    });
+  }
+
+  keepPrivate(ctx: HandlerContext): void {
+    const control = ctx.find(HTTP_RESPONSE);
+    if (control === undefined || ctx.find(KEPT_PRIVATE) === true) {
+      return;
+    }
+    ctx.setLocal(KEPT_PRIVATE, true);
+    let hasCookie = false;
+    let given = this._cacheControlOf(control);
+    ctx.setLocal(
+      HTTP_RESPONSE,
+      answerControls.wrap(control, {
+        setHeader: (name, value) => {
+          if (name.toLowerCase() !== 'cache-control') {
+            control.setHeader(name, value);
+            return;
+          }
+          given = { name, value };
+          control.setHeader(name, hasCookie ? this._privateOf(value) : value);
+        },
+        setCookie: (name, value, options) => {
+          control.setCookie(name, value, options);
+          hasCookie = true;
+          if (given !== undefined) {
+            control.setHeader(given.name, this._privateOf(given.value));
+          }
+        },
+      }),
+    );
   }
 
   set(ctx: HandlerContext, name: string, value: string, options?: CookieOptions): void {
+    this.keepPrivate(ctx);
     this._controlOf(ctx, name).setCookie(name, value, this._withDefaults(options));
   }
 
   clear(ctx: HandlerContext, name: string, options?: Pick<CookieOptions, 'path' | 'domain'>): void {
     this.set(ctx, name, '', { ...options, maxAge: 0 });
+  }
+
+  /**
+   * The `Cache-Control` set before the answer was watched: `@leyyo/server` keeps the headers set on
+   * its control (`headers`, since 2.0.140); nothing is known of a control without them.
+   */
+  private _cacheControlOf(
+    control: HttpResponseControl,
+  ): { readonly name: string; readonly value: string } | undefined {
+    const { headers } = control as { readonly headers?: Readonly<Record<string, unknown>> };
+    const [name, value] =
+      Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === 'cache-control') ?? [];
+    return name !== undefined && typeof value === 'string' ? { name, value } : undefined;
+  }
+
+  /** A `Cache-Control` for the browser of this caller only. */
+  private _privateOf(value: string): string {
+    const directives = value
+      .split(',')
+      .map((d) => d.trim())
+      .filter((d) => d !== '');
+    const nameOf = (d: string): string => (d.split('=')[0] ?? '').trim().toLowerCase();
+    if (directives.some((d) => ['private', 'no-store'].includes(nameOf(d)))) {
+      return value;
+    }
+    const kept = directives.filter((d) => !['public', 's-maxage'].includes(nameOf(d)));
+    return ['private', ...kept].join(', ');
   }
 
   hostCookie(name: string): { readonly name: string; readonly options: CookieOptions | undefined } {

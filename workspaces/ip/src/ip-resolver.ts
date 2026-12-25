@@ -95,8 +95,9 @@ class IpResolverImpl implements IpResolver {
     const trust = this._matcher(settings.trustedProxies);
     const header = settings.clientHeader.toLowerCase();
     const given = header === '' ? undefined : headers[header]?.trim();
-    if (given !== undefined && isIP(given) !== 0 && trust(this._plain(peer) ?? peer, 0)) {
-      return this._plain(given);
+    const client = given === undefined ? undefined : (this._hop(given) ?? given);
+    if (client !== undefined && isIP(client) !== 0 && trust(this._plain(peer) ?? peer, 0)) {
+      return this._plain(client);
     }
     const read = this._forwardedHeaders(settings.forwardedHeaders);
     const xff = read.has('x-forwarded-for') ? headers['x-forwarded-for'] : undefined;
@@ -165,12 +166,14 @@ class IpResolverImpl implements IpResolver {
   /**
    * The address of the last untrusted hop of `hops` (`X-Forwarded-For` syntax), by proxy-addr.
    * The peer and every hop are normalized first, so the trusted list sees each address in the
-   * form `caller.ip` takes; a hop that is not an address stays as it is, for proxy-addr to stop at.
+   * form `caller.ip` takes, and its port is dropped (Azure's gateways write `203.0.113.7:51234`);
+   * a hop that is not an address stays as it is, for proxy-addr to stop at.
    */
   private _walk(peer: string, hops: string, trust: Matcher): string {
     const plainHops = hops
       .split(',')
       .map((hop) => hop.trim())
+      .map((hop) => this._hop(hop) ?? hop)
       .map((hop) => this._plain(hop) ?? hop)
       .join(', ');
     const request = {
@@ -211,7 +214,25 @@ class IpResolverImpl implements IpResolver {
     return undefined;
   }
 
-  /** The address of a `for` node (`192.0.2.43`, `"192.0.2.43:4711"`, `"[2001:db8::1]:4711"`). */
+  /**
+   * The address of a hop of `X-Forwarded-For` or of the client header: a node, or an IPv6 address
+   * with a port and no brackets, which some gateways write (`2001:db8::1:51234`). Only a text that
+   * is no address itself is taken apart: `2001:db8::1:443` is one, and stays whole.
+   */
+  private _hop(raw: string): string | undefined {
+    const node = this._node(raw);
+    if (node !== undefined || isIP(raw) !== 0) {
+      return node;
+    }
+    const at = raw.lastIndexOf(':');
+    const address = raw.slice(0, Math.max(at, 0));
+    const port = raw.slice(at + 1);
+    return isIP(address) === 6 && /^\d{1,5}$/.test(port) && Number(port) <= 65_535
+      ? address
+      : undefined;
+  }
+
+  /** The address of a `for` node or a hop (`192.0.2.43`, `"192.0.2.43:4711"`, `"[2001:db8::1]:4711"`). */
   private _node(raw: string): string | undefined {
     let node = raw;
     if (node.startsWith('"')) {

@@ -119,5 +119,10 @@ any page with the site's cookies and sends that page's `Origin`, and the upgrade
 without this another site could ride the user's session over the socket (cross-site WebSocket
 hijacking). An upgrade (and every message of it, which carries the upgrade request) from a host
 that is not `known` (or `dev` in `development` and `test`) ends with `UnknownOriginError`; one
-without `Origin` (a client that is no browser) passes (caller-t399). Put the check on the
-connection (`@OnConnect()`) or on every call.
+without `Origin` (a client that is no browser) passes (caller-t399). One whose `Origin` names no
+host (`Origin: null` of a sandboxed iframe, `file://`) comes from a browser and ends with
+`MissingOriginError` (caller-t447). Put the check on the connection (`@OnConnect()`) or on every
+call.
+
+**Behaviour change (2026-12-24):** before, a WebSocket with `Origin: null` passed. A page opened from
+a file or in a webview without an origin can no longer open one while the check refuses.

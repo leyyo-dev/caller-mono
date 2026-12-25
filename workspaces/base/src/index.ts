@@ -18,6 +18,8 @@ export {
   type CapturedAnswer,
   type StoredAnswer,
 } from './answer-codec.ts';
+export { answerControls, type AnswerControls } from './answer-control.ts';
+export type { AnswerPath, AnswerRoute } from './answer-fields.ts';
 export { ipAddress, type IpAddress } from './ip-address.ts';
 export {
   sessionChanges,

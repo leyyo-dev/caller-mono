@@ -95,6 +95,16 @@ describe('the double-submit token', () => {
     assert.equal((await call('POST', {})).error, undefined);
   });
 
+  test('[caller-t462] an answer with the token cookie is never one a shared cache may keep', async () => {
+    config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
+    const { answer } = await inCall({}, (ctx) => {
+      csrfGuard.token(ctx);
+      ctx.find(HTTP_RESPONSE)?.setHeader('Cache-Control', 'public, max-age=60');
+    });
+    assert.equal(answer.cookies.length, 1);
+    testMatch.like(answer.headers, { 'Cache-Control': 'private, max-age=60' });
+  });
+
   test('[caller-t353] GET, HEAD and OPTIONS are never checked: no token, a wrong one or cross-site', async () => {
     config.load({ sources: [testTool.source({ CALLER_COOKIE_SECRETS: 'secret' })] });
     // HEAD and OPTIONS reach the check at run time; the type lists only the methods of a route.

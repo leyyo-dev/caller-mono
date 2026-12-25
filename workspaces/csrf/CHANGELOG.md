@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-25)
+
+caller: sessions, idempotency and limits hold under parallel calls and an unreachable store
+
 ## 2.0.23 (2026-12-14)
 
 Refuse a foreign Origin without Fetch Metadata, hash session keys, evict anonymous sessions first (caller-200, caller-216, caller-217)

@@ -26,6 +26,9 @@ export interface SessionRecord {
   readonly isSignedIn?: boolean;
 }
 
+/** What `SessionStore.touch` writes: a session without its values. */
+export type SessionEnd = Omit<SessionRecord, 'data'>;
+
 /** Where sessions are kept; the middleware reads one per call and writes it when it changed. */
 export interface SessionStore {
   /** The session of `id`; `undefined` when there is none. An ended one may be answered too. */
@@ -37,6 +40,14 @@ export interface SessionStore {
    * session another call destroyed is never made again.
    */
   update(id: string, record: SessionRecord): Promise<boolean>;
+  /**
+   * Moves the end of the session of `id` and leaves its values as the store has them, in one atomic
+   * step; answers whether the store has it. `end` fills what the record does not say (`createdAt`;
+   * `isSignedIn` is only ever set, never taken back). A call that changed nothing uses it, so it
+   * never writes over the values another call wrote meanwhile. For a store without it the
+   * middleware reads the session again and writes that, which leaves a short race.
+   */
+  touch?(id: string, end: SessionEnd): Promise<boolean>;
   /** Forgets the session of `id`. */
   destroy(id: string): Promise<void>;
   /**
@@ -89,6 +100,17 @@ export interface SessionStores {
   memory(options?: MemorySessionOptions): MemorySessionStore;
 }
 
+/** `record` with the end moved: what `SessionStore.touch` writes. */
+export function touched(record: SessionRecord, end: SessionEnd): SessionRecord {
+  const createdAt = record.createdAt ?? end.createdAt;
+  return {
+    data: record.data,
+    expiresAt: end.expiresAt,
+    ...(createdAt === undefined ? {} : { createdAt }),
+    ...(record.isSignedIn === true || end.isSignedIn === true ? { isSignedIn: true } : {}),
+  };
+}
+
 class MemorySessionStoreImpl implements MemorySessionStore {
   readonly isProcessLocal = true;
   /**
@@ -129,6 +151,15 @@ class MemorySessionStoreImpl implements MemorySessionStore {
       return Promise.resolve(false);
     }
     this._write(id, record);
+    return Promise.resolve(true);
+  }
+
+  touch(id: string, end: SessionEnd): Promise<boolean> {
+    const found = this._signedIn.get(id) ?? this._anonymous.get(id);
+    if (found === undefined) {
+      return Promise.resolve(false);
+    }
+    this._write(id, touched(found, end));
     return Promise.resolve(true);
   }
 

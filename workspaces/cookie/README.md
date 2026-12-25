@@ -66,6 +66,15 @@ cookieJar.clear(ctx, 'theme');
   `name=value`, so a signed value is never taken under another cookie's name, as a `p:` one is not
   (caller-t396); `cookie-parser` of Express, which signs the value only, does not read it.
   A cookie signed over the value only (before 2026-12-14) is left out (caller-t397).
+- An answer that gets a cookie through the jar is never one a shared cache may keep: its
+  `Cache-Control` becomes `private`, without `public` and `s-maxage`; one with `private` or `no-store`
+  stays. The order of the header and the cookie does not matter (`cookieJar.keepPrivate(ctx)`, for a
+  middleware that sets its cookie after the handler; caller-t458, caller-t462, caller-t468). On a route
+  without the middleware a header set before the first cookie is seen with `@leyyo/server` 2.0.140 or
+  later, whose answer shows its headers; an older one needs `@CallerCookie()` on the route.
+
+  **Behaviour change (2026-12-24):** before, the header of the handler or of `@CacheResponse` stayed.
+
 - `cookieJar.set`, `clear` and `setSigned` write with the defaults also on a route without the
   middleware; outside an HTTP call they are a developer error (`leyyo.caller.cookie.no-answer`).
 - The defaults fill only what a cookie does not give itself. With `CALLER_COOKIE=off` the

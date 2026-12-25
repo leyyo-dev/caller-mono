@@ -114,6 +114,10 @@ defines one whose fields the gateway's header carries.
 
 ## Stored answers
 
+`answerControls.wrap(control, { setCookie })` puts members in front of the answer control of a call
+(`HTTP_RESPONSE`) and leaves the rest to the control itself. Never spread one (`{ ...control }`): the
+control of `@leyyo/server` is a class instance, and its setters are lost (caller-t452).
+
 `answerCodecs.of(purpose)` turns the answer of a call into JSON a store keeps and back: the result
 (none, bytes, or JSON), the status, content type and headers the handler set, or the 4xx error it
 threw with the headers it asked for. `@Idempotent` of `@leyyo/caller-idempotency` keeps its answers
@@ -123,6 +127,21 @@ purpose, so a store never holds personal data in clear; without a loaded key rin
 refused (`leyyo.caller.answer.no-protection`). `NEVER_KEPT_HEADERS` (`set-cookie`,
 `authorization`) are never kept, whatever a setting names: a stored answer goes to whoever asks for
 it again.
+
+`ofResult(result, captured, kept, route)` takes the handler (`{ host, member }`, the
+`HandlerContext` itself) whose declared answer type marks the fields; without it only the classes
+of the result do, and a plain object is kept as it is.
+
+**Behaviour change (2026-12-24):** the personal fields are found by the declared answer type of
+the route (`@Output`, else the return type recorded by `leyyo gen`) as well as by the class of each
+value, so a plain object, a row or parsed JSON is sealed like a DTO instance, at any depth. Before,
+only DTO instances were sealed and a plain object was kept in clear. Next to personal data a key
+the type does not declare is sealed too, and so is a personal field below one that `ReplaceFields`
+gave another type (caller-t467). The fields of a utility type are those of the class `@leyyo/core`
+makes for the whole expression (caller-t469). A value without the form of a declared type that has
+personal data is sent, not kept (`leyyo.caller.answer.unmapped` logged), and so is an answer whose
+type is an expression core cannot map to a DTO class (`Readonly<PersonDto>`, `Partial` of a generic
+DTO) when it holds personal data (caller-t470).
 
 ## IP addresses
 

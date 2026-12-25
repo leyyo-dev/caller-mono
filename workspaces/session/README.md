@@ -115,7 +115,14 @@ session.createdAt; // when it was made (milliseconds since the epoch)
   is deleted when a call meets it; one that passes it during a call is deleted at the end of the
   call and its cookie cleared. A record without `createdAt` (written by an older version) counts
   from the call that loads it.
-- A call that keeps nothing in a new session gets no cookie; a failed call writes nothing. Storing
+- A failed call writes no value of the session, but `destroy()` and `regenerate()` count also when the
+  call then throws (`sessions.of(ctx).destroy(); throw new UnauthorizedError()`): the session is
+  ended and its cookie deleted, or it moves to the new id as it was before the call, not signed in by
+  it, and the old id ends (caller-t453, caller-t454).
+
+  **Behaviour change (2026-12-24):** before, both were lost with the call and the old id stayed valid.
+
+- A call that keeps nothing in a new session gets no cookie. Storing
   empty sessions would make a record for every call that comes without a cookie (a crawler, a
   health check, a first visit), which the store keeps and sweeps for nothing and which would push
   real sessions out of the bounded memory store.
@@ -126,6 +133,24 @@ session.createdAt; // when it was made (milliseconds since the epoch)
   sessions refuse every call (`leyyo.caller.session.cookie-off`) instead of taking unsigned ids.
 - A session a call loaded is only updated while the store still has it (`SessionStore.update`):
   a session another call ended meanwhile (a logout) is never made again (caller-t190, caller-t191).
+- A call that changed nothing only moves the end of the session (`SessionStore.touch`), so it never
+  brings back what another call changed or deleted meanwhile (caller-t455). A value changed in place
+  (`(session.get('cart') as string[]).push(...)`) counts as a change (caller-t457). A custom store
+  without `touch` gets the session it holds then with the new end, with a short race left between the
+  read and the write (caller-t456); give it `touch(id, end)`, one atomic step. Of two calls that both
+  change the session, the last one written wins.
+
+  **Behaviour change (2026-12-24):** before, with `CALLER_SESSION_IS_ROLLING` every call wrote the
+  values it had read at its start.
+
+- An answer that sets or deletes the session cookie is never one a shared cache may keep: its
+  `Cache-Control` becomes `private`, without `public` and `s-maxage` (`cookieJar.keepPrivate`,
+  caller-t458). With `CALLER_SESSION_IS_ROLLING` that is every answer of a call with a session, so
+  leave `@CallerSession()` off the routes a CDN should cache.
+
+  **Behaviour change (2026-12-24):** before, an answer of `@CacheResponse({ isShared: true })` went out
+  as `public` together with the session cookie.
+
 - An ended session is also deleted from the store when a call meets it.
 - The session id is `caller.sessionId` once a stored session is loaded, or a new one is given its
   first value (only then is it stored at the end of the call), or `regenerate()` gives a new id;

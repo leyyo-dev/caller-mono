@@ -2,15 +2,11 @@ import {
   BaseError,
   DeveloperError,
   errorHeaders,
-  fieldsOf,
-  isDto,
-  List,
   reviveError,
   serialize,
-  type AnyClass,
-  type FieldSpec,
   type PublicError,
 } from '@leyyo/core';
+import { answerFields, type AnswerPath, type AnswerRoute } from './answer-fields.ts';
 
 /**
  * The headers an answer never keeps, whatever a setting names: a stored answer goes to whoever
@@ -37,12 +33,6 @@ interface DataProtection {
  */
 const DATA_PROTECTION = Symbol.for('@leyyo/protect/protection');
 
-/** The pipes that make a field personal or secret data in the `log` mode. */
-const PRIVATE_PIPES: ReadonlySet<string> = new Set(['leyyo.core.Pii', 'leyyo.core.Secret']);
-
-/** Where a value sits in the body: field names and list indexes from the top. */
-type Path = readonly (string | number)[];
-
 /** What the handler set on the answer while it ran (HTTP only). */
 export interface CapturedAnswer {
   /** The status it set; `undefined` keeps the route's default on a replay. */
@@ -56,7 +46,7 @@ export interface CapturedAnswer {
 /** The body of a stored result. */
 type StoredBody =
   | { readonly kind: 'none' }
-  | { readonly kind: 'json'; readonly value: unknown; readonly sealed: readonly Path[] }
+  | { readonly kind: 'json'; readonly value: unknown; readonly sealed: readonly AnswerPath[] }
   | { readonly kind: 'bytes'; readonly base64: string };
 
 /** A stored answer: the handler's result, or the 4xx error it threw. */
@@ -77,19 +67,26 @@ export type StoredAnswer =
 
 /**
  * Turns the answer of a call into JSON a store keeps and back, for `@Idempotent` of
- * `@leyyo/caller-idempotency` and the response cache of `@leyyo/caller-cache`. The fields of the
- * result marked `@Pii` or `@Secret` are encrypted with `@leyyo/protect` (each field one payload of
- * the codec's purpose), so the store never holds personal data in clear and a replay gives the
- * whole answer again.
+ * `@leyyo/caller-idempotency` and the response cache of `@leyyo/caller-cache`. The fields marked
+ * `@Pii` or `@Secret` in the route's declared answer type, or in the classes of the result, are
+ * encrypted with `@leyyo/protect` (each field one payload of the codec's purpose), so the store
+ * never holds them in clear and a replay gives the whole answer again.
  */
 export interface AnswerCodec {
   /**
    * The stored form of a handler's result and what it set on the answer; only the `kept` headers
-   * are kept (any case).
+   * are kept (any case). `route` is the handler that made the result: its declared answer type
+   * finds the personal fields of plain objects; without it only the classes of the result do.
    * @throws {DeveloperError} `leyyo.caller.answer.no-protection` when the result has personal
-   * data and `@leyyo/protect` is not set up.
+   * data and `@leyyo/protect` is not set up; `leyyo.caller.answer.unmapped` when the declared type
+   * has personal data where the result has another form.
    */
-  ofResult(result: unknown, captured: CapturedAnswer, kept: readonly string[]): StoredAnswer;
+  ofResult(
+    result: unknown,
+    captured: CapturedAnswer,
+    kept: readonly string[],
+    route?: AnswerRoute,
+  ): StoredAnswer;
   /** The stored form of an error a handler threw, with the headers it asked for. */
   ofError(thrown: unknown, status: number): StoredAnswer;
   /**
@@ -111,7 +108,12 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 class AnswerCodecImpl implements AnswerCodec {
   constructor(private readonly _purpose: string) {}
 
-  ofResult(result: unknown, captured: CapturedAnswer, kept: readonly string[]): StoredAnswer {
+  ofResult(
+    result: unknown,
+    captured: CapturedAnswer,
+    kept: readonly string[],
+    route?: AnswerRoute,
+  ): StoredAnswer {
     const keptNames = new Set(
       kept.map((n) => n.toLowerCase()).filter((n) => !NEVER_KEPT_HEADERS.includes(n)),
     );
@@ -123,7 +125,7 @@ class AnswerCodecImpl implements AnswerCodec {
       ...(captured.status === undefined ? {} : { status: captured.status }),
       headers,
       ...(captured.contentType === undefined ? {} : { contentType: captured.contentType }),
-      body: this._bodyOf(result),
+      body: this._bodyOf(result, route),
     };
   }
 
@@ -181,7 +183,7 @@ class AnswerCodecImpl implements AnswerCodec {
   }
 
   /** The stored body of a result: none, bytes, or JSON with its personal data sealed. */
-  private _bodyOf(result: unknown): StoredBody {
+  private _bodyOf(result: unknown, route: AnswerRoute | undefined): StoredBody {
     if (result === undefined) {
       return { kind: 'none' };
     }
@@ -189,8 +191,7 @@ class AnswerCodecImpl implements AnswerCodec {
       return { kind: 'bytes', base64: Buffer.from(result).toString('base64') };
     }
     const value = serialize(result);
-    const paths: Path[] = [];
-    this._collect(result, value, [], paths);
+    const paths = answerFields.privatePaths(result, value, route);
     if (paths.length > 0) {
       const protector = this._protector();
       for (const path of paths) {
@@ -200,50 +201,8 @@ class AnswerCodecImpl implements AnswerCodec {
     return { kind: 'json', value, sealed: paths };
   }
 
-  /**
-   * The paths of the personal fields of `source` (the handler's result, with its DTO classes) in
-   * `plain` (its serialized form): the fields of a DTO marked `@Pii` or `@Secret`, at any depth.
-   */
-  private _collect(source: unknown, plain: unknown, path: Path, out: Path[]): void {
-    if (!isObject(source) || !isObject(plain)) {
-      return;
-    }
-    if (Array.isArray(source) || source instanceof List || source instanceof Set) {
-      if (Array.isArray(plain)) {
-        [...(source as Iterable<unknown>)].forEach((item, index) => {
-          this._collect(item, plain[index], [...path, index], out);
-        });
-      }
-      return;
-    }
-    if (source instanceof Map) {
-      for (const [key, item] of source as Map<unknown, unknown>) {
-        this._collect(item, plain[String(key)], [...path, String(key)], out);
-      }
-      return;
-    }
-    const cls = source.constructor as AnyClass | undefined;
-    const fields: readonly FieldSpec[] =
-      cls !== undefined && cls !== Object && isDto(cls) ? fieldsOf(cls) : [];
-    const isPrivate = new Map(fields.map((f) => [f.name, this._isPrivate(f)]));
-    for (const [name, item] of Object.entries(plain)) {
-      if (isPrivate.get(name) === true) {
-        if (item !== null) {
-          out.push([...path, name]);
-        }
-      } else {
-        this._collect(source[name], item, [...path, name], out);
-      }
-    }
-  }
-
-  /** Whether a field is personal or secret data (`@Pii`, `@Secret`). */
-  private _isPrivate(field: FieldSpec): boolean {
-    return field.pipes.get('log')?.some((pipe) => PRIVATE_PIPES.has(pipe.spec.fqn)) === true;
-  }
-
   /** Replaces the value at `path` inside `root` (a path of length 0 is never collected). */
-  private _replace(root: unknown, path: Path, change: (value: unknown) => unknown): void {
+  private _replace(root: unknown, path: AnswerPath, change: (value: unknown) => unknown): void {
     let parent: unknown = root;
     for (const step of path.slice(0, -1)) {
       parent = isObject(parent) ? (parent as Record<string | number, unknown>)[step] : undefined;

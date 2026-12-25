@@ -7,6 +7,8 @@ const def = defineCallerEnricher('leyyo.caller.CallerCookie', (ctx) => {
     return;
   }
   ctx.setLocal(HTTP_COOKIES, cookieJar.read(ctx));
+  // Watched from here on, so a header the handler sets before its cookie is seen.
+  cookieJar.keepPrivate(ctx);
   const control = ctx.find(HTTP_RESPONSE);
   if (control !== undefined) {
     ctx.setLocal(HTTP_RESPONSE, cookieJar.wrap(control));

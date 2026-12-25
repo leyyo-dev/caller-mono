@@ -18,7 +18,7 @@ describe('en texts', () => {
         v.prototype instanceof BaseError &&
         !(v.prototype instanceof DeveloperError),
     );
-    assert.equal(errors.length, 4);
+    assert.equal(errors.length, 5);
     for (const error of errors) {
       assert.equal(
         typeof texts[error.name] === 'string' && texts[error.name] !== '',

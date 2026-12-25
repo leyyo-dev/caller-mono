@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   CALL_REQUEST,
   config,
@@ -30,18 +30,20 @@ import {
 } from '@leyyo/common-http';
 import {
   answerCodecs,
+  answerControls,
   caller,
   CallerSettings,
   type CapturedAnswer,
   type StoredAnswer,
 } from '@leyyo/caller';
-import { locks, type Lease } from '@leyyo/lock';
+import { LockLostError, locks, type Lease } from '@leyyo/lock';
 import { CallerIdempotencyConfig } from './config/idempotency.config.ts';
 import { IDEMPOTENCY_KEY_TYPE, PRINTABLE } from './idempotency-key.ts';
 import { IdempotencyKeyInvalidError } from './errors/idempotency-key-invalid.error.ts';
 import { IdempotencyKeyMissingError } from './errors/idempotency-key-missing.error.ts';
 import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
 import { IdempotencyKeyRunningError } from './errors/idempotency-key-running.error.ts';
+import { IdempotencyOutcomeUnknownError } from './errors/idempotency-outcome-unknown.error.ts';
 import {
   memoryIdempotencyStore,
   type MemoryIdempotencyStore,
@@ -77,6 +79,9 @@ export interface IdempotentOptions {
    * time; off by default, when a 5xx frees the key. For a route whose side effect may be done before
    * it fails (a payment charged, then a 500 of the database), where a second run would do it again
    * and a caller should look the outcome up instead (caller-360). A stream is never kept.
+   *
+   * A call that ended without a kept answer (its pod died, the store was away) is not run again
+   * either: a repeat gets 409 (`IdempotencyOutcomeUnknownError`) until the key expires (`ttlMs`).
    */
   readonly keepServerErrors?: boolean;
 }
@@ -173,6 +178,8 @@ const NAME = /^[a-z][a-z0-9-]{0,62}$/;
 interface RunningEntry extends Readonly<Record<string, unknown>> {
   readonly state: 'running';
   readonly fingerprint: string;
+  /** The call that wrote it; a record of an older version has none. */
+  readonly token?: string;
 }
 
 /** A key's record once its first call answered (a success or a 4xx). */
@@ -186,6 +193,12 @@ type Entry = RunningEntry | CompletedEntry;
 
 /** The prefix of the lock keys of running calls. */
 const LOCK_PREFIX = 'caller-idempotency:';
+
+/** How long the record of a finished call is tried again when the store fails, in milliseconds. */
+const FINISH_WINDOW_MS = 1_000;
+
+/** The first wait between two of these tries, in milliseconds; each next one is twice as long. */
+const FINISH_WAIT_MS = 50;
 
 /** How often a call reads the record again after its guarded write lost a race. */
 const TRIES = 3;
@@ -349,36 +362,59 @@ class IdempotencyImpl implements Idempotency {
       if (lease === undefined) {
         throw this._running(settings.retryAfterSeconds);
       }
+      // From now on: a slow store must not cost the call its key.
+      const stop = locks.keepAlive(lease);
+      const free = async (): Promise<void> => {
+        stop();
+        await this._release(lease);
+      };
+      const token = randomUUID();
       let revision: string | undefined;
+      let isClaiming = false;
       try {
         // Read again under the lock: the call before may have finished, or died running.
         const again = await store.get(id);
         const current = again !== undefined && isEntry(again.value) ? again.value : undefined;
         if (current?.state === 'completed') {
-          await this._release(lease);
+          await free();
           return this._replay(ctx, current, fingerprint, header, settings);
         }
         if (current !== undefined && current.fingerprint !== fingerprint) {
           throw new IdempotencyKeyReusedError();
         }
-        const running: RunningEntry = { state: 'running', fingerprint };
-        // A running record here is one whose holder died: its lease ended, so the lock was free.
+        // A running record here is one whose holder died or could not write its answer: its lease
+        // ended, so the lock was free. Its work may be done.
+        if (current !== undefined && options.keepServerErrors === true) {
+          throw new IdempotencyOutcomeUnknownError();
+        }
+        const running: RunningEntry = { state: 'running', fingerprint, token };
+        isClaiming = true;
         revision =
           again === undefined
             ? await store.insert(id, running, ttlMs)
             : await store.update(id, again.revision, running, ttlMs);
       } catch (e) {
-        await this._release(lease);
+        if (isClaiming && options.keepServerErrors === true) {
+          await this._unclaim(store, id, token);
+        }
+        await free();
         throw e;
       }
       if (revision === undefined) {
-        await this._release(lease);
+        await free();
         continue;
+      }
+      if (lease.signal.aborted) {
+        // The lease ended while the store wrote: another call may take the key, so this one does
+        // not run.
+        await this._unclaim(store, id, token);
+        await free();
+        throw this._running(settings.retryAfterSeconds);
       }
       const keepsServerErrors = options.keepServerErrors === true;
       return this._run(
         ctx,
-        { id, revision, fingerprint, ttlMs, lease, keepsServerErrors },
+        { id, revision, fingerprint, ttlMs, lease, free, keepsServerErrors },
         call,
         settings,
       );
@@ -394,7 +430,9 @@ class IdempotencyImpl implements Idempotency {
 
   /**
    * Runs the handler under the lease and keeps its answer: a success or a 4xx is stored, a 5xx
-   * too with `keepServerErrors`, else it frees the key, as does an answer that cannot be stored.
+   * too with `keepServerErrors`, else it frees the key, as does an answer that cannot be stored
+   * (with `keepServerErrors` the key stays taken: the work is done and must not run again). A lease
+   * lost while the handler runs aborts `ctx.signal`, since another call may take the key now.
    */
   private async _run(
     ctx: HandlerContext,
@@ -404,18 +442,35 @@ class IdempotencyImpl implements Idempotency {
       readonly fingerprint: string;
       readonly ttlMs: number;
       readonly lease: Lease;
+      /** Ends the renewals and gives the lease back. */
+      readonly free: () => Promise<void>;
       readonly keepsServerErrors: boolean;
     },
     call: () => Promise<unknown>,
     settings: Readonly<CallerIdempotencyConfig>,
   ): Promise<unknown> {
-    const stop = locks.keepAlive(held.lease);
+    const onLost = (): void => {
+      const reason: unknown = held.lease.signal.reason;
+      if (reason instanceof LockLostError) {
+        ctx.$leyyo.abort(reason);
+      }
+    };
+    held.lease.signal.addEventListener('abort', onLost, { once: true });
     const captured = this._capture(ctx);
     try {
       let result: unknown;
       try {
         result = await call();
       } catch (e) {
+        if (this._isLeaseLost(held.lease, e)) {
+          // The handler stopped because another call may take the key: that is no answer of the
+          // work. The key is freed, or its record stays without an answer where finished work must
+          // not run again.
+          if (!held.keepsServerErrors) {
+            await this._finish(held, undefined);
+          }
+          throw e;
+        }
         const status = answerCodec.statusOf(e);
         const isKept = status < 500 || held.keepsServerErrors;
         await this._finish(held, isKept ? answerCodec.ofError(e, status) : undefined);
@@ -433,22 +488,71 @@ class IdempotencyImpl implements Idempotency {
           result,
           answered ?? { status: undefined, headers: {}, contentType: undefined },
           settings.keptHeaders,
+          ctx,
         );
       } catch (e) {
-        // The handler's work is done; the key is freed so a repeat is not refused for good.
+        // The handler's work is done; the key is freed so a repeat is not refused for good, but
+        // not where the route asked that finished work never runs again.
+        if (held.keepsServerErrors) {
+          log.error('an idempotent answer could not be stored; a repeat of its key is refused', e);
+          return result;
+        }
         log.error('an idempotent answer could not be stored; the key is freed', e);
       }
       await this._finish(held, answer);
       return result;
     } finally {
-      stop();
-      await this._release(held.lease);
+      // Before the release, which aborts the signal of the lease too.
+      held.lease.signal.removeEventListener('abort', onLost);
+      await held.free();
+    }
+  }
+
+  /** Whether an error is the abort reason of the lost lease, or was caused by it. */
+  private _isLeaseLost(lease: Lease, e: unknown): boolean {
+    const reason: unknown = lease.signal.reason;
+    return (
+      reason instanceof LockLostError &&
+      (e === reason || (e instanceof Error && e.cause === reason))
+    );
+  }
+
+  /**
+   * Takes back the `running` record of a call whose write failed: it may have landed, and the
+   * handler never ran, so with `keepServerErrors` it would refuse the key for good. Only the record
+   * with the token of this call: its lease may have ended, and the key is another call's then.
+   * Tried for a moment like `_finish`.
+   */
+  private async _unclaim(store: IdempotencyStore, id: string, token: string): Promise<void> {
+    const startedAt = performance.now();
+    for (let waitMs = FINISH_WAIT_MS; ; waitMs *= 2) {
+      try {
+        const found = await store.get(id);
+        if (
+          found !== undefined &&
+          isEntry(found.value) &&
+          found.value.state === 'running' &&
+          found.value.token === token
+        ) {
+          await store.remove(id, found.revision);
+        }
+        return;
+      } catch (e) {
+        if (performance.now() - startedAt + waitMs > FINISH_WINDOW_MS) {
+          log.error('the record of an idempotency key whose call did not run may be left', e);
+          return;
+        }
+      }
+      const pauseMs = waitMs;
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
     }
   }
 
   /**
    * Writes the answer of the key, or removes the key without one. A store that fails now is
-   * logged, never turned into another answer: the handler's work is done.
+   * asked again for a moment (`FINISH_WINDOW_MS`, the lease is still held): a record left running
+   * would run the finished work again. Then it is logged, never turned into another answer: the
+   * handler's work is done.
    */
   private async _finish(
     held: {
@@ -460,24 +564,56 @@ class IdempotencyImpl implements Idempotency {
     answer: StoredAnswer | undefined,
   ): Promise<void> {
     const store = await this._open();
-    try {
-      const isWritten =
-        answer === undefined
-          ? await store.remove(held.id, held.revision)
-          : (await store.update(
-              held.id,
-              held.revision,
-              { state: 'completed', fingerprint: held.fingerprint, answer },
-              held.ttlMs,
-            )) !== undefined;
-      if (!isWritten) {
+    const write = async (): Promise<boolean> =>
+      answer === undefined
+        ? store.remove(held.id, held.revision)
+        : (await store.update(
+            held.id,
+            held.revision,
+            { state: 'completed', fingerprint: held.fingerprint, answer },
+            held.ttlMs,
+          )) !== undefined;
+    const startedAt = performance.now();
+    let isRepeat = false;
+    let waitMs = FINISH_WAIT_MS;
+    for (;;) {
+      try {
+        if ((await write()) || (isRepeat && (await this._isFinished(store, held, answer)))) {
+          return;
+        }
         log.warn('the record of an idempotency key changed while its call ran', {
           hint: 'The lease ended before the call did, and another call took the key over; raise CALLER_IDEMPOTENCY_LEASE_MS when calls run that long.',
         });
+        return;
+      } catch (e) {
+        if (performance.now() - startedAt + waitMs > FINISH_WINDOW_MS) {
+          log.error('the record of an idempotency key could not be written after its call', e);
+          return;
+        }
       }
-    } catch (e) {
-      log.error('the record of an idempotency key could not be written after its call', e);
+      const pauseMs = waitMs;
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
+      waitMs *= 2;
+      isRepeat = true;
     }
+  }
+
+  /** Whether an earlier write landed although the store failed to say so. */
+  private async _isFinished(
+    store: IdempotencyStore,
+    held: { readonly id: string; readonly fingerprint: string },
+    answer: StoredAnswer | undefined,
+  ): Promise<boolean> {
+    const found = await store.get(held.id);
+    if (answer === undefined) {
+      return found === undefined;
+    }
+    return (
+      found !== undefined &&
+      isEntry(found.value) &&
+      found.value.state === 'completed' &&
+      found.value.fingerprint === held.fingerprint
+    );
   }
 
   /** Answers a finished key again: its status, kept headers and body, or its error. */
@@ -529,8 +665,7 @@ class IdempotencyImpl implements Idempotency {
     let status: number | undefined;
     let contentType: string | undefined;
     const headers: Record<string, string> = {};
-    const wrapped: HttpResponseControl = {
-      ...control,
+    const wrapped = answerControls.wrap<HttpResponseControl>(control, {
       setStatus: (value) => {
         status = value;
         control.setStatus(value);
@@ -543,10 +678,7 @@ class IdempotencyImpl implements Idempotency {
         contentType = type;
         control.setContentType(type);
       },
-      setCookie: (name, value, options) => {
-        control.setCookie(name, value, options);
-      },
-    };
+    });
     ctx.setLocal(HTTP_RESPONSE, wrapped);
     return { answer: () => ({ status, headers: { ...headers }, contentType }) };
   }

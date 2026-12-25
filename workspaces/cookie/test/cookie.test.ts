@@ -14,7 +14,7 @@ import {
 import { dataProtection, keyRing } from '@leyyo/protect';
 import { randomBytes } from 'node:crypto';
 import { sign } from 'cookie-signature';
-import { handlerContext, inCall, type SetCookie } from '../../../test/support.ts';
+import { handlerContext, inCall, ServerControl, type SetCookie } from '../../../test/support.ts';
 
 /** Runs the middleware in an HTTP call, then `after` with its context; answers what it saw. */
 async function call(
@@ -103,6 +103,28 @@ describe('setting cookies', () => {
       domain: 'leyyo.dev',
     });
     testMatch.like(set[1]?.options, { httpOnly: false, sameSite: 'strict', secure: true });
+  });
+
+  test('[caller-t449] the answer control of the server keeps its setters, its class and what the server writes on it', async () => {
+    const control = new ServerControl();
+    await inCall({}, async (ctx) => {
+      ctx.setLocal(HTTP_RESPONSE, control);
+      await registry.get(CallerCookie).invoke(ctx, undefined);
+      const wrapped = ctx.find(HTTP_RESPONSE);
+      wrapped?.setStatus(202);
+      wrapped?.setHeader('X-Run', '1');
+      wrapped?.setContentType('text/plain');
+      wrapped?.setCookie('a', '1');
+      assert.ok(wrapped instanceof ServerControl);
+      wrapped.after = 'tr';
+    });
+    testMatch.like(control, {
+      status: 202,
+      headers: { 'X-Run': '1' },
+      contentType: 'text/plain',
+      after: 'tr',
+    });
+    testMatch.like(control.cookies[0]?.options, { httpOnly: true, secure: true });
   });
 
   test('[caller-t72] setSigned signs with the first secret; without one it is a developer error', async () => {
@@ -249,5 +271,29 @@ describe('protected by the key ring of @leyyo/protect', () => {
     );
     testMatch.same(cookies?.signed, {});
     assert.equal(signed[0]?.value, `s:u2.${signatureOf('other=u2', 'new')}`);
+  });
+});
+
+describe('Cache-Control of an answer with a cookie', () => {
+  test('[caller-t468] a header set before the cookie becomes private too, with and without the middleware', async () => {
+    config.load({ sources: [testTool.source({})] });
+    for (const [given, kept] of [
+      ['public, max-age=60', 'private, max-age=60'],
+      ['no-store', 'no-store'],
+    ] as const) {
+      const control = new ServerControl();
+      await inCall({}, (ctx) => {
+        ctx.setLocal(HTTP_RESPONSE, control);
+        control.setHeader('cache-control', given);
+        cookieJar.set(ctx, 'a', '1');
+      });
+      testMatch.same(control.headers, { 'cache-control': kept });
+      const { answer } = await inCall({}, async (ctx) => {
+        await registry.get(CallerCookie).invoke(ctx, undefined);
+        ctx.find(HTTP_RESPONSE)?.setHeader('Cache-Control', given);
+        cookieJar.set(ctx, 'a', '1');
+      });
+      testMatch.same(answer.headers, { 'Cache-Control': kept });
+    }
   });
 });

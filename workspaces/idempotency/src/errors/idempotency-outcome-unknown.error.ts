@@ -1,0 +1,10 @@
+import { ConflictError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
+
+/**
+ * The first call with the idempotency key ended without a kept answer (its pod died, or the store
+ * was away when it finished) on a route with `keepServerErrors`: its work may be done, so it is not
+ * run again. The caller looks the outcome up; waiting does not help. 409.
+ */
+@ErrorDef(FQN, { message: 'How the first request with this idempotency key ended is not known' })
+export class IdempotencyOutcomeUnknownError extends ConflictError {}

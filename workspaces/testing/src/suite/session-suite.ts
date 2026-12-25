@@ -88,6 +88,26 @@ export function sessionStoreSuite(
       assert.deepEqual(await store.get(ID), recordOf({ n: 2 }, at + 2 * DAY, at));
     });
 
+    test('[caller-t459] touch moves the end of a session the store has, leaves its values and never makes one', async () => {
+      const { store, now } = await subject();
+      const touch = store.touch?.bind(store);
+      if (touch === undefined) {
+        // The middleware reads and writes the session again for a store without it.
+        assert.equal(typeof store.touch, 'undefined');
+        return;
+      }
+      const at = await now();
+      assert.equal(await touch(ID, { expiresAt: at + DAY, createdAt: at }), false);
+      assert.equal(await store.get(ID), undefined);
+      await store.set(ID, recordOf({ n: 1 }, at + DAY, at));
+      assert.equal(await touch(ID, { expiresAt: at + 2 * DAY, createdAt: at + 5 }), true);
+      // The creation stays the one of the record; a record without one gets it.
+      assert.deepEqual(await store.get(ID), recordOf({ n: 1 }, at + 2 * DAY, at));
+      await store.set(OTHER, recordOf({ n: 2 }, at + DAY));
+      assert.equal(await touch(OTHER, { expiresAt: at + DAY, createdAt: at }), true);
+      assert.deepEqual(await store.get(OTHER), recordOf({ n: 2 }, at + DAY, at));
+    });
+
     test('[caller-t305] a destroyed session is never made again by update; destroying none is fine', async () => {
       const { store, now } = await subject();
       const at = await now();

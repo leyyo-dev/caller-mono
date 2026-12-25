@@ -105,6 +105,12 @@ proxy, in `X-Forwarded-For` or `Forwarded` (RFC 7239): `for=192.0.2.60;proto=htt
   from the client as it is, so reading it would let the client choose its address.
 - With both listed (every proxy writes both) and both sent, they must name the same address;
   otherwise neither is believed and the connection's address is taken.
+- A port next to an address is dropped, in both headers and in the client header
+  (`203.0.113.7:51234`, as Azure's gateways write it, `[2001:db8::1]:443`; caller-t445,
+  caller-t446). An IPv6 address with a port needs its brackets. `X-Forwarded-For` and the client
+  header also take one without them when the text is no address itself (`2001:db8::1:51234`;
+  caller-t463); a port of up to four digits after a shortened address (`2001:db8::1:443`) reads as
+  part of the address, since nothing tells them apart. Make the proxy write the brackets.
 - An `unknown` or obfuscated (`for=_hidden`) node, an element without `for` and a malformed
   element are hops that are not trusted: when the walk reaches one, the address is unknown and
   `caller.ip` stays unset.
@@ -121,6 +127,9 @@ Make the nearest proxy write the scheme the client used (nginx ingress behind a 
 
 - `Forwarded` is split at every `,` and `;`, also inside quotes (a node never holds them): a quote
   the client leaves open cannot swallow the element its proxy appends (caller-t144).
+
+**Behaviour change (2026-12-24):** before, an address with a port in `X-Forwarded-For` left
+`caller.ip` unset, and one in the client header was ignored.
 
 ## IPv4 inside IPv6
 

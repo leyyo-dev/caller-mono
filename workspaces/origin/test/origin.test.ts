@@ -191,4 +191,20 @@ describe('@CallerOriginCheck', () => {
     originClassifier.settings.configure({ shouldRefuse: false });
     assert.equal(await ws({ origin: 'https://evil.example' }), true);
   });
+
+  test('[caller-t447] a WebSocket whose page hides its origin (Origin: null) is refused; one without the header passes', async () => {
+    originClassifier.settings.configure({ known: ['shop.example'], shouldRefuse: true });
+    const ws = async (headers: Record<string, string>): Promise<unknown> =>
+      (await runCheck(CallerOriginCheck, { method: 'GET', headers }, 'ws')).result;
+    // A sandboxed iframe of any page sends it, with the cookies of the site.
+    for (const origin of ['null', 'not a url', 'file://']) {
+      const hidden = await ws({ origin });
+      assert.ok(hidden instanceof MissingOriginError, origin);
+      testMatch.like(hidden.params, { method: 'WebSocket' });
+    }
+    assert.equal(await ws({}), true);
+    // A safe HTTP call with a hidden origin still passes.
+    const safe = await runCheck(CallerOriginCheck, { method: 'GET', headers: { origin: 'null' } });
+    assert.equal(safe.result, true);
+  });
 });

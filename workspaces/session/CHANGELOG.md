@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.30 (2026-12-25)
+
+caller: sessions, idempotency and limits hold under parallel calls and an unreachable store
+
 ## 2.0.29 (2026-12-23)
 
 the memory reason: a blank option no longer hides the variable, and the first use checks a store that no start checked (prd.12)

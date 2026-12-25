@@ -13,7 +13,13 @@ import {
   type MiddlewareDef,
 } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { HTTP_REQUEST, HTTP_RESPONSE, type CookieOptions, type HttpRequest } from '@leyyo/server';
+import {
+  HTTP_REQUEST,
+  HTTP_RESPONSE,
+  type CookieOptions,
+  type HttpRequest,
+  type HttpResponseControl,
+} from '@leyyo/server';
 import { caller } from '@leyyo/caller';
 
 /** A `GET /` request without anything, with `given` over it. */
@@ -41,6 +47,43 @@ export interface SetCookie {
 export interface CallAnswer {
   readonly headers: Record<string, string>;
   readonly cookies: SetCookie[];
+}
+
+/**
+ * An answer control as `@leyyo/server` gives it since 2.0.147: a class instance whose setters are
+ * getters of the prototype, told apart by `instanceof`, with a field the server writes when the
+ * call ended (`after`).
+ */
+export class ServerControl implements HttpResponseControl {
+  readonly headers: Record<string, string> = {};
+  readonly cookies: SetCookie[] = [];
+  status: number | undefined;
+  contentType: string | undefined;
+  after: string | undefined;
+
+  get setStatus(): HttpResponseControl['setStatus'] {
+    return (value) => {
+      this.status = value;
+    };
+  }
+
+  get setHeader(): HttpResponseControl['setHeader'] {
+    return (name, value) => {
+      this.headers[name] = value;
+    };
+  }
+
+  get setContentType(): HttpResponseControl['setContentType'] {
+    return (type) => {
+      this.contentType = type;
+    };
+  }
+
+  get setCookie(): HttpResponseControl['setCookie'] {
+    return (name, value, options) => {
+      this.cookies.push({ name, value, options });
+    };
+  }
 }
 
 /** The handler a test call stands for. */

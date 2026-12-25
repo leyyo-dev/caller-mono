@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { backgroundWork, config, registry, SchemaConfig, type HandlerContext } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -83,6 +83,16 @@ describe('on the memory record store', () => {
 
   sessionStoreSuite('records on memory, real clock', async () => ({ store: await memoryStore() }), {
     ttlMs: 50,
+  });
+
+  test('[caller-t476] a write of a session runs outside the transaction of the caller', async () => {
+    const store = await memoryStore();
+    const outside = vi.spyOn(
+      recordStores.get(store.name.slice('records:'.length)),
+      'outsideTransaction',
+    );
+    await store.set(ID, { data: {}, createdAt: Date.now(), expiresAt: Date.now() + 60_000 });
+    assert.ok(outside.mock.calls.length > 0);
   });
 });
 

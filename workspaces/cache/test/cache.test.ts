@@ -1,19 +1,21 @@
 import { randomBytes } from 'node:crypto';
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   CALL_REQUEST,
   config,
+  developerWarnings,
   Field,
   NoInput,
   NotFoundError,
   Output,
   Pii,
   provider,
+  registry,
   testResets,
   type HandlerContext,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { Get, HTTP_REQUEST } from '@leyyo/common-http';
 import { Controller, HTTP_RESPONSE, httpServer, MemoryHttpProvider } from '@leyyo/server';
 import { caller, defineCallerEnricher } from '@leyyo/caller';
@@ -24,6 +26,7 @@ import {
   responseCache,
   type ResponseCacheStore,
 } from '@leyyo/caller-cache';
+import { inCall, ServerControl } from '../../../test/support.ts';
 
 /** Writes `caller.userId` from the `user` header, as an authentication check would. */
 const userDef = defineCallerEnricher('test.CacheUser', (ctx) => {
@@ -64,6 +67,15 @@ class ProfileController {
     return Object.assign(new ProfileDto(), { id, run: runs.count, email: 'ada@shop.example' });
   }
 
+  @Get('/:id/plain')
+  @CacheResponse()
+  @NoInput()
+  @Output(ProfileDto)
+  plain(): ProfileDto {
+    runs.count++;
+    return { id: 'plain', run: runs.count, email: 'ada@shop.example' };
+  }
+
   @Get('/shared/news')
   @CacheResponse({ isShared: true, maxAgeSeconds: 30 })
   @NoInput()
@@ -71,6 +83,41 @@ class ProfileController {
   news(): string {
     runs.count++;
     return `news ${String(runs.count)}`;
+  }
+
+  /** Reads the caller's key itself, so nothing of the caller is in `caller`. */
+  @Get('/own/data')
+  @CacheResponse()
+  @NoInput()
+  @Output('string')
+  own(_input: undefined, ctx: HandlerContext): string {
+    runs.count++;
+    return `data of ${ctx.find(CALL_REQUEST)?.headers['shop-key'] ?? 'nobody'}`;
+  }
+
+  /** Answers with the headers the call asks for, as a handler with rules of its own. */
+  @Get('/rules/shared')
+  @CacheResponse({ isShared: true, maxAgeSeconds: 300, vary: ['Shop-Region'] })
+  @NoInput()
+  @Output('string')
+  rules(_input: undefined, ctx: HandlerContext): string {
+    return this._ruled(ctx);
+  }
+
+  @Get('/rules/own')
+  @CacheResponse()
+  @NoInput()
+  @Output('string')
+  ownRules(_input: undefined, ctx: HandlerContext): string {
+    return this._ruled(ctx);
+  }
+
+  private _ruled(ctx: HandlerContext): string {
+    runs.count++;
+    for (const [name, value] of Object.entries(ctx.find(HTTP_REQUEST)?.query ?? {})) {
+      ctx.find(HTTP_RESPONSE)?.setHeader(name, String(value));
+    }
+    return `rules ${String(runs.count)}`;
   }
 
   @Get('/session/start')
@@ -104,6 +151,14 @@ function get(
   headers: Record<string, string> = {},
 ): ReturnType<MemoryHttpProvider['inject']> {
   return server.inject({ method: 'GET', path, headers });
+}
+
+/** A header of an answer, whatever the case of its name. */
+function headerOf(
+  answer: { readonly headers: Readonly<Record<string, unknown>> },
+  name: string,
+): unknown {
+  return Object.entries(answer.headers).find(([n]) => n.toLowerCase() === name)?.[1];
 }
 
 beforeEach(() => {
@@ -177,19 +232,73 @@ describe('@CacheResponse', () => {
     assert.equal(bob.headers['Cache-Control'], 'public, max-age=30');
   });
 
+  test('[caller-t439] without a user, client or session nothing is kept: one caller never gets the answer of another', async () => {
+    await open();
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    const ada = await get('/profiles/own/data', { 'shop-key': 'k-ada' });
+    const can = await get('/profiles/own/data', { 'shop-key': 'k-can' });
+    const nobody = await get('/profiles/own/data');
+    assert.equal(ada.body, 'data of k-ada');
+    assert.equal(can.body, 'data of k-can');
+    assert.equal(nobody.body, 'data of nobody');
+    assert.equal(runs.count, 3);
+    assert.equal(ada.headers['Cache-Status'], undefined);
+    // Calls at the same time do not share the running one either.
+    await Promise.all([get('/profiles/own/data'), get('/profiles/own/data')]);
+    assert.equal(runs.count, 5);
+    assert.equal(warned.mock.calls[0]?.[0], 'leyyo.caller.cache.anonymous');
+    warned.mockRestore();
+  });
+
+  test('[caller-t440] no-store, no-cache and (on a shared route) private of the handler win: the answer is not kept', async () => {
+    await open();
+    for (const rule of ['no-store', 'No-Cache', 'private, max-age=60']) {
+      runs.count = 0;
+      const path = `/profiles/rules/shared?cache-control=${encodeURIComponent(rule)}`;
+      const first = await get(path);
+      const second = await get(path);
+      assert.equal(first.body, 'rules 1', rule);
+      assert.equal(second.body, 'rules 2', rule);
+      assert.equal(headerOf(first, 'cache-control'), rule);
+      assert.equal(first.headers['Cache-Status'], undefined);
+    }
+    // `private` is what an answer of one caller is anyway, so it is kept there.
+    runs.count = 0;
+    const own = '/profiles/rules/own?cache-control=private';
+    await get(own, { user: 'ada' });
+    assert.equal((await get(own, { user: 'ada' })).body, 'rules 1');
+  });
+
+  test('[caller-t441] an answer whose Vary names a header outside the key is not kept', async () => {
+    await open();
+    for (const vary of ['Shop-Plan', 'Accept, Shop-Plan', '*']) {
+      runs.count = 0;
+      const path = `/profiles/rules/shared?vary=${encodeURIComponent(vary)}`;
+      const first = await get(path);
+      assert.equal((await get(path)).body, 'rules 2', vary);
+      assert.equal(headerOf(first, 'vary'), vary);
+    }
+    runs.count = 0;
+    const known = '/profiles/rules/shared?vary=shop-region';
+    await get(known);
+    const hit = await get(known);
+    assert.equal(hit.body, 'rules 1');
+    assert.equal(hit.headers['Cache-Status'], 'leyyo; hit');
+  });
+
   test('[caller-t412] errors, answers that set a cookie and calls with no-store are never kept; no-cache runs again', async () => {
     await open();
-    await get('/profiles/missing');
-    const missing = await get('/profiles/missing');
+    await get('/profiles/missing', { user: 'ada' });
+    const missing = await get('/profiles/missing', { user: 'ada' });
     assert.equal(missing.status, 404);
     assert.equal(runs.count, 2);
-    await get('/profiles/session/start');
-    await get('/profiles/session/start');
+    await get('/profiles/session/start', { user: 'ada' });
+    await get('/profiles/session/start', { user: 'ada' });
     assert.equal(runs.count, 4);
-    await get('/profiles/7', { 'cache-control': 'no-store' });
-    await get('/profiles/7');
+    await get('/profiles/7', { user: 'ada', 'cache-control': 'no-store' });
+    await get('/profiles/7', { user: 'ada' });
     assert.equal(runs.count, 6);
-    const fresh = await get('/profiles/7', { 'cache-control': 'no-cache' });
+    const fresh = await get('/profiles/7', { user: 'ada', 'cache-control': 'no-cache' });
     assert.equal(runs.count, 7);
     assert.equal(fresh.headers['Cache-Status'], 'leyyo; fwd=miss; stored');
   });
@@ -212,6 +321,26 @@ describe('@CacheResponse', () => {
     const texts = Object.values(kept);
     assert.equal(texts.length, 1);
     assert.equal(texts[0]?.includes('ada@shop.example'), false);
+  });
+
+  test('[caller-t437] a plain object of the declared type has its personal fields sealed too', async () => {
+    await open();
+    const store = memoryResponseStore({ maxEntries: 10 });
+    const kept: string[] = [];
+    responseCache.use({
+      get: (key) => store.get(key),
+      set: (key, value, ttlSeconds) => {
+        kept.push(value);
+        return store.set(key, value, ttlSeconds);
+      },
+    });
+    const first = await get('/profiles/7/plain', { user: 'ada' });
+    const second = await get('/profiles/7/plain', { user: 'ada' });
+    assert.equal(runs.count, 1);
+    assert.deepEqual(second.body, first.body);
+    assert.equal((second.body as { email?: unknown }).email, 'ada@shop.example');
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0]?.includes('ada@shop.example'), false);
   });
 
   test('[caller-t414] a store that fails lets the call run; CALLER_CACHE=off keeps nothing', async () => {
@@ -251,5 +380,34 @@ describe('@CacheResponse', () => {
     assert.equal(await store.get('c'), undefined);
     store.clear();
     assert.equal(store.size, 0);
+  });
+});
+
+describe('the answer control of the server', () => {
+  test('[caller-t450] a miss and a hit write on it, and what the server writes on the wrapped one reaches it', async () => {
+    const answered = async (): Promise<ServerControl> => {
+      const control = new ServerControl();
+      await inCall({ path: '/control' }, async (ctx) => {
+        ctx.setLocal(HTTP_RESPONSE, control);
+        const options = { isShared: true, maxAgeSeconds: 60 };
+        await registry.get(CacheResponse).invoke(ctx, options, () => {
+          const inner = ctx.find(HTTP_RESPONSE);
+          inner?.setHeader('Content-Language', 'tr');
+          return Promise.resolve('news');
+        });
+        const wrapped = ctx.find(HTTP_RESPONSE);
+        assert.ok(wrapped instanceof ServerControl);
+        wrapped.after = 'tr';
+      });
+      return control;
+    };
+    const miss = await answered();
+    const hit = await answered();
+    for (const control of [miss, hit]) {
+      assert.equal(control.after, 'tr');
+      testMatch.like(control.headers, { 'Cache-Control': 'public, max-age=60' });
+    }
+    assert.equal(miss.headers['Content-Language'], 'tr');
+    assert.match(hit.headers['Cache-Status'] ?? '', /hit/);
   });
 });

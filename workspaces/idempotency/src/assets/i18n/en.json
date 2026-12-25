@@ -4,6 +4,7 @@
     "IdempotencyKeyInvalidError": "The Idempotency-Key header is not valid",
     "IdempotencyKeyReusedError": "This idempotency key was already used for another request",
     "IdempotencyKeyRunningError": "A request with this idempotency key is still running; try again shortly",
+    "IdempotencyOutcomeUnknownError": "How the first request with this idempotency key ended is not known; check its result before you send it again",
     "IdempotencyKey": "Must be an idempotency key: printable ASCII characters"
   }
 }

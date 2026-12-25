@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12 (2026-12-25)
+
+caller: sessions, idempotency and limits hold under parallel calls and an unreachable store
+
 ## 0.1.11 (2026-12-23)
 
 tests: suites against real servers record their run with vitestKit.useRealRun (site-33)

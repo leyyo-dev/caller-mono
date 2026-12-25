@@ -31,6 +31,10 @@ def.setCallback((ctx) => {
   if (found !== undefined && (isUpgrade || settings.shouldAllowOnlyKnown) && !isAllowed(found)) {
     throw new UnknownOriginError({ host: found.host });
   }
+  // The page of a WebSocket that hides its host (Origin: null, a sandboxed iframe) is a browser too.
+  if (isUpgrade && found === undefined && callerHeaders.read(ctx, 'Origin') !== undefined) {
+    throw new MissingOriginError({ method: 'WebSocket' });
+  }
   const method = ctx.find(HTTP_REQUEST)?.method;
   if (
     found === undefined &&
@@ -67,7 +71,8 @@ function isAllowed(found: OriginInfo): boolean {
  * a host that is not `known` is refused too (`UnknownOriginError`, 403; a `dev` host passes in
  * `development` and `test`). A WebSocket (its upgrade request, read again for each message) is
  * always held to that: a browser opens one from any page with the site's cookies, so a host that
- * is not ours is refused (cross-site WebSocket hijacking); one without a host (a client that is no
+ * is not ours is refused (cross-site WebSocket hijacking); one that hides
+ * its host (`Origin: null`) with `MissingOriginError`; one without `Origin` (a client that is no
  * browser) passes. `@CallerOriginCheck()` on a route or a controller, or
  * `pipeline.use(registry.get(CallerOriginCheck))` for every call; it needs no `@CallerOrigin()`.
  * @see RFC 6454

@@ -17,8 +17,20 @@ def.setCallback(async (ctx, _options, call) => {
     return call();
   }
   const state = await sessions.load(ctx);
-  const result: unknown = await call();
-  // Written only after the handler succeeded; a failed call changes nothing.
+  let result: unknown;
+  try {
+    result = await call();
+  } catch (e) {
+    // A failed call writes no values, but an id it ended or gave up never stays valid.
+    if (state !== undefined) {
+      try {
+        await sessions.saveFailed(ctx, state);
+      } catch (failed) {
+        log.error('session could not be ended after a failed call', failed);
+      }
+    }
+    throw e;
+  }
   if (state !== undefined) {
     try {
       await sessions.save(ctx, state);

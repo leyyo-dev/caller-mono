@@ -107,6 +107,8 @@ class RecordsIdempotencyStoreImpl implements RecordsIdempotencyStore {
       namespace: IDEMPOTENCY_RECORDS_NAMESPACE,
       name: IDEMPOTENCY_RECORDS_NAME,
       store,
+      // Other pods must see a key at once, and a rollback of the caller must not forget it.
+      shouldJoinTransaction: false,
       ttl: 'expiresAt',
       ...(options.clockRefreshMs === undefined ? {} : { clockRefreshMs: options.clockRefreshMs }),
     });

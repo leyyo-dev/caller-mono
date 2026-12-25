@@ -11,5 +11,6 @@
   "leyyo.caller.IdempotencyKeyInvalidError": "2.0.0",
   "leyyo.caller.IdempotencyKeyMissingError": "2.0.0",
   "leyyo.caller.IdempotencyKeyReusedError": "2.0.0",
-  "leyyo.caller.IdempotencyKeyRunningError": "2.0.0"
+  "leyyo.caller.IdempotencyKeyRunningError": "2.0.0",
+  "leyyo.caller.IdempotencyOutcomeUnknownError": "2.0.0"
 }
