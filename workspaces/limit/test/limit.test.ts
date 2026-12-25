@@ -9,6 +9,7 @@ import {
   registry,
   TooManyRequestsError,
 } from '@leyyo/core';
+import { httpAnswerHeaders } from '@leyyo/common-http';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { caller } from '@leyyo/caller';
 import { CallerIp, ipResolver } from '@leyyo/caller-ip';
@@ -445,6 +446,45 @@ describe('standard headers', () => {
     const refused = await call({ ...options, bucket: 'quiet' }, undefined, 'graphql');
     assert.equal(quiet.error, undefined);
     testMatch.same(Object.keys(errorHeaders.of(refused.error) ?? {}), ['Retry-After']);
+  });
+
+  test('[caller-t481] a call without an HTTP answer gets the headers of an allowed call in the answer headers its transport opened', async () => {
+    const options = { bucket: 'search', points: 3, windowMs: 30_000 };
+    const { result } = await inCall(
+      {},
+      async (ctx) => {
+        httpAnswerHeaders.open();
+        caller.setAll({ ip: '10.0.0.1' });
+        await registry.get(RateLimit).invoke(ctx, options);
+        return httpAnswerHeaders.read();
+      },
+      'graphql',
+    );
+    assert.equal(result['RateLimit-Policy'], '"search";q=3;w=30');
+    assert.match(result['RateLimit'] ?? '', /^"search";a=2;w=\d+$/);
+    assert.equal(result['Retry-After'], undefined);
+  });
+
+  test('[caller-t482] without an open bag a call without an HTTP answer gets no header, and an HTTP route none in the bag', async () => {
+    const options = { bucket: 'plain', points: 3, windowMs: 30_000 };
+    const graphql = await inCall(
+      {},
+      async (ctx) => {
+        caller.setAll({ ip: '10.0.0.1' });
+        await registry.get(RateLimit).invoke(ctx, options);
+        return httpAnswerHeaders.read();
+      },
+      'graphql',
+    );
+    testMatch.same(graphql.result, {});
+    const http = await inCall({}, async (ctx) => {
+      httpAnswerHeaders.open();
+      caller.setAll({ ip: '10.0.0.2' });
+      await registry.get(RateLimit).invoke(ctx, options);
+      return httpAnswerHeaders.read();
+    });
+    testMatch.same(http.result, {});
+    assert.equal(http.answer.headers['RateLimit-Policy'], '"plain";q=3;w=30');
   });
 
   test('[caller-t280] two limiters of one call list both policies; a route bucket and the caller stay hidden', async () => {

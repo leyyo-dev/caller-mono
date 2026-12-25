@@ -7,6 +7,7 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { caller, CallerSettings, ipAddress } from '@leyyo/caller';
+import { httpAnswerHeaders } from '@leyyo/common-http';
 import { HTTP_RESPONSE } from '@leyyo/server';
 import {
   RateLimiterMemory,
@@ -393,6 +394,8 @@ class RateLimiterImpl implements RateLimiter {
    * and the window in seconds) and `RateLimit: "app";a=99;w=42` (what is left and the seconds until
    * the window ends). Both are Structured Field lists; a call counted by two limiters (the app's
    * and its route's) lists both. No partition key (`pk`): it would be the caller's IP or user id.
+   * A transport without `HTTP_RESPONSE` gets them through `httpAnswerHeaders` of
+   * `@leyyo/common-http` when it opened them (GraphQL over HTTP, on every answer it counted).
    * A refused call has `a=0` and `Retry-After` no earlier than the end of the window (draft 5);
    * its headers are made also without the answer in the context (`isRefused`), for its error.
    * @see draft-ietf-httpapi-ratelimit-headers-12 2
@@ -409,7 +412,10 @@ class RateLimiterImpl implements RateLimiter {
     isRefused = false,
   ): Readonly<Record<string, string>> | undefined {
     const control = ctx.find(HTTP_RESPONSE);
-    if (control === undefined && !isRefused) {
+    // A transport without `HTTP_RESPONSE` (GraphQL over HTTP) that opened the call's answer
+    // headers sends them on an allowed answer too.
+    const isBagged = control === undefined && httpAnswerHeaders.isOpen;
+    if (control === undefined && !isRefused && !isBagged) {
       return undefined;
     }
     let policies = this._policies.get(ctx);
@@ -432,6 +438,10 @@ class RateLimiterImpl implements RateLimiter {
     };
     control?.setHeader('RateLimit-Policy', headers['RateLimit-Policy']);
     control?.setHeader('RateLimit', headers.RateLimit);
+    if (isBagged) {
+      httpAnswerHeaders.set('RateLimit-Policy', headers['RateLimit-Policy']);
+      httpAnswerHeaders.set('RateLimit', headers.RateLimit);
+    }
     return headers;
   }
 
