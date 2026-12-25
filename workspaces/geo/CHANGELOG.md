@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-25)
+
+ranges raised
+
 ## 2.0.24 (2026-12-25)
 
 caller-types: LocaleCode, a language and a country as BCP 47 writes them (caller-t477..t479)
