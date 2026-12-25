@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.25 (2026-12-25)
+
+a repeat of a finished call whose answer could not be stored gets 409 and does not run again
+
 ## 0.1.24 (2026-12-25)
 
 caller: sessions, idempotency and limits hold under parallel calls and an unreachable store

@@ -328,7 +328,8 @@ proposal; built the same day).
 - **Finished.** A success or a 4xx is written as `completed` with an update by the revision of the
   running record, so a holder whose lease ended and whose key was taken over cannot overwrite the
   new answer (its write is refused and logged). A 5xx (thrown, or a status the handler set), a
-  stream and an answer that cannot be stored remove the record. A store that fails after the
+  stream remove the record. An answer that cannot be stored is written as `completed` without one
+  (2026-12-25): the work is done, so a repeat gets 409 `IdempotencyOutcomeUnknownError`. A store that fails after the
   handler is asked again for up to a second under the lease (2026-12-24), then logged, never turned into another answer: the work is done.
 - **The stored answer.** A success keeps the status the handler set (none keeps the route's
   default on the replay), its media type, the headers of `CALLER_IDEMPOTENCY_KEPT_HEADERS`

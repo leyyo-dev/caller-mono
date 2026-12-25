@@ -74,6 +74,7 @@ pay(input: PaymentInput): Promise<PaymentDto> { ... }
 | the key again while the first call runs              | 409 `IdempotencyKeyRunningError`, `Retry-After`                                  |
 | the key of a call whose pod died                     | taken over once the lease of the dead call ended, and run                        |
 | the same with `keepServerErrors`                     | 409 `IdempotencyOutcomeUnknownError`, not run                                    |
+| the key of a finished call whose answer was not kept | 409 `IdempotencyOutcomeUnknownError`, not run                                    |
 
 A replay carries `Idempotent-Replayed: true`, the key header as it came and
 `Cache-Status: leyyo-idempotency; hit` (RFC 9211).
@@ -127,7 +128,13 @@ ended without one always ran the handler again, with `keepServerErrors` too.
 - **Personal data.** Fields of the answer marked `@Pii` or `@Secret` are encrypted with
   `@leyyo/protect` before they reach the store, and decrypted on the replay. Set up
   `@leyyo/protect` for routes whose answers hold them; without a loaded key ring such an answer is
-  sent but not kept (logged as `leyyo.caller.answer.no-protection`), so a repeat runs again.
+  sent but not kept (logged as `leyyo.caller.answer.no-protection`), and a repeat gets 409
+  `IdempotencyOutcomeUnknownError` until the key expires.
+
+  **Behaviour change (2026-12-25):** before, a finished call whose answer could not be stored freed
+  its key on a route without `keepServerErrors`, so a repeat did the work a second time (a second
+  order). Now the key stays taken, and the repeat is refused and not run (caller-t257). A stream
+  still frees its key: when it is answered its work has not ended.
 
   **Behaviour change (2026-12-24):** the personal fields are found by the declared answer type of
   the route (`@Output`, else the return type recorded by `leyyo gen`) as well as by the class of each

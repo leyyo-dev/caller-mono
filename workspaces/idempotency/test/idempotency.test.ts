@@ -751,7 +751,10 @@ describe('personal data', () => {
     assert.deepEqual(replay.body, first.body);
     dataProtection.$testReset();
     assert.equal((await post('k-21', undefined, {}, '/orders/main/plain')).status, 201);
-    assert.equal(store.size, 1);
+    // Its key is kept without the answer (caller-t257).
+    assert.equal(store.size, 2);
+    const records = JSON.stringify(store.keys().map((k) => store.peek(k)));
+    assert.equal(records.includes('buyer@shop.example'), false);
   });
 
   test('[caller-t460] with keepServerErrors an answer that cannot be stored keeps the key: the repeat is refused, not run', async () => {
@@ -762,13 +765,22 @@ describe('personal data', () => {
     assert.equal(handler.runs, 1);
   });
 
-  test('[caller-t257] without @leyyo/protect an answer with @Pii is sent but not stored; the key is freed', async () => {
+  test('[caller-t257] without @leyyo/protect an answer with @Pii is sent but not stored; the repeat is refused, not run', async () => {
     await open({}, false);
     const first = await post('k-12');
     assert.equal(first.status, 201);
-    assert.equal(store.size, 0);
-    assert.equal((await post('k-12')).headers['Idempotent-Replayed'], undefined);
-    assert.equal(handler.runs, 2);
+    // Only that the work is done: nothing personal reached the store.
+    assert.equal(JSON.stringify(store.peek(store.keys()[0] ?? '')).includes('buyer@shop'), false);
+    const again = await post('k-12');
+    assert.equal(again.status, 409);
+    assert.equal(handler.runs, 1);
+  });
+
+  test('[caller-t480] a repeat with another request of a key whose answer was not kept is a 422, as for a kept one', async () => {
+    await open({}, false);
+    assert.equal((await post('k-22')).status, 201);
+    assert.equal((await post('k-22', { item: 'rim', quantity: 9 })).status, 422);
+    assert.equal(handler.runs, 1);
   });
 });
 

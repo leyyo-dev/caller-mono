@@ -186,7 +186,8 @@ interface RunningEntry extends Readonly<Record<string, unknown>> {
 interface CompletedEntry extends Readonly<Record<string, unknown>> {
   readonly state: 'completed';
   readonly fingerprint: string;
-  readonly answer: StoredAnswer;
+  /** Absent when the answer could not be stored: the work is done, so a repeat gets 409. */
+  readonly answer?: StoredAnswer;
 }
 
 type Entry = RunningEntry | CompletedEntry;
@@ -430,8 +431,8 @@ class IdempotencyImpl implements Idempotency {
 
   /**
    * Runs the handler under the lease and keeps its answer: a success or a 4xx is stored, a 5xx
-   * too with `keepServerErrors`, else it frees the key, as does an answer that cannot be stored
-   * (with `keepServerErrors` the key stays taken: the work is done and must not run again). A lease
+   * too with `keepServerErrors`, else it frees the key. An answer that cannot be stored keeps the key
+   * without one: the work is done and must not run again (caller-t257). A lease
    * lost while the handler runs aborts `ctx.signal`, since another call may take the key now.
    */
   private async _run(
@@ -467,22 +468,22 @@ class IdempotencyImpl implements Idempotency {
           // work. The key is freed, or its record stays without an answer where finished work must
           // not run again.
           if (!held.keepsServerErrors) {
-            await this._finish(held, undefined);
+            await this._finish(held, 'free');
           }
           throw e;
         }
         const status = answerCodec.statusOf(e);
         const isKept = status < 500 || held.keepsServerErrors;
-        await this._finish(held, isKept ? answerCodec.ofError(e, status) : undefined);
+        await this._finish(held, isKept ? answerCodec.ofError(e, status) : 'free');
         throw e;
       }
       const answered = captured?.answer();
       if (isStream(result) || ((answered?.status ?? 0) >= 500 && !held.keepsServerErrors)) {
         // A stream has no answer to keep, and a 5xx the handler set itself frees the key.
-        await this._finish(held, undefined);
+        await this._finish(held, 'free');
         return result;
       }
-      let answer: StoredAnswer | undefined;
+      let answer: StoredAnswer | 'unkept';
       try {
         answer = answerCodec.ofResult(
           result,
@@ -491,13 +492,9 @@ class IdempotencyImpl implements Idempotency {
           ctx,
         );
       } catch (e) {
-        // The handler's work is done; the key is freed so a repeat is not refused for good, but
-        // not where the route asked that finished work never runs again.
-        if (held.keepsServerErrors) {
-          log.error('an idempotent answer could not be stored; a repeat of its key is refused', e);
-          return result;
-        }
-        log.error('an idempotent answer could not be stored; the key is freed', e);
+        // The handler's work is done, so a repeat must not do it again.
+        log.error('an idempotent answer could not be stored; a repeat of its key is refused', e);
+        answer = 'unkept';
       }
       await this._finish(held, answer);
       return result;
@@ -549,7 +546,8 @@ class IdempotencyImpl implements Idempotency {
   }
 
   /**
-   * Writes the answer of the key, or removes the key without one. A store that fails now is
+   * Writes the answer of the key, that it finished without one (`unkept`), or removes the key
+   * (`free`). A store that fails now is
    * asked again for a moment (`FINISH_WINDOW_MS`, the lease is still held): a record left running
    * would run the finished work again. Then it is logged, never turned into another answer: the
    * handler's work is done.
@@ -561,16 +559,20 @@ class IdempotencyImpl implements Idempotency {
       readonly fingerprint: string;
       readonly ttlMs: number;
     },
-    answer: StoredAnswer | undefined,
+    answer: StoredAnswer | 'unkept' | 'free',
   ): Promise<void> {
     const store = await this._open();
     const write = async (): Promise<boolean> =>
-      answer === undefined
+      answer === 'free'
         ? store.remove(held.id, held.revision)
         : (await store.update(
             held.id,
             held.revision,
-            { state: 'completed', fingerprint: held.fingerprint, answer },
+            {
+              state: 'completed',
+              fingerprint: held.fingerprint,
+              ...(answer === 'unkept' ? {} : { answer }),
+            },
             held.ttlMs,
           )) !== undefined;
     const startedAt = performance.now();
@@ -602,10 +604,10 @@ class IdempotencyImpl implements Idempotency {
   private async _isFinished(
     store: IdempotencyStore,
     held: { readonly id: string; readonly fingerprint: string },
-    answer: StoredAnswer | undefined,
+    answer: StoredAnswer | 'unkept' | 'free',
   ): Promise<boolean> {
     const found = await store.get(held.id);
-    if (answer === undefined) {
+    if (answer === 'free') {
       return found === undefined;
     }
     return (
@@ -627,13 +629,16 @@ class IdempotencyImpl implements Idempotency {
     if (entry.fingerprint !== fingerprint) {
       throw new IdempotencyKeyReusedError();
     }
+    const answer = entry.answer;
+    if (answer === undefined) {
+      throw new IdempotencyOutcomeUnknownError();
+    }
     // The key header is echoed as it came; a key from the input has none to echo.
     const marks = {
       [REPLAYED]: 'true',
       ...(header === undefined ? {} : { [settings.header]: header }),
       [CACHE_STATUS]: `${settings.cacheName}; hit`,
     };
-    const answer = entry.answer;
     if (answer.kind === 'error') {
       throw errorHeaders.set(answerCodec.errorOf(answer), marks);
     }
