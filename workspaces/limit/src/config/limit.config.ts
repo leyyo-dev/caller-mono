@@ -72,7 +72,8 @@ export class CallerLimitConfig {
   by: RateLimitField = 'ip';
   /**
    * A call whose `by` field is not set: `by-ip` (default) counts it by its IP address, and lets it
-   * through uncounted when the IP is unknown too; `skip` lets it through uncounted; `shared`
+   * through uncounted when the transport knows no address either (where it knows one and no
+   * `@CallerIp` read it, the call fails: `leyyo.caller.limit.no-ip-source`); `skip` lets it through uncounted; `shared`
    * counts all such calls in one counter, so one client can use up the limit of all of them (on
    * platforms that give no IP, every caller). Calls let through are warned about once a minute.
    */

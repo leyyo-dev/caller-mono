@@ -1,4 +1,5 @@
 import {
+  CALL_REQUEST,
   DeveloperError,
   errorHeaders,
   logger,
@@ -118,6 +119,13 @@ export interface RateLimiter {
   $testReset(): void;
 }
 
+/** What happens to a call whose caller is not known. */
+interface AnonymousRule {
+  readonly anonymous: RateLimitAnonymous;
+  readonly bucket: string;
+  readonly ipv6Prefix: number;
+}
+
 class RateLimiterImpl implements RateLimiter {
   readonly settings = new CallerSettings(CallerLimitConfig);
   private readonly _limiters = new Map<string, CallLimiter>();
@@ -185,7 +193,11 @@ class RateLimiterImpl implements RateLimiter {
     const by = options.by ?? settings.by;
     const who =
       this._callerOf(ctx, by, settings.ipv6Prefix) ??
-      this._anonymousOf(by, options.anonymous ?? settings.anonymous, bucket, settings.ipv6Prefix);
+      this._anonymousOf(ctx, by, {
+        anonymous: options.anonymous ?? settings.anonymous,
+        bucket,
+        ipv6Prefix: settings.ipv6Prefix,
+      });
     if (who === undefined) {
       return;
     }
@@ -235,23 +247,47 @@ class RateLimiterImpl implements RateLimiter {
    * platform without an IP, of everyone), so it is shared only when the settings ask for it.
    */
   private _anonymousOf(
+    ctx: HandlerContext,
     by: RateLimitBy,
-    anonymous: RateLimitAnonymous,
-    bucket: string,
-    ipv6Prefix: number,
+    { anonymous, bucket, ipv6Prefix }: AnonymousRule,
   ): string | undefined {
     if (anonymous === 'shared') {
       return ANONYMOUS;
     }
-    if (anonymous === 'by-ip' && by !== 'ip') {
+    if (anonymous === 'by-ip') {
       const ip = caller.ip;
-      if (ip !== undefined) {
+      if (ip === undefined) {
+        this._checkIpSource(ctx, by, bucket);
+      } else if (by !== 'ip') {
         // Prefixed, so an IP never meets a user, client or session id of the same text.
         return `ip:${this._ipKey(ip, ipv6Prefix)}`;
       }
     }
     this._skip(bucket, by);
     return undefined;
+  }
+
+  /**
+   * Refuses a call whose address the transport knows and nothing read: `@CallerIp` is missing, and
+   * the limit would count nobody. The socket's address is not counted in its place: behind a proxy
+   * it is the proxy's, so one client would use up the limit of everyone.
+   * @throws {DeveloperError} `leyyo.caller.limit.no-ip-source`.
+   */
+  private _checkIpSource(ctx: HandlerContext, by: RateLimitBy, bucket: string): void {
+    const peer = ctx.find(CALL_REQUEST)?.peer;
+    if (peer === undefined || ipAddress.normalize(peer) === undefined) {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.caller.limit.no-ip-source',
+      `The rate limit ${bucket} counts by IP address and nothing reads the address of the caller`,
+      {
+        bucket,
+        by: typeof by === 'function' ? 'function' : by,
+        hint: 'caller.ip is written by @CallerIp of @leyyo/caller-ip, which runs before @RateLimit; without it every call would pass uncounted, also on a login route.',
+        fix: "Add pipeline.use(registry.get(CallerIp)) before the limit, or @CallerIp() on the route; to let callers without an address pass uncounted on purpose, give anonymous: 'skip'.",
+      },
+    );
   }
 
   /** Counts a call let through uncounted; warns at most once a minute, with the count since. */

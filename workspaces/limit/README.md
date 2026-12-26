@@ -90,6 +90,15 @@ client, not how the servers stand.
   gives no IP, of everyone; caller-t168 to caller-t170). Calls let through are counted in `rateLimiter.skipped` and warned
   about at most once a minute (`rate limit skipped for callers that cannot be told apart`;
   caller-t169).
+- A limit that counts by IP needs `@CallerIp` before it. When the transport knows the address of the
+  caller and nothing read it, the call fails with `leyyo.caller.limit.no-ip-source` (caller-t483), so
+  a missing `@CallerIp` shows at the first call. The socket's own address is not counted instead:
+  behind a proxy it is the proxy's, and one client would use up the limit of everyone.
+  `anonymous: 'skip'` lets such calls pass uncounted on purpose.
+
+  **Behaviour change (2026-12-26):** such calls passed uncounted with a warning, so a login route
+  without `@CallerIp` had no limit.
+
 - An IPv6 caller is counted by its prefix, not its full address: `CALLER_LIMIT_IPV6_PREFIX`
   (64) leading bits, so every address of one /64 shares a counter, by `ip` and when an unknown
   caller falls back to its IP. A host picks the last 64 bits of its address at will (RFC 4291,

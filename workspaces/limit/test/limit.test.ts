@@ -276,6 +276,34 @@ describe('limits', () => {
     );
   });
 
+  test('[caller-t483] a limit by IP fails when the transport knows the address and nothing read it', async () => {
+    const limited = async (
+      options: RateLimitOptions | undefined,
+      request: { peer?: string },
+      fields: { ip?: string; userId?: string } = {},
+    ): Promise<unknown> => {
+      const { result } = await inCall(request, (ctx) => {
+        caller.setAll(fields);
+        return testTool.rejectionOf(() => registry.get(RateLimit).invoke(ctx, options));
+      });
+      return result;
+    };
+    const missing = testMatch.error({ code: 'leyyo.caller.limit.no-ip-source' });
+    const peer = '10.0.0.9';
+    for (const options of [undefined, { points: 5 }, { points: 5, by: 'user' }] as const) {
+      const error = await limited(options, { peer });
+      assert.throws(() => {
+        throw error;
+      }, missing);
+    }
+    // Read, told apart by another field, let through on purpose, or without an address at all.
+    assert.equal(await limited(undefined, { peer }, { ip: peer }), undefined);
+    assert.equal(await limited({ by: 'user' }, { peer }, { userId: 'u1' }), undefined);
+    assert.equal(await limited({ anonymous: 'skip' }, { peer }), undefined);
+    assert.equal(await limited({ anonymous: 'shared' }, { peer }), undefined);
+    assert.equal(await limited(undefined, {}), undefined);
+  });
+
   test('[caller-t170] CALLER_LIMIT_ANONYMOUS=shared counts unknown callers together; an unknown value fails', async () => {
     config.load({
       sources: [testTool.source({ CALLER_LIMIT_POINTS: '1', CALLER_LIMIT_ANONYMOUS: 'shared' })],
