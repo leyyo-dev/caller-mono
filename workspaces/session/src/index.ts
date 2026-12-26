@@ -17,6 +17,7 @@ export {
   type Session,
   type SessionAttachOptions,
   type SessionMemoryOptions,
+  type SessionSignInOptions,
   type Sessions,
 } from './sessions.ts';
 export { CallerSession } from './interceptor.ts';

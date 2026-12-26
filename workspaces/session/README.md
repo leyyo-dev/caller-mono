@@ -52,11 +52,24 @@ SessionRecords.create().configure({ store: 'main' }).attach(); // the table leyy
 const session = sessions.of(ctx);
 session.set('cart', items);
 session.get('cart');
-sessions.signIn(ctx); // at a sign-in: a new id, signed in (session.regenerate() does the same)
+sessions.signIn(ctx, { userId: user.id }); // at a sign-in: a new id, signed in, the user's
 session.destroy(); // sign-out: the store forgets it, the cookie is deleted
 session.createdAt; // when it was made (milliseconds since the epoch)
 ```
 
+- **Log a user out everywhere:** `await userSignOut.everywhere(user.id)` of `@leyyo/caller` ends
+  every session of the user (after a password change, a stolen device, a dismissal), then cuts the
+  user's open WebSocket connections on every pod (`@leyyo/websocket`), and answers how many
+  (`{ sessions: 3, 'websocket-connections': 1 }`; caller-t485).
+  - A session knows its user from `signIn(ctx, { userId })`, else from the first call that has
+    `caller.userId` (caller-t486); a session written by an older version gets it at its next call.
+  - A call of the user that runs meanwhile never brings its session back. To keep the device that
+    asked, sign it in again afterwards: `sessions.signIn(ctx, { userId })` (caller-t487).
+  - It fails when something could not be ended (`MultipleError`, after everything else was): call it
+    again. A JWT already handed out stays valid until it expires; keep those short, or answer
+    `isSessionRevoked` in the provider.
+  - Add what the application keeps itself:
+    `userSignOut.onSignOut('refresh-tokens', (userId) => tokens.removeOf(userId))`.
 - Stores (`docs/stores.md` of leyyo/common-mono): the middleware uses the store `main`.
   `SessionRecords.create().configure({ store: 'main' }).attach()` of
   `@leyyo/caller-session-records` attaches the durable store on the system records of

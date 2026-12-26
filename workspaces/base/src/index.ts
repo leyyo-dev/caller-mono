@@ -27,3 +27,10 @@ export {
   type SessionChangeListener,
   type SessionChanges,
 } from './session-changes.ts';
+export {
+  userSignOut,
+  type UserSignOut,
+  type UserSignOutHandler,
+  type UserSignOutOptions,
+  type UserSignOutResult,
+} from './user-sign-out.ts';

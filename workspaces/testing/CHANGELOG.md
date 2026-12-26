@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9 (2026-12-26)
+
+Sign a user out everywhere with one call: every session, then the open connections
+
 ## 0.1.8 (2026-12-25)
 
 caller: sessions, idempotency and limits hold under parallel calls and an unreachable store

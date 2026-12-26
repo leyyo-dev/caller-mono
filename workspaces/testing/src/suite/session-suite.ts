@@ -108,6 +108,26 @@ export function sessionStoreSuite(
       assert.deepEqual(await store.get(OTHER), recordOf({ n: 2 }, at + DAY, at));
     });
 
+    test('[caller-t484] destroyOf ends every session of a user and no other; none of them comes back', async () => {
+      const { store, now } = await subject();
+      const at = await now();
+      const mine = Array.from({ length: 105 }, (_, i) => `${ID}-${String(i)}`);
+      for (const id of mine) {
+        await store.set(id, { ...recordOf({ n: 1 }, at + DAY, at), userId: 'u1' });
+      }
+      await store.set(OTHER, { ...recordOf({ n: 2 }, at + DAY, at), userId: 'u2' });
+      await store.set('anonymous', recordOf({ n: 3 }, at + DAY, at));
+      assert.equal((await store.get(OTHER))?.userId, 'u2');
+      assert.equal(await store.destroyOf('u1'), mine.length);
+      for (const id of mine) {
+        assert.equal(await store.get(id), undefined);
+      }
+      assert.equal(await store.update(mine[0] ?? ID, recordOf({ n: 1 }, at + DAY, at)), false);
+      assert.equal(await store.destroyOf('u1'), 0);
+      assert.deepEqual((await store.get(OTHER))?.data, { n: 2 });
+      assert.deepEqual((await store.get('anonymous'))?.data, { n: 3 });
+    });
+
     test('[caller-t305] a destroyed session is never made again by update; destroying none is fine', async () => {
       const { store, now } = await subject();
       const at = await now();

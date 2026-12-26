@@ -24,6 +24,11 @@ export interface SessionRecord {
    * sessions first; a durable store may leave it out.
    */
   readonly isSignedIn?: boolean;
+  /**
+   * The user the session belongs to (`caller.userId`, or the one `sessions.signIn` was given);
+   * `destroyOf` finds the sessions of a user by it. Left out for a session without a user.
+   */
+  readonly userId?: string;
 }
 
 /** What `SessionStore.touch` writes: a session without its values. */
@@ -43,13 +48,15 @@ export interface SessionStore {
   /**
    * Moves the end of the session of `id` and leaves its values as the store has them, in one atomic
    * step; answers whether the store has it. `end` fills what the record does not say (`createdAt`;
-   * `isSignedIn` is only ever set, never taken back). A call that changed nothing uses it, so it
+   * `isSignedIn` and `userId` are only ever set, never taken back). A call that changed nothing uses it, so it
    * never writes over the values another call wrote meanwhile. For a store without it the
    * middleware reads the session again and writes that, which leaves a short race.
    */
   touch?(id: string, end: SessionEnd): Promise<boolean>;
   /** Forgets the session of `id`. */
   destroy(id: string): Promise<void>;
+  /** Forgets every session of the user (`SessionRecord.userId`); answers how many there were. */
+  destroyOf(userId: string): Promise<number>;
   /**
    * Deletes sessions that ended before `now` (milliseconds since the epoch), at most `limit` of
    * them, and answers how many it deleted; the middleware calls it every `sweepIntervalMs`. A
@@ -103,11 +110,13 @@ export interface SessionStores {
 /** `record` with the end moved: what `SessionStore.touch` writes. */
 export function touched(record: SessionRecord, end: SessionEnd): SessionRecord {
   const createdAt = record.createdAt ?? end.createdAt;
+  const userId = end.userId ?? record.userId;
   return {
     data: record.data,
     expiresAt: end.expiresAt,
     ...(createdAt === undefined ? {} : { createdAt }),
     ...(record.isSignedIn === true || end.isSignedIn === true ? { isSignedIn: true } : {}),
+    ...(userId === undefined ? {} : { userId }),
   };
 }
 
@@ -167,6 +176,19 @@ class MemorySessionStoreImpl implements MemorySessionStore {
     this._anonymous.delete(id);
     this._signedIn.delete(id);
     return Promise.resolve();
+  }
+
+  destroyOf(userId: string): Promise<number> {
+    let deleted = 0;
+    for (const records of [this._anonymous, this._signedIn]) {
+      for (const [id, record] of records) {
+        if (record.userId === userId) {
+          records.delete(id);
+          deleted++;
+        }
+      }
+    }
+    return Promise.resolve(deleted);
   }
 
   sweep(now: number): Promise<number> {

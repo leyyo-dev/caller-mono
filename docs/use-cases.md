@@ -705,3 +705,28 @@ the part that is wrong, `WideRateMissingError` (503) with the two currencies, an
   error never carries the entered value.
 
 **caller-u427** caller-t419, caller-t421, caller-t424, caller-t425
+
+## Logging a person out everywhere (`userSignOut`, 2026-12-26)
+
+**Situation.** A phone is stolen, a password was changed or someone left the company: every session
+of the person must end now, on every device, and a page that is open must stop getting live data.
+
+**In NestJS.** express-session finds a session by its id only; a team keeps its own index of
+sessions per user, deletes them in a loop and disconnects the sockets of each gateway through the
+adapter of its WebSocket library.
+
+**What Leyyo offers.**
+
+```ts
+await userSignOut.everywhere(user.id); // { sessions: 3, 'websocket-connections': 1 }
+```
+
+**What it brings.**
+
+- One call for the sessions of every store and the WebSocket connections of every pod; the packages
+  register themselves.
+- The sessions go first, so a client that connects again at once is refused.
+- A call that runs meanwhile never writes its session back.
+- A part that fails never hides: the others still end, and the call fails so it is tried again.
+
+**caller-u490** caller-t484, caller-t485, caller-t486, caller-t487, caller-t488, caller-t489

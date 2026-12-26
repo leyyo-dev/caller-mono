@@ -299,6 +299,13 @@ Decided 2026-11-24 (caller-5, caller-6, caller-10).
   when it hangs, so a Redis that hangs held every call. Past the limit the counter of the instance
   (the same insurance limiter) counts the call, and a warning is logged per call.
 
+- **Log out everywhere (the user, 2026-12-26).** `userSignOut` of `@leyyo/caller` is the one call;
+  `@leyyo/caller-session` and `@leyyo/websocket` register their part (`onSignOut`), so neither
+  imports the other. A session record holds `userId` (indexed), from `signIn(ctx, { userId })` or
+  `caller.userId`; `SessionStore.destroyOf` is required, not optional: a store without it would let
+  a sign-out look done. The connections run last (`isLast`), after their sessions are gone. An
+  existing session table needs its new index: `leyyo run core.schema`.
+
 ## 8. Idempotent calls (`@leyyo/caller-idempotency`, `@leyyo/caller-testing`)
 
 Decided 2026-12-02 (server-40 of leyyo/common-mono's `todo.md`, the user's decisions on Claude's

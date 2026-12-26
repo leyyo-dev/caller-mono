@@ -15,7 +15,7 @@ import {
   TooManyRequestsError,
   UnauthorizedError,
 } from '@leyyo/core';
-import { caller } from '@leyyo/caller';
+import { caller, userSignOut } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { RateLimit, rateLimiter } from '@leyyo/caller-limit';
 import {
@@ -225,6 +225,7 @@ describe('sessions', () => {
       set: (id, record) => memory.set(id, record),
       update: (id, record) => memory.update(id, record),
       destroy: (id) => memory.destroy(id),
+      destroyOf: (userId) => memory.destroyOf(userId),
     };
     sessions.attach('main', store);
     const first = await call(undefined, (ctx) => {
@@ -249,6 +250,7 @@ describe('sessions', () => {
       update: (id, record) => memory.update(id, structuredClone(record)),
       touch: (id, end) => memory.touch?.(id, end) ?? Promise.resolve(false),
       destroy: (id) => memory.destroy(id),
+      destroyOf: (userId) => memory.destroyOf(userId),
     };
     sessions.attach('main', store);
     const first = await call(undefined, (ctx) => {
@@ -730,6 +732,7 @@ describe('sessions', () => {
       set: (id, record) => store.set(id, record),
       update: (id, record) => store.update(id, record),
       destroy: (id) => store.destroy(id),
+      destroyOf: (userId) => store.destroyOf(userId),
       sweep: () => {
         sweeps++;
         // A database that never answers.
@@ -760,6 +763,7 @@ describe('sessions', () => {
       set: (id, record) => store.set(id, record),
       update: (id, record) => store.update(id, record),
       destroy: (id) => store.destroy(id),
+      destroyOf: (userId) => store.destroyOf(userId),
       sweep: () =>
         new Promise<number>((resolve) => {
           release = resolve;
@@ -785,6 +789,7 @@ describe('sessions', () => {
       set: () => Promise.reject(new Error('store down')),
       update: () => Promise.reject(new Error('store down')),
       destroy: (id) => store.destroy(id),
+      destroyOf: (userId) => store.destroyOf(userId),
     });
     const { result } = await inCall({}, (ctx) =>
       registry.get(CallerSession).invoke(ctx, undefined, () => {
@@ -924,6 +929,7 @@ describe('session ids the limiter counts', () => {
       update: (id, record) => store.update(id, record),
       touch: (id, end) => store.touch?.(id, end) ?? Promise.resolve(false),
       destroy: (id) => store.destroy(id),
+      destroyOf: (userId) => store.destroyOf(userId),
     });
     const first = await call(undefined, (ctx) => {
       sessions.of(ctx).set('user', 'u1');
@@ -938,5 +944,77 @@ describe('session ids the limiter counts', () => {
     });
     assert.equal(result, 'u1');
     assert.equal(reads, 1);
+  });
+});
+
+describe('sign-out everywhere', () => {
+  /** A stored session whose sign-in named the user; its cookie. */
+  async function signedIn(userId: string): Promise<string> {
+    const { set } = await call(undefined, (ctx) => {
+      sessions.signIn(ctx, { userId }).set('role', 'rider');
+    });
+    return `__Host-sid=${set[0]?.value ?? ''}`;
+  }
+
+  const isNew = async (cookie: string): Promise<boolean> => {
+    let answer = false;
+    await call(cookie, (ctx) => {
+      answer = sessions.of(ctx).isNew;
+    });
+    return answer;
+  };
+
+  test('[caller-t485] every session of the user ends with one call; those of others and a new sign-in stay', async () => {
+    const [phone, laptop, other] = [
+      await signedIn('defne'),
+      await signedIn('defne'),
+      await signedIn('lars'),
+    ];
+    assert.equal((await userSignOut.everywhere('defne'))['sessions'], 2);
+    assert.deepEqual(
+      [await isNew(phone), await isNew(laptop), await isNew(other)],
+      [true, true, false],
+    );
+    assert.equal(await isNew(await signedIn('defne')), false);
+  });
+
+  test('[caller-t486] a session takes its user from caller.userId, also a stored one that had none, and its end does not move', async () => {
+    sessions.settings.configure({ isRolling: false });
+    const { set } = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('cart', [1]);
+    });
+    const id = set[0]?.value ?? '';
+    const before = await sessions.get().get(id);
+    assert.equal(before?.userId, undefined);
+    await call(`__Host-sid=${id}`, (ctx) => {
+      caller.set('userId', 'defne');
+      assert.equal(sessions.of(ctx).userId, 'defne');
+    });
+    const after = await sessions.get().get(id);
+    assert.equal(after?.userId, 'defne');
+    assert.equal(after.expiresAt, before?.expiresAt);
+    assert.equal((await userSignOut.everywhere('defne'))['sessions'], 1);
+  });
+
+  test('[caller-t487] a call that runs while its user is signed out never brings the session back; signing in again after it keeps the device', async () => {
+    const cookie = await signedIn('defne');
+    await call(cookie, async (ctx) => {
+      sessions.of(ctx).set('late', true);
+      await userSignOut.everywhere('defne');
+    });
+    assert.equal(await isNew(cookie), true);
+    const kept = await call(await signedIn('defne'), async (ctx) => {
+      await userSignOut.everywhere('defne');
+      sessions.signIn(ctx, { userId: 'defne' });
+    });
+    assert.equal(await isNew(`__Host-sid=${kept.set[0]?.value ?? ''}`), false);
+  });
+
+  test('[caller-t488] a new id never takes the user of the session before along', async () => {
+    const { set } = await call(await signedIn('defne'), (ctx) => {
+      sessions.signIn(ctx, { userId: 'lars' });
+    });
+    assert.equal((await sessions.get().get(set[0]?.value ?? ''))?.userId, 'lars');
+    assert.equal((await userSignOut.everywhere('defne'))['sessions'], 0);
   });
 });

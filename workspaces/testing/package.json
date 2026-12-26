@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-testing",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Test helpers of the Leyyo caller middleware: the shared idempotency and session store tests on Vitest",
   "keywords": [
     "leyyo",
@@ -64,7 +64,7 @@
   },
   "peerDependencies": {
     "@leyyo/caller-idempotency": "^0.1.0",
-    "@leyyo/caller-session": "^2.0.17",
+    "@leyyo/caller-session": "^2.0.31",
     "@leyyo/core": "^2.0.185",
     "vitest": "^5.0.0"
   },

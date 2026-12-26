@@ -13,7 +13,7 @@ import {
   type HandlerContext,
   type StopWork,
 } from '@leyyo/core';
-import { caller, CallerSettings, sessionChanges } from '@leyyo/caller';
+import { caller, CallerSettings, sessionChanges, userSignOut } from '@leyyo/caller';
 import { cookieJar } from '@leyyo/caller-cookie';
 import { CallerSessionConfig } from './config/session.config.ts';
 import {
@@ -81,6 +81,11 @@ export interface Session {
    */
   readonly isSignedIn: boolean;
   /**
+   * The user the session belongs to: `caller.userId` of the call, else the one kept with the
+   * session. `userSignOut.everywhere(userId)` ends every session of a user by it.
+   */
+  readonly userId: string | undefined;
+  /**
    * A new id for the same values, e.g. right after a sign-in (session fixation); the session
    * counts as signed in from now on (`isSignedIn`). The CSRF token of `@leyyo/caller-csrf` is
    * renewed for the new id on its own (`sessionChanges`). The old id ends also when the call then
@@ -120,6 +125,17 @@ interface SessionState {
   readonly loadedId: string | undefined;
   /** Whether the session the call loaded was stored signed in (`SessionRecord.isSignedIn`). */
   readonly wasSignedIn: boolean;
+  /** The user the store has with the loaded session, and when that ends. */
+  readonly stored?: { readonly userId: string | undefined; readonly expiresAt: number };
+}
+
+/** Options of `sessions.signIn`. */
+export interface SessionSignInOptions {
+  /**
+   * The user who signed in, when the call does not set `caller.userId`; the session then belongs
+   * to the user from this call on, else from the next call that has `caller.userId`.
+   */
+  readonly userId?: string;
 }
 
 class SessionImpl implements Session {
@@ -140,6 +156,8 @@ class SessionImpl implements Session {
     private readonly _values: Record<string, unknown>,
     /** Whether the stored session was signed in (`SessionRecord.isSignedIn`). */
     private _wasSignedIn: boolean,
+    /** The user kept with the session (`SessionRecord.userId`). */
+    private _userId: string | undefined,
     /**
      * Told the id the call has from now on: a new one, or `undefined` after `destroy()`;
      * `isChange` is false when a new session only became one to store.
@@ -162,6 +180,10 @@ class SessionImpl implements Session {
 
   get isSignedIn(): boolean {
     return this._wasSignedIn || (asl.isActive && caller.userId !== undefined);
+  }
+
+  get userId(): string | undefined {
+    return (asl.isActive ? caller.userId : undefined) ?? this._userId;
   }
 
   get isChanged(): boolean {
@@ -202,7 +224,15 @@ class SessionImpl implements Session {
     }
   }
 
+  /** The session belongs to `userId` from now on. */
+  assign(userId: string): void {
+    this._userId = userId;
+    this._isChanged = true;
+  }
+
   regenerate(): void {
+    // Another user may sign in on it: the one kept before never goes along.
+    this._userId = undefined;
     // A step of the application (a sign-in), never of the client: the new id is published.
     this._id = newId();
     this._wasSignedIn = true;
@@ -282,10 +312,18 @@ export interface Sessions {
    * Signs the session of the call in: gives it a new id (`regenerate()`), so an id an attacker set
    * in the browser before the sign-in (session fixation) never becomes the signed-in session, and
    * marks it signed in (`isSignedIn`). Call it right after the credentials were checked, before
-   * anything of the user is written into the session.
+   * anything of the user is written into the session. With `userId` the session belongs to that
+   * user at once, so `userSignOut.everywhere(userId)` ends it too.
    * @throws {DeveloperError} `leyyo.caller.session.off` when the middleware is not on the route.
    */
-  signIn(ctx: HandlerContext): Session;
+  signIn(ctx: HandlerContext, options?: SessionSignInOptions): Session;
+  /**
+   * Ends every session of a user in every attached store; answers how many there were.
+   * `userSignOut.everywhere(userId)` of `@leyyo/caller` calls it and cuts the open WebSocket
+   * connections too; call that one. A call of the user that runs meanwhile never brings its
+   * session back.
+   */
+  destroyOf(userId: string): Promise<number>;
   /**
    * Writes the id of the request's session cookie (signed when there are cookie secrets) into
    * `caller.sessionId`, before the checks run (`@CallerSessionId()`), so `@CallerCsrf()` binds its
@@ -382,10 +420,21 @@ class SessionsImpl implements Sessions {
     return session;
   }
 
-  signIn(ctx: HandlerContext): Session {
+  signIn(ctx: HandlerContext, options: SessionSignInOptions = {}): Session {
     const session = this.of(ctx);
     session.regenerate();
+    if (options.userId !== undefined && session instanceof SessionImpl) {
+      session.assign(options.userId);
+    }
     return session;
+  }
+
+  async destroyOf(userId: string): Promise<number> {
+    let ended = 0;
+    for (const { store } of this._stores.values()) {
+      ended += await store.destroyOf(userId);
+    }
+    return ended;
   }
 
   async identify(ctx: HandlerContext): Promise<void> {
@@ -442,9 +491,10 @@ class SessionsImpl implements Sessions {
             record.createdAt ?? now,
             { ...record.data },
             record.isSignedIn === true,
+            record.userId,
             onId,
           )
-        : new SessionImpl(newId(), true, now, {}, false, onId);
+        : new SessionImpl(newId(), true, now, {}, false, undefined, onId);
     ctx.setLocal(HTTP_SESSION, session);
     if (!session.isNew) {
       this._publish(ctx, session.id);
@@ -453,6 +503,7 @@ class SessionsImpl implements Sessions {
       session,
       loadedId: isAlive ? id : undefined,
       wasSignedIn: isAlive && record.isSignedIn === true,
+      ...(isAlive ? { stored: { userId: record.userId, expiresAt: record.expiresAt } } : {}),
     };
   }
 
@@ -462,7 +513,7 @@ class SessionsImpl implements Sessions {
       return;
     }
     const store = this._storeOf(settings);
-    const { session, loadedId } = state;
+    const { session, loadedId, stored } = state;
     this._checkFixation(state);
     if (session.isDestroyed) {
       if (loadedId !== undefined) {
@@ -473,7 +524,9 @@ class SessionsImpl implements Sessions {
     }
     const hasValues = Object.keys(session.data).length > 0;
     const { isChanged } = session;
-    if (!isChanged && !(settings.isRolling && loadedId !== undefined)) {
+    // The first call with the user of a stored session writes who that is, for `destroyOf`.
+    const isNewUser = stored !== undefined && stored.userId !== session.userId;
+    if (!isChanged && !isNewUser && !(settings.isRolling && loadedId !== undefined)) {
       return;
     }
     if (session.isNew && !hasValues) {
@@ -481,7 +534,10 @@ class SessionsImpl implements Sessions {
       return;
     }
     const now = await this._now(store);
-    const expiresAt = this._expiresAt(session.createdAt, settings, now);
+    const expiresAt =
+      isChanged || settings.isRolling || stored === undefined
+        ? this._expiresAt(session.createdAt, settings, now)
+        : stored.expiresAt;
     if (expiresAt <= now) {
       // Past its absolute lifetime while the call ran: never written again.
       if (loadedId !== undefined) {
@@ -495,6 +551,7 @@ class SessionsImpl implements Sessions {
       expiresAt,
       createdAt: session.createdAt,
       ...(session.isSignedIn ? { isSignedIn: true } : {}),
+      ...(session.userId === undefined ? {} : { userId: session.userId }),
     };
     if (loadedId !== undefined && loadedId === session.id) {
       // The session the call loaded is only updated, never made again: a call that ends it (a
@@ -890,6 +947,9 @@ export const sessions: Sessions = new SessionsImpl();
 testResets.register('leyyo.caller.sessions', () => {
   sessions.$testReset();
 });
+
+// `userSignOut.everywhere(userId)` ends the user's sessions first, then the open connections.
+userSignOut.onSignOut('sessions', (userId) => sessions.destroyOf(userId));
 
 // After the drain the sweep stops, before the stores close at shutdown (the leyyo `prv.2.8` rule).
 lifecycleExtensions.add({

@@ -17,6 +17,8 @@ export interface SessionRecordBody extends StoreValue {
   readonly expiresAt: number;
   /** When the session was made, by the store's clock; left out by a record without one. */
   readonly createdAt?: number;
+  /** The user the session belongs to; `destroyOf` finds the sessions of a user by it. */
+  readonly userId?: string;
 }
 
 /** Options of `recordsSessionStore`. */
@@ -112,6 +114,9 @@ const MAX_JITTER_MS = 5;
 /** The start of a hashed key; it names the hash, so a look at the records tells what the key is. */
 const KEY_PREFIX = 'sha256:';
 
+/** How many sessions of a user are read together when all of them end. */
+const DESTROY_PAGE = 100;
+
 /** The session store on a record collection. */
 class RecordsSessionStoreImpl implements RecordsSessionStore {
   readonly name: string;
@@ -131,6 +136,7 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
       // A session belongs to the user, not to the transaction of one call: a rollback keeps it.
       shouldJoinTransaction: false,
       ttl: 'expiresAt',
+      indexes: [{ name: 'user', fields: ['userId'] }],
       ...(options.clockRefreshMs === undefined ? {} : { clockRefreshMs: options.clockRefreshMs }),
     });
   }
@@ -198,6 +204,7 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
         return false;
       }
       const createdAt = found.value.createdAt ?? end.createdAt;
+      const userId = end.userId ?? found.value.userId;
       // At the revision read: a write in between is read again, never written over.
       await this.records.update(
         key,
@@ -205,6 +212,7 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
           ...this._recordOf(found.value),
           expiresAt: end.expiresAt,
           ...(createdAt === undefined ? {} : { createdAt }),
+          ...(userId === undefined ? {} : { userId }),
         }),
         found.revision,
       );
@@ -216,16 +224,25 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
     return isDone;
   }
 
-  async destroy(id: string): Promise<void> {
-    const key = this.keyOf(id);
-    await this._retry(async () => {
-      const found = await this.records.get(key);
-      if (found !== undefined) {
-        await this.records.remove(key, found.revision);
+  destroy(id: string): Promise<void> {
+    return this._destroy(this.keyOf(id));
+  }
+
+  async destroyOf(userId: string): Promise<number> {
+    let ended = 0;
+    for (;;) {
+      const page = await this.records.find({
+        where: [{ path: 'userId', op: 'eq', values: [userId] }],
+        limit: DESTROY_PAGE,
+      });
+      for (const found of page) {
+        await this._destroy(found.key);
       }
-      return true;
-    });
-    await this._forget(key);
+      ended += page.length;
+      if (page.length < DESTROY_PAGE) {
+        return ended;
+      }
+    }
   }
 
   expire(): Promise<number> {
@@ -234,6 +251,18 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
 
   sweep(): Promise<number> {
     return this.expire();
+  }
+
+  /** Removes the session of a hashed key, whatever revision it is at. */
+  private async _destroy(key: string): Promise<void> {
+    await this._retry(async () => {
+      const found = await this.records.get(key);
+      if (found !== undefined) {
+        await this.records.remove(key, found.revision);
+      }
+      return true;
+    });
+    await this._forget(key);
   }
 
   /** The session of a hashed key in the database; `undefined` when there is none. */
@@ -294,6 +323,7 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
       data: record.data,
       expiresAt: record.expiresAt,
       ...(record.createdAt === undefined ? {} : { createdAt: record.createdAt }),
+      ...(record.userId === undefined ? {} : { userId: record.userId }),
     };
   }
 
@@ -304,6 +334,7 @@ class RecordsSessionStoreImpl implements RecordsSessionStore {
       data: typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {},
       expiresAt: body.expiresAt,
       ...(typeof body.createdAt === 'number' ? { createdAt: body.createdAt } : {}),
+      ...(typeof body.userId === 'string' ? { userId: body.userId } : {}),
     };
   }
 }
