@@ -40,7 +40,7 @@ Stability: stable — follows semantic versioning from 1.0.
 # @leyyo/caller-gateway
 
 The caller fields from the gateway. Behind a gateway, the gateway works out who is calling once
-(language, user agent, IP country, app, origin) and sends it in one header; the apps behind it
+(language, user agent, IP country with `CALLER_IP_GEO=true`, app, origin) and sends it in one header; the apps behind it
 read that header instead of each header one by one. The same package writes the header on the
 gateway and reads it in the app, so the format cannot drift between them.
 

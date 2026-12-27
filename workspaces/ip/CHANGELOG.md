@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.20 (2026-12-27)
+
+caller-ip: CALLER_IP_GEO off by default, so an app that needs only the address does not hold 104 MiB of geo data (nvl-1061, caller-t491)
+
 ## 2.0.19 (2026-12-25)
 
 caller: sessions, idempotency and limits hold under parallel calls and an unreachable store

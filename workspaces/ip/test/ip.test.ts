@@ -167,7 +167,7 @@ describe('ipResolver.classify and locate', () => {
 
 describe('@CallerIp', () => {
   test('[caller-t135] writes the address, its kind and its location', async () => {
-    ipResolver.settings.configure({ known: ['8.8.8.0/24'] });
+    ipResolver.settings.configure({ known: ['8.8.8.0/24'], geo: true });
     const { fields } = await enrich(CallerIp, { peer: '8.8.8.8' });
     testMatch.like(fields, { ip: '8.8.8.8', isKnownIp: true, isVpn: false, country: 'US' });
     assert.equal(typeof fields['timeZone'], 'string');
@@ -181,6 +181,23 @@ describe('@CallerIp', () => {
     });
     testMatch.same(fields, { ip: '8.8.8.8', isKnownIp: false, isVpn: false });
     testMatch.same((await enrich(CallerIp, {})).fields, {});
+  });
+
+  test('[caller-t491] with the defaults no country and no time zone are looked up: CALLER_IP_GEO is off', async () => {
+    config.load({ sources: [testTool.source({})] });
+    let lookups = 0;
+    const locate = ipResolver.locate.bind(ipResolver);
+    ipResolver.locate = (ip) => {
+      lookups += 1;
+      return locate(ip);
+    };
+    try {
+      const { fields } = await enrich(CallerIp, { peer: '8.8.8.8' });
+      testMatch.same(fields, { ip: '8.8.8.8', isKnownIp: false, isVpn: false });
+      assert.equal(lookups, 0);
+    } finally {
+      ipResolver.locate = locate;
+    }
   });
 
   test('[caller-t219] a client X-Forwarded-For from an untrusted peer never changes the address, its kind or its place', async () => {
@@ -249,7 +266,7 @@ describe('settings', () => {
     testMatch.like(ipResolver.settings.current, {
       trustedProxies: ['10.0.0.0/8', 'loopback'],
       clientHeader: '',
-      geo: true,
+      geo: false,
     });
     assert.equal(
       ipResolver.resolve('10.0.0.1', { 'x-forwarded-for': '198.51.100.1' }),
@@ -404,6 +421,7 @@ describe('Forwarded (RFC 7239)', () => {
 
 describe('a stated time zone', () => {
   test('[caller-t291] the zone of the IP never replaces the one the caller stated in Timezone', async () => {
+    ipResolver.settings.configure({ geo: true });
     const located = await enrich(CallerIp, { peer: '8.8.8.8' });
     assert.equal(typeof located.fields['timeZone'], 'string');
     assert.notEqual(located.fields['timeZone'], 'Asia/Tokyo');

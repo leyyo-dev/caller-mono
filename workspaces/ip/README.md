@@ -34,8 +34,11 @@ Stability: stable — follows semantic versioning from 1.0.
 The real IP address of the caller, its country and time zone. Forwarded headers are believed only
 from trusted proxies (`proxy-addr`, re-exported as `proxyAddr`); without them the connection's own
 address is taken, so a caller cannot choose its address. The address is never taken from the
-query (caller-t136). The country and time zone come from `geoip-lite`; its data takes about 100 MB of memory
-and is loaded on the first lookup, so geoip-lite is not re-exported.
+query (caller-t136). The country and time zone (`caller.country`, `caller.timeZone`) come from
+`geoip-lite` with `CALLER_IP_GEO=true`; its data holds about 104 MiB of buffers from the first
+lookup on, so the lookup is off by default (caller-t491) and geoip-lite is not re-exported. Without
+it both fields stay unset: a date formatted with `caller.timeZone ?? 'UTC'` is in UTC for a caller
+without a `Timezone` header, and a gateway with `CallerIp` passes neither on.
 
 ## Setup
 
@@ -73,15 +76,15 @@ data is not loaded).
 Lists are separated by `;`; entries are addresses, ranges (`10.0.0.0/8`) or `loopback`,
 `linklocal`, `uniquelocal`.
 
-| Key                           | Default           | What                                                                                      |
-| ----------------------------- | ----------------- | ----------------------------------------------------------------------------------------- |
-| `CALLER_IP`                   | on                | `off` turns it off                                                                        |
-| `CALLER_IP_TRUSTED_PROXIES`   | empty             | proxies whose forwarded headers are believed                                              |
-| `CALLER_IP_FORWARDED_HEADERS` | `X-Forwarded-For` | the headers the proxies write: `X-Forwarded-For`, `Forwarded` or both                     |
-| `CALLER_IP_CLIENT_HEADER`     | empty             | a header with the client address (`CF-Connecting-IP`), believed only from a trusted proxy |
-| `CALLER_IP_KNOWN`             | empty             | addresses of our own: `caller.isKnownIp`                                                  |
-| `CALLER_IP_VPN`               | empty             | addresses of VPNs: `caller.isVpn`                                                         |
-| `CALLER_IP_GEO`               | `true`            | looks up the country and time zone                                                        |
+| Key                           | Default           | What                                                                                               |
+| ----------------------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
+| `CALLER_IP`                   | on                | `off` turns it off                                                                                 |
+| `CALLER_IP_TRUSTED_PROXIES`   | empty             | proxies whose forwarded headers are believed                                                       |
+| `CALLER_IP_FORWARDED_HEADERS` | `X-Forwarded-For` | the headers the proxies write: `X-Forwarded-For`, `Forwarded` or both                              |
+| `CALLER_IP_CLIENT_HEADER`     | empty             | a header with the client address (`CF-Connecting-IP`), believed only from a trusted proxy          |
+| `CALLER_IP_KNOWN`             | empty             | addresses of our own: `caller.isKnownIp`                                                           |
+| `CALLER_IP_VPN`               | empty             | addresses of VPNs: `caller.isVpn`                                                                  |
+| `CALLER_IP_GEO`               | `false`           | looks up the country and time zone (`caller.country`, `caller.timeZone`); about 104 MiB of buffers |
 
 In code: `ipResolver.settings.configure({ trustedProxies: ['10.0.0.0/8'] })`; code wins over the
 environment.

@@ -79,9 +79,11 @@ export class CallerIpConfig {
   @Field('List<leyyo.core.PlainText>')
   vpn: string[] = [];
   /**
-   * Looks up the country and time zone of the address with geoip-lite. Its data is loaded on
-   * the first lookup and takes about 100 MB of memory.
+   * `CALLER_IP_GEO=true`: looks up the country and time zone of the address with geoip-lite
+   * (`caller.country`, `caller.timeZone`). Its data is loaded on the first lookup and holds about
+   * 104 MiB of buffers from then on, so it is off by default: an application that only needs the
+   * address (a rate limit by address, the log) does not pay for it.
    */
   @Field('boolean')
-  geo = true;
+  geo = false;
 }

@@ -28,7 +28,7 @@ pipeline.use(registry.get(CallerIp));
 pipeline.use(registry.get(CallerAgent));
 
 // anywhere in the call
-caller.country; // 'TR'
+caller.country; // 'TR' (with CALLER_IP_GEO=true)
 caller.deviceType; // 'mobile'
 caller.ip; // personal data: masked in logs
 ```
@@ -85,8 +85,13 @@ internal route trusts the office's addresses.
 **In NestJS.** Nothing; a team calls geoip-lite in a middleware and keeps its own address lists.
 
 **What Leyyo offers.** `@leyyo/caller-ip` also writes `caller.country`, `caller.timeZone`,
-`caller.isKnownIp` (`CALLER_IP_KNOWN`) and `caller.isVpn` (`CALLER_IP_VPN`). The geo data (about
-100 MB) is loaded on the first lookup, and only when `CALLER_IP_GEO` is on.
+`caller.isKnownIp` (`CALLER_IP_KNOWN`) and `caller.isVpn` (`CALLER_IP_VPN`). The country and the
+time zone need `CALLER_IP_GEO=true` (off by default since `@leyyo/caller-ip` of 2026-12-27,
+caller-t491): the geo data holds about 104 MiB of buffers from the first lookup on, which an
+application that needs only the address (a rate limit by address, the log) should not pay. Without
+it `caller.country` and `caller.timeZone` stay unset, so a date formatted with
+`caller.timeZone ?? 'UTC'` is in UTC for a caller without a `Timezone` header, and a gateway with
+`CallerIp` passes neither on.
 
 **What it brings.**
 
