@@ -137,7 +137,7 @@ ended without one always ran the handler again, with `keepServerErrors` too.
   still frees its key: when it is answered its work has not ended.
 
   **Behaviour change (2026-12-24):** the personal fields are found by the declared answer type of
-  the route (`@Output`, else the return type recorded by `leyyo gen`) as well as by the class of each
+  the route (`@Output`, else the return type recorded by `leyyo extract`) as well as by the class of each
   value, so a plain object, a row or parsed JSON is sealed like a DTO instance, at any depth. Before,
   only DTO instances were sealed and a plain object was kept in clear. Next to personal data a key
   the type does not declare is sealed too. A value without the form of a declared type that has
@@ -198,7 +198,7 @@ class SendReceipt {
   requestId!: string; // the validator on a field of another type
 }
 
-// An interface, with no class: the format type of @leyyo/rule-types, read from its record (leyyo gen)
+// An interface, with no class: the format type of @leyyo/rule-types, read from its record (leyyo extract)
 import type { IdempotencyKey } from '@leyyo/rule-types';
 export interface SendReceipt {
   requestId: IdempotencyKey;

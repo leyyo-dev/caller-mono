@@ -4,7 +4,6 @@ const ITEMS = [
   'AFN',
   'ALL',
   'AMD',
-  'ANG',
   'AOA',
   'ARS',
   'AUD',
@@ -13,7 +12,6 @@ const ITEMS = [
   'BAM',
   'BBD',
   'BDT',
-  'BGN',
   'BHD',
   'BIF',
   'BMD',
@@ -37,7 +35,6 @@ const ITEMS = [
   'COP',
   'COU',
   'CRC',
-  'CUC',
   'CUP',
   'CVE',
   'CZK',
@@ -158,6 +155,7 @@ const ITEMS = [
   'VND',
   'VUV',
   'WST',
+  'XAD',
   'XAF',
   'XAG',
   'XAU',
@@ -166,6 +164,7 @@ const ITEMS = [
   'XBC',
   'XBD',
   'XCD',
+  'XCG',
   'XDR',
   'XOF',
   'XPD',
@@ -181,8 +180,10 @@ const ITEMS = [
   'ZWG',
 ] as const;
 /**
- * Every ISO 4217 alpha code, in upper case as the standard writes it (`'TRY'`, `'USD'`), from the
- * data of `currency-codes`: the values of every currency field (`@IsCurrency()`), and the set
+ * Every ISO 4217 alpha code in use, in upper case as the standard writes it (`'TRY'`, `'USD'`), by
+ * the list of its maintenance agency (SIX, list one of 2026-09-17). A withdrawn code (`'BGN'`, the
+ * euro since 2026) is not here; `geo.findCurrency` of `@leyyo/caller-geo` still knows it, for old
+ * records. They are the values of every currency field (`@IsCurrency()`), and the set
  * `ExchangeCurrency` is a part of.
  * @see ISO 4217
  */

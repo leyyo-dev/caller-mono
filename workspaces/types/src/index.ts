@@ -11,7 +11,7 @@ export type {
   MoneyWide,
   MoneyWideInput,
   TimeZone,
-  Unit,
+  UnitId,
   UnitWide,
   UnitWideInput,
 } from './types.ts';

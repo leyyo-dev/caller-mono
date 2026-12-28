@@ -1,11 +1,14 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { testMatch } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { Field, parseInput, ValidationError } from '@leyyo/core';
 import {
   countriesAndTimezones,
+  CountryCodeFormItems,
+  CountryCodeItems,
   countryToCurrency,
   currencyCodes,
+  CurrencyCodeItems,
   geo,
   IsCountry,
   IsCurrency,
@@ -60,6 +63,31 @@ describe('currencies', () => {
     assert.equal(geo.findCurrency('XYZ'), undefined);
     assert.ok(geo.currencies().length > 150);
   });
+
+  test('[caller-t492] a withdrawn currency is found for old records and is not listed; its number goes to the one in use', () => {
+    testMatch.like(geo.findCurrency('bgn'), {
+      code: 'BGN',
+      numeric: '975',
+      withdrawnOn: '2026-01',
+    });
+    assert.equal(geo.findCurrency('975')?.code, 'BGN');
+    testMatch.like(geo.findCurrency('XCG'), {
+      numeric: '532',
+      digits: 2,
+      withdrawnOn: undefined,
+      countries: ['CW', 'SX'],
+    });
+    assert.equal(geo.findCurrency('ANG')?.withdrawnOn, '2025-03');
+    assert.equal(geo.findCurrency('532')?.code, 'XCG');
+    assert.equal(geo.findCurrency('396')?.code, 'XAD');
+    testMatch.same(
+      geo
+        .currencies()
+        .map((c) => c.code)
+        .sort(),
+      [...CurrencyCodeItems].sort(),
+    );
+  });
 });
 
 describe('time zones', () => {
@@ -77,17 +105,71 @@ describe('time zones', () => {
 });
 
 describe('validators', () => {
-  test('[caller-t120] IsCountry takes upper-case alpha-2 codes only', () => {
+  test('[caller-t120] IsCountry takes the form its option names, alpha-2 without one, in upper case only', () => {
     assert.equal(passes(IsCountry(), 'TR'), true);
     assert.equal(passes(IsCountry(), 'tr'), false);
     assert.equal(passes(IsCountry(), 'TUR'), false);
     assert.equal(passes(IsCountry(), 'XX'), false);
+    assert.equal(passes(IsCountry({ code: 'alpha-2' }), 'TR'), true);
+    const given = ['TR', 'TUR', '792', '008', '8', 'tur', 'XXX', '999', ' TUR', 792];
+    const passing = (code: 'alpha-3' | 'numeric'): unknown[] =>
+      given.filter((v) => passes(IsCountry({ code }), v));
+    testMatch.same(passing('alpha-3'), ['TUR']);
+    testMatch.same(passing('numeric'), ['792', '008']);
   });
 
-  test('[caller-t121] IsCurrency takes upper-case alpha codes only', () => {
+  test('[caller-t493] every country passes in each form with its own code', () => {
+    assert.equal(CountryCodeItems.length, geo.countries().length);
+    for (const country of geo.countries()) {
+      const codes = {
+        'alpha-2': country.code,
+        'alpha-3': country.alpha3,
+        numeric: country.numeric,
+      };
+      for (const code of CountryCodeFormItems) {
+        assert.equal(passes(IsCountry({ code }), codes[code]), true, `${country.code} ${code}`);
+      }
+    }
+  });
+
+  test('[caller-t494] an unknown form is a developer error where the rule is used', () => {
+    const wrong = 'alpha2' as 'alpha-2';
+    assert.equal(
+      testTool.codeOf(() => IsCountry({ code: wrong })),
+      'leyyo.caller.invalid-code-form',
+    );
+    assert.equal(
+      testTool.codeOf(() => IsCurrency({ code: 'alpha-2' as 'alpha-3' })),
+      'leyyo.caller.invalid-code-form',
+    );
+  });
+
+  test('[caller-t495] the rules are types of a field too, with their options', () => {
+    class AddressDto {
+      @Field('leyyo.caller.IsCountry')
+      country!: string;
+      @Field("leyyo.caller.IsCountry<{ code: 'alpha-3' }>")
+      country3!: string;
+      @Field("leyyo.caller.IsCurrency<{ code: 'numeric' }>")
+      currency!: string;
+    }
+    const given = { country: 'TR', country3: 'TUR', currency: '949' };
+    testMatch.like(parseInput<AddressDto>(given, AddressDto), given);
+    assert.throws(() => parseInput<AddressDto>({ ...given, country3: 'TR' }, AddressDto));
+  });
+
+  test('[caller-t121] IsCurrency takes codes in use, alpha in upper case or numeric with the option', () => {
     assert.equal(passes(IsCurrency(), 'TRY'), true);
     assert.equal(passes(IsCurrency(), 'try'), false);
     assert.equal(passes(IsCurrency(), 949), false);
+    assert.equal(passes(IsCurrency(), '949'), false);
+    assert.equal(passes(IsCurrency(), 'XCG'), true);
+    assert.equal(passes(IsCurrency(), 'BGN'), false);
+    const given = ['949', '008', '8', 'TRY', '975', '532', 949];
+    testMatch.same(
+      given.filter((v) => passes(IsCurrency({ code: 'numeric' }), v)),
+      ['949', '008', '532'],
+    );
   });
 
   test('[caller-t122] IsTimeZone takes IANA names', () => {

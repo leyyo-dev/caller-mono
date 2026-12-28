@@ -1,6 +1,13 @@
 {
   "leyyo.caller.CountryCode": "2.0.0",
+  "leyyo.caller.CountryCodeForm": "2.0.0",
+  "leyyo.caller.CountryCodeForm#alpha-2": "2.0.0",
+  "leyyo.caller.CountryCodeForm#alpha-3": "2.0.0",
+  "leyyo.caller.CountryCodeForm#numeric": "2.0.0",
   "leyyo.caller.CurrencyCode": "2.0.0",
+  "leyyo.caller.CurrencyCodeForm": "2.0.0",
+  "leyyo.caller.CurrencyCodeForm#alpha-3": "2.0.0",
+  "leyyo.caller.CurrencyCodeForm#numeric": "2.0.0",
   "leyyo.caller.ExchangeCurrency": "2.0.0",
   "leyyo.caller.InvalidWideValueError": "2.0.0",
   "leyyo.caller.LocaleCode": "2.0.0",

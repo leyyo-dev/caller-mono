@@ -5,9 +5,9 @@ import { FQN } from './leyyo/namespace.ts';
 
 const def = defineInterceptor<IdempotentOptions | undefined>({
   fqn: FQN.of('Idempotent'),
-  // The calls of a caller, and the handlers of queue jobs and broker messages (`event`), so a
-  // redelivered job or message runs once.
-  contexts: [...CALLER_CONTEXTS, 'event'],
+  // The calls of a caller, and the handlers of jobs (`queue`, `delayed`) and broker messages
+  // (`event`), so a redelivered job or message runs once.
+  contexts: [...CALLER_CONTEXTS, 'event', 'queue', 'delayed'],
 });
 
 def.setCallback((ctx, options, call) => idempotency.handle(ctx, options ?? {}, call));
@@ -18,7 +18,7 @@ def.setCallback((ctx, options, call) => idempotency.handle(ctx, options ?? {}, c
  * refused before it and never kept) is kept for `ttlMs` (24 h); a repeat with the same body
  * and route parameters gets it again with `Idempotent-Replayed: true`, one with another request is
  * refused with 422, one while the first runs with 409 and `Retry-After`. A 5xx frees the key.
- * On a queue worker or a broker listener (`event`) the key is a header of the job or message;
+ * On a queue worker, a delayed job or a broker listener the key is a header of the job or message;
  * without one, on any transport, a field of the input of the format `leyyo.caller.IdempotencyKey`.
  * `@Idempotent()`, `@Idempotent({ required: true, ttlMs: 3_600_000 })` on a route or a controller.
  */

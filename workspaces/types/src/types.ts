@@ -10,7 +10,7 @@ import type { CurrencyCode } from './currency-code.ts';
 export type TimeZone = string;
 
 /** The id of a unit: an item of the field's unit lookup (`km`, `kg`). */
-export type Unit = string;
+export type UnitId = string;
 
 /**
  * The value of a `money-wide` field: an amount in one currency as the user entered it, and the
@@ -65,9 +65,9 @@ export interface UnitWide {
   /** The amount entered. */
   readonly amount: number;
   /** The unit of `amount`, an item of the field's unit lookup. */
-  readonly unit: Unit;
+  readonly unit: UnitId;
   /** The amount in each unit, the entered one too (`{ km: 3, mi: 1.86 }`), filled by the backend. */
-  readonly values: Readonly<Record<Unit, number>>;
+  readonly values: Readonly<Record<UnitId, number>>;
 }
 
 /** A `UnitWide` as a client sends it: what the user entered, without `values`. */

@@ -1,9 +1,11 @@
+import type { CountryCodeForm } from './country-code-form.ts';
+import type { CurrencyCodeForm } from './currency-code-form.ts';
 import type {
   CurrencyCode,
   DateWide,
   MoneyWide,
   TimeZone as TimeZoneName,
-  Unit,
+  UnitId,
   UnitWide,
 } from '@leyyo/caller-types';
 
@@ -44,6 +46,30 @@ export interface Currency {
   readonly name: string;
   /** Alpha-2 codes of the countries that use it. */
   readonly countries: readonly string[];
+  /**
+   * The month it was withdrawn from the standard, `2026-01` for `BGN`; `undefined` for a currency in
+   * use.
+   */
+  readonly withdrawnOn: string | undefined;
+}
+
+/** Options of `@IsCountry`. */
+export interface CountryRuleOptions {
+  /**
+   * The form of the code the field takes: `alpha-2` (`TR`, the default), `alpha-3` (`TUR`) or
+   * `numeric` (`792`). One form for a field, so a country is stored in one way.
+   * @see ISO 3166-1
+   */
+  readonly code?: CountryCodeForm;
+}
+
+/** Options of `@IsCurrency`. */
+export interface CurrencyRuleOptions {
+  /**
+   * The form of the code the field takes: `alpha-3` (`TRY`, the default) or `numeric` (`949`).
+   * @see ISO 4217
+   */
+  readonly code?: CurrencyCodeForm;
 }
 
 /**
@@ -76,9 +102,13 @@ export interface Geo {
   countries(): readonly Country[];
   /** The name of a country in a language (`tr`), or `undefined` for an unknown code or language. */
   countryName(code: string, language: string): string | undefined;
-  /** The currency of an alpha or numeric code, in any case. */
+  /**
+   * The currency of an alpha or numeric code, in any case. A withdrawn one is found too (`BGN`, with
+   * its `withdrawnOn`), so old records stay readable; a numeric code two currencies had (`532`) is
+   * the one in use.
+   */
   findCurrency(code: string): Currency | undefined;
-  /** Every currency. */
+  /** Every currency in use, the values of `CurrencyCode`. */
   currencies(): readonly Currency[];
   /** The time zone of an IANA name, aliases included. */
   findTimeZone(name: string): TimeZone | undefined;
@@ -124,7 +154,7 @@ export interface WideUnitFactor {
  */
 export interface WideUnitLookup {
   /** How a unit converts, or `undefined` for an id that is not of the lookup. */
-  find(unit: Unit): WideUnitFactor | undefined | Promise<WideUnitFactor | undefined>;
+  find(unit: UnitId): WideUnitFactor | undefined | Promise<WideUnitFactor | undefined>;
 }
 
 /** What `wideFiller.fillMoney` takes besides the value. */
@@ -146,7 +176,7 @@ export interface UnitWideFill {
   /** The unit lookup of the field. */
   readonly lookup: WideUnitLookup;
   /** The units to fill, the `selected` option of the field; the entered one is always filled. */
-  readonly selected?: readonly Unit[];
+  readonly selected?: readonly UnitId[];
   /**
    * Digits after the decimal point of every converted amount, `0` to `12`, the `precision` option
    * of the field. Left out: 12 significant digits.

@@ -16,7 +16,7 @@ export const PRINTABLE = /^[\x20-\x7e]+$/;
  * - the format type: `@Field('leyyo.caller.IdempotencyKey') requestId!: string`;
  * - the validator on a field of another type: `@Field('string') @IdempotencyKey() requestId!: string`;
  * - in an interface, the format type `IdempotencyKey` of `@leyyo/rule-types`:
- *   `interface SendReceipt { requestId: IdempotencyKey }`, read from its record (`leyyo gen`).
+ *   `interface SendReceipt { requestId: IdempotencyKey }`, read from its record (`leyyo extract`).
  */
 export const IdempotencyKey = defineValidator({
   fqn: IDEMPOTENCY_KEY_TYPE,

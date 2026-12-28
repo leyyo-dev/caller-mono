@@ -251,12 +251,20 @@
     "ZM": "Zambia",
     "ZW": "Zimbabwe"
   },
+  "leyyo.caller.CountryCodeForm": {
+    "alpha-2": "Two letters",
+    "alpha-3": "Three letters",
+    "numeric": "Three digits"
+  },
+  "leyyo.caller.CurrencyCodeForm": {
+    "alpha-3": "Three letters",
+    "numeric": "Three digits"
+  },
   "leyyo.caller.CurrencyCode": {
     "AED": "UAE Dirham",
     "AFN": "Afghani",
     "ALL": "Lek",
     "AMD": "Armenian Dram",
-    "ANG": "Netherlands Antillean Guilder",
     "AOA": "Kwanza",
     "ARS": "Argentine Peso",
     "AUD": "Australian Dollar",
@@ -265,7 +273,6 @@
     "BAM": "Convertible Mark",
     "BBD": "Barbados Dollar",
     "BDT": "Taka",
-    "BGN": "Bulgarian Lev",
     "BHD": "Bahraini Dinar",
     "BIF": "Burundi Franc",
     "BMD": "Bermudian Dollar",
@@ -289,7 +296,6 @@
     "COP": "Colombian Peso",
     "COU": "Unidad de Valor Real",
     "CRC": "Costa Rican Colon",
-    "CUC": "Peso Convertible",
     "CUP": "Cuban Peso",
     "CVE": "Cabo Verde Escudo",
     "CZK": "Czech Koruna",
@@ -410,6 +416,7 @@
     "VND": "Dong",
     "VUV": "Vatu",
     "WST": "Tala",
+    "XAD": "Arab Accounting Dinar",
     "XAF": "CFA Franc BEAC",
     "XAG": "Silver",
     "XAU": "Gold",
@@ -418,6 +425,7 @@
     "XBC": "Bond Markets Unit European Unit of Account 9 (E.U.A.-9)",
     "XBD": "Bond Markets Unit European Unit of Account 17 (E.U.A.-17)",
     "XCD": "East Caribbean Dollar",
+    "XCG": "Caribbean Guilder",
     "XDR": "SDR (Special Drawing Right)",
     "XOF": "CFA Franc BCEAO",
     "XPD": "Palladium",
@@ -903,8 +911,8 @@
   },
   "leyyo.caller.error": {
     "InvalidWideValueError": "The {{part}} of a {{widget}} value is not valid",
-    "IsCountry": "Must be an ISO 3166-1 alpha-2 country code",
-    "IsCurrency": "Must be an ISO 4217 currency code",
+    "IsCountry": "Must be an ISO 3166-1 {{code}} country code",
+    "IsCurrency": "Must be an ISO 4217 {{code}} currency code",
     "IsTimeZone": "Must be an IANA time zone",
     "WideRateMissingError": "No exchange rate from {{from}} to {{to}}"
   }

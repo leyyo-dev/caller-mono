@@ -7,12 +7,16 @@ import {
   ExchangeCurrencyItems,
   LocaleCodeItems,
 } from '@leyyo/caller-types';
+import { CountryCodeFormItems } from './country-code-form.ts';
+import { CurrencyCodeFormItems } from './currency-code-form.ts';
 import { FQN } from './leyyo/namespace.ts';
 
 defineLiteral(CountryCodeItems, FQN.of('CountryCode'));
 defineLiteral(CurrencyCodeItems, FQN.of('CurrencyCode'));
 defineLiteral(ExchangeCurrencyItems, FQN.of('ExchangeCurrency'));
 defineLiteral(LocaleCodeItems, FQN.of('LocaleCode'));
+defineLiteral(CountryCodeFormItems, FQN.of('CountryCodeForm'));
+defineLiteral(CurrencyCodeFormItems, FQN.of('CurrencyCodeForm'));
 
 /**
  * The IANA time zones of the running engine (`Intl.supportedValuesOf('timeZone')`), as the lookup

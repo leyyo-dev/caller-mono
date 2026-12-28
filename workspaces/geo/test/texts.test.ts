@@ -5,7 +5,9 @@ import { testMatch } from '@leyyo/core/testing';
 import { BaseError, DeveloperError, getFqn, LanguageCodeItems } from '@leyyo/core';
 import * as pkg from '@leyyo/caller-geo';
 import {
+  CountryCodeFormItems,
   CountryCodeItems,
+  CurrencyCodeFormItems,
   CurrencyCodeItems,
   currencyCodes,
   ExchangeCurrencyItems,
@@ -46,10 +48,27 @@ describe('exchange currencies', () => {
 });
 
 describe('currency codes', () => {
-  test('[caller-t364] CurrencyCode is every ISO 4217 code of currency-codes, in upper case', () => {
-    testMatch.same([...CurrencyCodeItems].sort(), [...currencyCodes.codes()].sort());
+  test('[caller-t364] CurrencyCode is every ISO 4217 code in use, in upper case', () => {
+    // The data of currency-codes is of 2024-06; the three codes withdrawn since and the two new ones
+    // are those of the list of SIX (2026-09-17).
+    const changed = new Set(['ANG', 'BGN', 'CUC', 'XAD', 'XCG']);
+    testMatch.same(
+      [...CurrencyCodeItems].sort(),
+      [...currencyCodes.codes().filter((c) => !changed.has(c)), 'XAD', 'XCG'].sort(),
+    );
+    assert.equal(CurrencyCodeItems.length, 178);
     for (const value of CurrencyCodeItems) {
       assert.equal(/^[A-Z]{3}$/.test(value), true, value);
+    }
+  });
+
+  test('[caller-t496] the forms of the codes have their texts', () => {
+    for (const [fqn, items] of [
+      ['leyyo.caller.CountryCodeForm', CountryCodeFormItems],
+      ['leyyo.caller.CurrencyCodeForm', CurrencyCodeFormItems],
+    ] as const) {
+      testMatch.same(Object.keys(en[fqn] ?? {}).sort(), [...items].sort());
+      assert.equal(getFqn(items), fqn);
     }
   });
 

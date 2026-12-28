@@ -61,20 +61,24 @@ class AddressDto {
 ```
 
 Codes are looked up in any case (`tr`, `TUR`, `792`); the validators take only the canonical
-form (alpha-2 / alpha codes in upper case, IANA names).
+form (codes in upper case, IANA names).
 
-`@IsCountry` here (`leyyo.caller.IsCountry`) is not the one of `@leyyo/rule-format`
-(`leyyo.rule.IsCountry`), and the same holds for `@IsCurrency`:
+The field says which form of a code it takes, so a country or a currency is stored in one way:
 
-| Validator                | Accepts                                                               | Checked against   |
-| ------------------------ | --------------------------------------------------------------------- | ----------------- |
-| `leyyo.caller.IsCountry` | alpha-2 in upper case only (`TR`)                                     | the data of `geo` |
-| `leyyo.rule.IsCountry`   | alpha-2, or alpha-3 with `{ alpha: 3 }`; lower case passes too (`tr`) | validator.js      |
+| Validator                          | Accepts                                                  |
+| ---------------------------------- | -------------------------------------------------------- |
+| `@IsCountry()`                     | an ISO 3166-1 alpha-2 code, `TR` (caller-t120)           |
+| `@IsCountry({ code: 'alpha-3' })`  | `TUR`                                                    |
+| `@IsCountry({ code: 'numeric' })`  | `792`, always a text of three digits (`008` for Albania) |
+| `@IsCurrency()`                    | an ISO 4217 alpha code in use, `TRY` (caller-t121)       |
+| `@IsCurrency({ code: 'numeric' })` | `949`, always a text of three digits                     |
+| `@IsTimeZone()`                    | an IANA name, `Europe/Istanbul` (caller-t122)            |
 
-Use this one when the value is looked up with `geo` afterwards (the same data, so a code that
-passes is always found, caller-t346) or must be stored in one form. Use the one of `@leyyo/rule-format` for a
-plain code field that needs alpha-3 or a looser case, or when the application does not need `geo`;
-it also puts its pattern and samples into the schema.
+They check against the data of `geo`, so a code that passes is always found there (caller-t346,
+caller-t493). They put their pattern and samples into the schema of the field, and are types of a
+field too: `@Field("leyyo.caller.IsCountry<{ code: 'alpha-3' }>")` (caller-t495). An unknown `code` is
+`leyyo.caller.invalid-code-form`, thrown where the rule is used (caller-t494). The forms are the
+literals `CountryCodeForm` and `CurrencyCodeForm`.
 
 ## Currency codes
 
@@ -86,12 +90,16 @@ them their FQNs and holds their texts.
 upper case (a test keeps them equal, caller-t367), `XK` included; its English names are the texts
 of the literal (caller-t368). `@IsCountry()` checks the same codes.
 
-`CurrencyCode` (FQN `leyyo.caller.CurrencyCode`) is every ISO 4217 alpha code, in upper case as
-the standard writes it (`'TRY'`, `'USD'`, 179 codes from the data of `currency-codes`; a test
-keeps them equal, caller-t364). `CurrencyCodeItems` is its runtime list, for a list to pick from or
-a check; the English names are in `assets/i18n/en.json` (caller-t365). It agrees with
-`@IsCurrency()`, which takes the same upper-case codes. Every currency field takes its values from
-it.
+`CurrencyCode` (FQN `leyyo.caller.CurrencyCode`) is every ISO 4217 alpha code in use, in upper case
+as the standard writes it (`'TRY'`, `'USD'`): 178 codes, by the list of the maintenance agency (SIX,
+list one of 2026-09-17; caller-t364). `CurrencyCodeItems` is its runtime list, for a list to pick from
+or a check; the English names are in `assets/i18n/en.json` (caller-t365). It agrees with
+`@IsCurrency()` and `geo.currencies()`. Every currency field takes its values from it.
+
+A withdrawn code (`ANG` since 2025-03, `BGN` since 2026-01, `CUC` since 2021-06) is not in the list and
+`@IsCurrency()` refuses it, but `geo.findCurrency('BGN')` still finds it, with its `withdrawnOn`, so an
+old record can be read and shown (caller-t492). `532` was the number of `ANG` and is the one of `XCG`:
+it gives the currency in use.
 
 ## Exchange currencies
 

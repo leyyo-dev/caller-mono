@@ -4,11 +4,27 @@ import * as currencyCodes from 'currency-codes';
 import isoCountries from 'i18n-iso-countries';
 import type { Country, Currency, Geo, TimeZone } from './types.ts';
 
+/**
+ * What ISO 4217 changed after the data of `currency-codes` (2024-06), by its maintenance agency:
+ * SIX, list one of 2026-09-17 and list three of 2026-01-01.
+ */
+const ADDED: readonly Omit<Currency, 'countries' | 'withdrawnOn'>[] = [
+  { code: 'XAD', numeric: '396', digits: 2, name: 'Arab Accounting Dinar' },
+  { code: 'XCG', numeric: '532', digits: 2, name: 'Caribbean Guilder' },
+];
+const WITHDRAWN: Readonly<Record<string, string>> = {
+  ANG: '2025-03',
+  BGN: '2026-01',
+  CUC: '2021-06',
+};
+
 const currencyOf: Readonly<Record<string, string>> = countryToCurrency;
 
 class GeoImpl implements Geo {
   private _countries: Map<string, Country> | undefined;
   private _currencies: Map<string, Currency> | undefined;
+  /** The withdrawn currencies, for old records. */
+  private _withdrawn: Map<string, Currency> | undefined;
   private _timeZones: Map<string, TimeZone> | undefined;
 
   findCountry(code: string): Country | undefined {
@@ -32,8 +48,13 @@ class GeoImpl implements Geo {
 
   findCurrency(code: string): Currency | undefined {
     const given = code.trim().toUpperCase();
-    const record = /^\d+$/.test(given) ? currencyCodes.number(given) : currencyCodes.code(given);
-    return record === undefined ? undefined : this._currencyMap().get(record.code);
+    const inUse = this._currencyMap();
+    const withdrawn = this._withdrawn ?? new Map<string, Currency>();
+    if (!/^\d+$/.test(given)) {
+      return inUse.get(given) ?? withdrawn.get(given);
+    }
+    const numeric = given.padStart(3, '0');
+    return [...inUse.values(), ...withdrawn.values()].find((c) => c.numeric === numeric);
   }
 
   currencies(): readonly Currency[] {
@@ -71,18 +92,24 @@ class GeoImpl implements Geo {
       for (const [country, currency] of Object.entries(currencyOf)) {
         users.set(currency, [...(users.get(currency) ?? []), country]);
       }
-      this._currencies = new Map(
-        currencyCodes.data.map((r) => [
-          r.code,
-          {
-            code: r.code,
-            numeric: r.number,
-            digits: r.digits,
-            name: r.currency,
-            countries: users.get(r.code) ?? [],
-          },
-        ]),
-      );
+      const all: Currency[] = [
+        ...currencyCodes.data.map((r) => ({
+          code: r.code,
+          numeric: r.number,
+          digits: r.digits,
+          name: r.currency,
+        })),
+        // A later version of the data may have them itself.
+        ...ADDED.filter((c) => currencyCodes.code(c.code) === undefined),
+      ].map((c) => ({
+        ...c,
+        countries: users.get(c.code) ?? [],
+        withdrawnOn: WITHDRAWN[c.code],
+      }));
+      const mapOf = (list: Currency[]): Map<string, Currency> =>
+        new Map(list.map((c) => [c.code, c]));
+      this._withdrawn = mapOf(all.filter((c) => c.withdrawnOn !== undefined));
+      this._currencies = mapOf(all.filter((c) => c.withdrawnOn === undefined));
     }
     return this._currencies;
   }

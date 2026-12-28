@@ -89,7 +89,7 @@ without a loaded key ring such an answer is sent but not kept
 (`leyyo.caller.answer.no-protection` logged).
 
 **Behaviour change (2026-12-24):** the personal fields are found by the declared answer type of
-the route (`@Output`, else the return type recorded by `leyyo gen`) as well as by the class of each
+the route (`@Output`, else the return type recorded by `leyyo extract`) as well as by the class of each
 value, so a plain object, a row or parsed JSON is sealed like a DTO instance, at any depth. Before,
 only DTO instances were sealed and a plain object was kept in clear. Next to personal data a key
 the type does not declare is sealed too. A value without the form of a declared type that has

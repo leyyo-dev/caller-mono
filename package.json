@@ -67,7 +67,7 @@
     "@leyyo/build": "^2.0.78",
     "@leyyo/cli-eslint": "^2.0.63",
     "@leyyo/cli-ts": "^2.0.47",
-    "@leyyo/server": "^2.0.41",
+    "@leyyo/server": "^2.0.170",
     "@leyyo/test": "^2.0.43",
     "@types/node": "^26.6.5",
     "@vitest/coverage-v8": "^5.0.5",

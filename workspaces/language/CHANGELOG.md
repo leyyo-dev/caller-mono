@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.16 (2026-12-28)
+
+Idempotent runs in the handlers of queue and delayed jobs again; the country and currency rules stand in caller-geo, UnitId names the unit of a caller (common-2286); leyyo extract in the hints (cli-1087)
+
 ## 2.0.15 (2026-12-28)
 
 the leyyo files stand in src/leyyo/ and names are FQN.of (fil.2); the system files are the ones every repository shares (tol.3.1); every lint rule of leyyo is on

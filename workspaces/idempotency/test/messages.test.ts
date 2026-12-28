@@ -55,7 +55,7 @@ class SendInvoice {
 
 /**
  * A job typed by an interface, as a `-types` package declares it; its record below is what
- * `leyyo gen` writes for `requestId: IdempotencyKey` (`@leyyo/rule-types`).
+ * `leyyo extract` writes for `requestId: IdempotencyKey` (`@leyyo/rule-types`).
  */
 interface SendNotice {
   readonly requestId: string;
@@ -163,7 +163,7 @@ async function addKeyed(queue: QueueMemory, name: string): Promise<void> {
 }
 
 /**
- * Writes the application's `types.json` with the records `leyyo gen` writes for `NoticeWorker`
+ * Writes the application's `types.json` with the records `leyyo extract` writes for `NoticeWorker`
  * and its interface input, for the test.
  */
 function recordNotice(): void {
