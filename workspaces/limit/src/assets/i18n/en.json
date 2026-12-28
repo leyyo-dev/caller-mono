@@ -9,5 +9,10 @@
     "by-ip": "By IP address",
     "skip": "Not counted",
     "shared": "One shared counter"
+  },
+  "leyyo.caller.RateLimitRedisLibrary": {
+    "ioredis": "ioredis",
+    "node-redis": "node-redis",
+    "upstash": "Upstash"
   }
 }

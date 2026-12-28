@@ -33,6 +33,8 @@
 🟥 x-be-component
 🟥 x-mr-child
 
+Stability: experimental, no stability promise yet.
+
 A response cache of GET routes (cache-7), what `CacheInterceptor`, `@CacheKey` and `@CacheTTL` do
 in NestJS: the answer of a route is kept and a later call of the same scope gets it without the
 handler. Every answer carries an `ETag`, so a client that sends it back in `If-None-Match` gets a

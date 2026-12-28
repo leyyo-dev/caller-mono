@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-testing",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Test helpers of the Leyyo caller middleware: the shared idempotency and session store tests on Vitest",
   "keywords": [
     "leyyo",
@@ -47,7 +47,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -65,7 +65,7 @@
   "peerDependencies": {
     "@leyyo/caller-idempotency": "^0.1.0",
     "@leyyo/caller-session": "^2.0.31",
-    "@leyyo/core": "^2.0.321",
+    "@leyyo/core": "^2.0.322",
     "vitest": "^5.0.0"
   },
   "peerDependenciesMeta": {
@@ -76,6 +76,6 @@
   "devDependencies": {
     "@leyyo/caller-idempotency": "*",
     "@leyyo/caller-session": "*",
-    "@leyyo/core": "^2.0.321"
+    "@leyyo/core": "^2.0.322"
   }
 }

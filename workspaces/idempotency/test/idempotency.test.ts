@@ -883,7 +883,12 @@ describe('the start', () => {
   });
 
   test('[caller-t373] a memory store outside development and test fails the start unless a reason is given', async () => {
-    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
+    // The locks of the keys need a reason of their own (`@leyyo/lock`).
+    config.load({
+      sources: [
+        testTool.source({ DEPLOY_ENV: 'production', LOCK_MEMORY_REASON: 'a preview deploy' }),
+      ],
+    });
     const error = await testTool.rejectionOf(testTool.lifecycle([IdempotencyHost]).start());
     testMatch.error({ code: 'leyyo.caller.idempotency.memory-refused' })(error);
     idempotency.$testReset();
@@ -897,6 +902,7 @@ describe('the start', () => {
       sources: [
         testTool.source({
           DEPLOY_ENV: 'production',
+          LOCK_MEMORY_REASON: 'a preview deploy',
           CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
         }),
       ],
@@ -912,6 +918,7 @@ describe('the start', () => {
       sources: [
         testTool.source({
           DEPLOY_ENV: 'production',
+          LOCK_MEMORY_REASON: 'a preview deploy',
           CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
         }),
       ],

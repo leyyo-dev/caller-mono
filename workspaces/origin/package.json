@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-origin",
-  "version": "2.0.19",
+  "version": "2.0.20",
   "description": "Caller middleware of the Leyyo platform: the host the call comes from (Origin, Referer) and its kind, and a check that refuses forbidden hosts",
   "keywords": [
     "leyyo",
@@ -43,7 +43,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -59,13 +59,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.321",
-    "@leyyo/server": "^2.0.170",
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/server": "^2.0.171",
     "@leyyo/caller": "^2.0.17"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.321",
-    "@leyyo/server": "^2.0.170",
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/server": "^2.0.171",
     "@leyyo/caller": "*"
   }
 }

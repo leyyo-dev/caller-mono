@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-types",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "Types of the Leyyo caller packages, for Node.js and front ends alike: currency codes and the exchange currencies",
   "keywords": [
     "leyyo",
@@ -41,7 +41,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

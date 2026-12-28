@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-language",
-  "version": "2.0.16",
+  "version": "2.0.17",
   "description": "Caller middleware of the Leyyo platform: the language of the caller from Accept-Language",
   "keywords": [
     "leyyo",
@@ -43,7 +43,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -59,13 +59,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.321",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/caller": "^2.0.17"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.321",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/caller": "*",
-    "@leyyo/common-i18n": "^2.0.68",
-    "@leyyo/i18n-locale": "^2.0.21"
+    "@leyyo/common-i18n": "^2.0.69",
+    "@leyyo/i18n-locale": "^2.0.22"
   }
 }

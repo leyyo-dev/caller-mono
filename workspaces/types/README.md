@@ -33,6 +33,8 @@
 🟥 x-js-component
 🟥 x-mr-child
 
+Stability: stable — follows semantic versioning from 1.0.
+
 The literals of the Leyyo caller packages that a front end needs, without Node.js or the core.
 `@leyyo/caller-geo` re-exports them and gives them their FQNs and texts.
 

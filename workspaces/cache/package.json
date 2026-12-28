@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-cache",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Caller middleware of the Leyyo platform: a response cache of GET routes by route, query and the caller's isolation, with ETag, 304 and Cache-Control, kept in a @leyyo/cache connection or in memory",
   "keywords": [
     "leyyo",
@@ -43,7 +43,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -60,16 +60,16 @@
   },
   "peerDependencies": {
     "@leyyo/caller": "^2.0.20",
-    "@leyyo/common-http": "^2.0.102",
-    "@leyyo/core": "^2.0.321",
-    "@leyyo/protect": "^2.0.20"
+    "@leyyo/common-http": "^2.0.103",
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/protect": "^2.0.35"
   },
   "devDependencies": {
     "@leyyo/caller": "*",
-    "@leyyo/common-http": "^2.0.102",
-    "@leyyo/core": "^2.0.321",
-    "@leyyo/protect": "^2.0.20",
-    "@leyyo/server": "^2.0.170"
+    "@leyyo/common-http": "^2.0.103",
+    "@leyyo/core": "^2.0.322",
+    "@leyyo/protect": "^2.0.35",
+    "@leyyo/server": "^2.0.171"
   },
   "peerDependenciesMeta": {
     "@leyyo/protect": {

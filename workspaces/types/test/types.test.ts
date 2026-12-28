@@ -17,7 +17,7 @@ import * as geo from '@leyyo/caller-geo';
 describe('caller types', () => {
   test('[caller-t366] the package imports only its own files, and @leyyo/caller-geo gives the same lists', () => {
     const dir = new URL('../src/', import.meta.url);
-    for (const file of readdirSync(dir)) {
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts'))) {
       const source = readFileSync(new URL(file, dir), 'utf8');
       for (const [, from] of source.matchAll(/from '([^']+)'/g)) {
         assert.ok(from?.startsWith('./'), `${file} imports ${String(from)}`);
