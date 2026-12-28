@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   SESSION_RECORDS_NAME,

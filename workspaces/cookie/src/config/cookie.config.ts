@@ -1,5 +1,6 @@
 import { Config, Field, Secret } from '@leyyo/core';
 import type { CookieSameSite } from '../cookie-same-site.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * Cookies: the defaults of every cookie an answer sets, and the secrets of signed cookies.
@@ -7,7 +8,7 @@ import type { CookieSameSite } from '../cookie-same-site.ts';
  * changed by it. Cookies set through `cookieJar` (sessions, CSRF) still get the secure defaults of
  * this section; signed cookies need the section on (its secrets).
  */
-@Config('leyyo.caller.CallerCookieConfig', { prefix: 'CALLER_COOKIE', switchable: true })
+@Config(FQN, { prefix: 'CALLER_COOKIE', switchable: true })
 export class CallerCookieConfig {
   /** `Secure`: sent over HTTPS only. On by default; turn it off only on a developer machine. */
   @Field('boolean')

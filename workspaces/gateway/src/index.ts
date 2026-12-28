@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { CallerGatewayConfig } from './config/gateway.config.ts';
 export type { CallerGatewayField, CallerGatewayFields } from './carried-fields.ts';

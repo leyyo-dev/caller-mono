@@ -1,5 +1,5 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * A call that changes something (not `CALLER_ORIGIN_SAFE_METHODS`) came without `Origin` and

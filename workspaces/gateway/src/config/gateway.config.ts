@@ -1,6 +1,7 @@
 import { Config, DeveloperError, Field } from '@leyyo/core';
 import proxyAddr from 'proxy-addr';
 import { ipAddress } from '@leyyo/caller';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * A header name: the `token` of RFC 9110.
@@ -16,7 +17,7 @@ const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
  * load (`ConfigLoadError`) and `callerGateway.settings.configure(...)` (`DeveloperError`).
  * @see RFC 9110
  */
-@Config('leyyo.caller.CallerGatewayConfig', {
+@Config(FQN, {
   prefix: 'CALLER_GATEWAY',
   switchable: true,
   validate: (values) => {

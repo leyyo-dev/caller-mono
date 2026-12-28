@@ -1,6 +1,7 @@
 import { logger } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.caller.SessionStore');
+const log = logger.named(FQN.of('SessionStore'));
 
 /** The most sessions a memory store keeps by default. */
 const DEFAULT_MAX_RECORDS = 100_000;

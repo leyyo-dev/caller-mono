@@ -7,11 +7,12 @@ import {
   ExchangeCurrencyItems,
   LocaleCodeItems,
 } from '@leyyo/caller-types';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(CountryCodeItems, 'leyyo.caller.CountryCode');
-defineLiteral(CurrencyCodeItems, 'leyyo.caller.CurrencyCode');
-defineLiteral(ExchangeCurrencyItems, 'leyyo.caller.ExchangeCurrency');
-defineLiteral(LocaleCodeItems, 'leyyo.caller.LocaleCode');
+defineLiteral(CountryCodeItems, FQN.of('CountryCode'));
+defineLiteral(CurrencyCodeItems, FQN.of('CurrencyCode'));
+defineLiteral(ExchangeCurrencyItems, FQN.of('ExchangeCurrency'));
+defineLiteral(LocaleCodeItems, FQN.of('LocaleCode'));
 
 /**
  * The IANA time zones of the running engine (`Intl.supportedValuesOf('timeZone')`), as the lookup
@@ -22,4 +23,4 @@ defineLiteral(LocaleCodeItems, 'leyyo.caller.LocaleCode');
  * @see IANA Time Zone Database
  */
 export const TimeZoneItems: readonly string[] = Object.freeze(Intl.supportedValuesOf('timeZone'));
-defineLiteral(TimeZoneItems, 'leyyo.caller.TimeZone');
+defineLiteral(TimeZoneItems, FQN.of('TimeZone'));

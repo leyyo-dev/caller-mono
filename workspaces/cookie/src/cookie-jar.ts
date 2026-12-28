@@ -5,6 +5,7 @@ import type { DataProtection } from '@leyyo/protect';
 import { parseCookie } from 'cookie';
 import { sign, unsign } from 'cookie-signature';
 import { CallerCookieConfig } from './config/cookie.config.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The cookies of a request: plain ones by name, and the signed ones whose signature holds. */
 export interface RequestCookies {
@@ -19,10 +20,10 @@ export interface RequestCookies {
 }
 
 /** The cookies of the running call, kept in its handler context by the middleware. */
-export const HTTP_COOKIES = token<RequestCookies>('leyyo.caller.HttpCookies');
+export const HTTP_COOKIES = token<RequestCookies>(FQN.of('HttpCookies'));
 
 /** Whether the answer of the call is watched by `keepPrivate`. */
-const KEPT_PRIVATE = token<boolean>('leyyo.caller.CookieKeptPrivate');
+const KEPT_PRIVATE = token<boolean>(FQN.of('CookieKeptPrivate'));
 
 /** What a signed cookie starts with, as `cookie-parser` writes it. */
 const SIGNED = 's:';

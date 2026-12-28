@@ -5,9 +5,10 @@ import { ForbiddenOriginError } from './errors/forbidden-origin.error.ts';
 import { MissingOriginError } from './errors/missing-origin.error.ts';
 import { originClassifier, type OriginInfo } from './origin-classifier.ts';
 import { UnknownOriginError } from './errors/unknown-origin.error.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const def = defineCheck({
-  fqn: 'leyyo.caller.CallerOriginCheck',
+  fqn: FQN.of('CallerOriginCheck'),
   contexts: CALLER_CONTEXTS,
   failure: ForbiddenOriginError,
 });

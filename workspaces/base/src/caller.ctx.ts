@@ -1,5 +1,6 @@
 import { aslInboundFilter, defineAslRules, languagePolicy, type AslRuleSet } from '@leyyo/core';
 import type { OriginKind } from './origin-kind.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * What the caller middleware know about the caller of the running call. Each field is written by
@@ -109,38 +110,35 @@ export interface CallerFields {
  * Middleware write a field through `callerWriter`, which leaves out a value longer than the
  * field's `maxLength` instead of failing the call.
  */
-export const caller: AslRuleSet<CallerFields> = defineAslRules<CallerFields>(
-  'leyyo.caller.Caller',
-  {
-    language: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 8 },
-    locale: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 35 },
-    browser: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 32 },
-    browserVersion: 'leyyo.core.PlainText',
-    os: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 24 },
-    osVersion: 'leyyo.core.PlainText',
-    deviceType: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 16 },
-    deviceVendor: 'leyyo.core.PlainText',
-    deviceModel: 'leyyo.core.PlainText',
-    engine: 'leyyo.core.PlainText',
-    cpu: 'leyyo.core.PlainText',
-    ip: { type: 'leyyo.core.PlainText', pii: true },
-    country: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 2 },
-    timeZone: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 40 },
-    isTimeZoneStated: 'boolean',
-    isKnownIp: { type: 'boolean', propagate: true },
-    isVpn: { type: 'boolean', propagate: true },
-    appName: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 32 },
-    appVersion: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 16 },
-    isKnownApp: { type: 'boolean', propagate: true },
-    isOutdatedApp: { type: 'boolean', propagate: true },
-    originHost: 'leyyo.core.PlainText',
-    originKind: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 16 },
-    userId: { type: 'leyyo.core.PlainText', pii: true },
-    clientId: 'leyyo.core.PlainText',
-    sessionId: 'leyyo.core.PlainText',
-    actorId: { type: 'leyyo.core.PlainText', pii: true },
-  },
-);
+export const caller: AslRuleSet<CallerFields> = defineAslRules<CallerFields>(FQN.of('Caller'), {
+  language: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 8 },
+  locale: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 35 },
+  browser: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 32 },
+  browserVersion: 'leyyo.core.PlainText',
+  os: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 24 },
+  osVersion: 'leyyo.core.PlainText',
+  deviceType: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 16 },
+  deviceVendor: 'leyyo.core.PlainText',
+  deviceModel: 'leyyo.core.PlainText',
+  engine: 'leyyo.core.PlainText',
+  cpu: 'leyyo.core.PlainText',
+  ip: { type: 'leyyo.core.PlainText', pii: true },
+  country: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 2 },
+  timeZone: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 40 },
+  isTimeZoneStated: 'boolean',
+  isKnownIp: { type: 'boolean', propagate: true },
+  isVpn: { type: 'boolean', propagate: true },
+  appName: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 32 },
+  appVersion: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 16 },
+  isKnownApp: { type: 'boolean', propagate: true },
+  isOutdatedApp: { type: 'boolean', propagate: true },
+  originHost: 'leyyo.core.PlainText',
+  originKind: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 16 },
+  userId: { type: 'leyyo.core.PlainText', pii: true },
+  clientId: 'leyyo.core.PlainText',
+  sessionId: 'leyyo.core.PlainText',
+  actorId: { type: 'leyyo.core.PlainText', pii: true },
+});
 
 /** The tag the language policy accepts for a value from baggage; `undefined` drops it. */
 const acceptInbound = (value: unknown): string | undefined =>

@@ -1,5 +1,6 @@
 import { Config, DeveloperError, Field } from '@leyyo/core';
 import { NEVER_KEPT_HEADERS } from '@leyyo/caller';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** A header name: a token of RFC 9110. */
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -10,7 +11,7 @@ const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
  * nothing is stored or answered from the cache. A header name that is not a token of RFC 9110
  * fails the config load.
  */
-@Config('leyyo.caller.CallerCacheConfig', {
+@Config(FQN, {
   prefix: 'CALLER_CACHE',
   switchable: true,
   validate: (values) => {

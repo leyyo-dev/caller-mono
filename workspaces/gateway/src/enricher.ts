@@ -10,16 +10,17 @@ import {
 import { callerWriter, callerGatewaySwitch, defineCallerEnricher } from '@leyyo/caller';
 import { callerGateway } from './caller-gateway.ts';
 import { CARRIED_FIELDS } from './carried-fields.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const FQN = 'leyyo.caller.CallerFromGateway';
+const GATEWAY_FQN = FQN.of('CallerFromGateway');
 
-const log = logger.named('leyyo.caller.CallerFromGateway');
+const log = logger.named(GATEWAY_FQN);
 
 /** How often an ignored header of an untrusted peer is warned about, at most. */
 const IGNORED_WARN_MS = 60_000;
 
 /** Set in the handler context of a call `@CallerFromGateway` ran in and believed. */
-const FROM_GATEWAY = token<boolean>('leyyo.caller.FromGateway');
+const FROM_GATEWAY = token<boolean>(FQN.of('FromGateway'));
 
 /** When the last ignored header was warned about, and how many were ignored since. */
 const ignored = { at: Number.NEGATIVE_INFINITY, count: 0 };
@@ -32,7 +33,7 @@ const ignored = { at: Number.NEGATIVE_INFINITY, count: 0 };
 const isFromTrusted = (ctx: HandlerContext): boolean =>
   callerGateway.isTrusted(ctx.find(CALL_REQUEST)?.peer);
 
-const def = defineCallerEnricher(FQN, (ctx) => {
+const def = defineCallerEnricher(GATEWAY_FQN, (ctx) => {
   const settings = callerGateway.settings.current;
   if (settings === undefined) {
     return;
@@ -88,7 +89,7 @@ callerGatewaySwitch.useCheck(
   (ctx) =>
     callerGateway.settings.current !== undefined &&
     (ctx.find(FROM_GATEWAY) === true ||
-      (pipeline.middleware.some((m) => m.def.fqn === FQN) && isFromTrusted(ctx))),
+      (pipeline.middleware.some((m) => m.def.fqn === GATEWAY_FQN) && isFromTrusted(ctx))),
 );
 
 /**

@@ -1,9 +1,10 @@
 import { CALL_REQUEST, defineCheck, TooManyRequestsError } from '@leyyo/core';
 import { CALLER_CONTEXTS } from '@leyyo/caller';
 import { rateLimiter, type RateLimitOptions } from './rate-limiter.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const def = defineCheck<RateLimitOptions | undefined>({
-  fqn: 'leyyo.caller.RateLimit',
+  fqn: FQN.of('RateLimit'),
   contexts: CALLER_CONTEXTS,
   failure: TooManyRequestsError,
 });

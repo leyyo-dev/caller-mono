@@ -1,9 +1,10 @@
 import { defineInterceptor } from '@leyyo/core';
 import { CALLER_CONTEXTS } from '@leyyo/caller';
 import { idempotency, type IdempotentOptions } from './idempotency.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const def = defineInterceptor<IdempotentOptions | undefined>({
-  fqn: 'leyyo.caller.Idempotent',
+  fqn: FQN.of('Idempotent'),
   // The calls of a caller, and the handlers of queue jobs and broker messages (`event`), so a
   // redelivered job or message runs once.
   contexts: [...CALLER_CONTEXTS, 'event'],

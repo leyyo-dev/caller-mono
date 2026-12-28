@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.18 (2026-12-28)
+
+the leyyo files stand in src/leyyo/ and names are FQN.of (fil.2); the system files are the ones every repository shares (tol.3.1); every lint rule of leyyo is on
+
 ## 2.0.17 (2026-12-27)
 
 caller-ip: CALLER_IP_GEO off by default, so an app that needs only the address does not hold 104 MiB of geo data (nvl-1061, caller-t491)

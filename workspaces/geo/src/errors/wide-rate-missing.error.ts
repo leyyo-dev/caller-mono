@@ -1,5 +1,5 @@
 import { ErrorDef, ServiceUnavailableError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The rate source of the service gave no rate (or one that is not a positive number) for a shown

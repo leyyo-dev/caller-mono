@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 export { TimeZoneItems } from './literals.ts';
 
 export type {

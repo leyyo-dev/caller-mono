@@ -1,5 +1,6 @@
 import { Config, DeveloperError, Field } from '@leyyo/core';
 import { NEVER_KEPT_HEADERS } from '@leyyo/caller';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** A header name: a token of RFC 9110. */
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -9,7 +10,7 @@ const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
  * the headers it reads and keeps. `CALLER_IDEMPOTENCY=off` turns the middleware off: every call
  * runs, nothing is stored. A header name that is not a token of RFC 9110 fails the config load.
  */
-@Config('leyyo.caller.CallerIdempotencyConfig', {
+@Config(FQN, {
   prefix: 'CALLER_IDEMPOTENCY',
   switchable: true,
   validate: (values) => {

@@ -50,6 +50,7 @@ import {
   type MemoryIdempotencyStoreOptions,
 } from './memory-store.ts';
 import type { IdempotencyStore } from './store.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The name of the store `idempotency.get()` answers without a name, the one `@Idempotent` uses. */
 export const IDEMPOTENCY_DEFAULT_NAME = 'main';
@@ -208,7 +209,7 @@ const TRIES = 3;
 const REPLAYED = 'Idempotent-Replayed';
 const CACHE_STATUS = 'Cache-Status';
 
-const log = logger.named('leyyo.caller.Idempotency');
+const log = logger.named(FQN.of('Idempotency'));
 
 /** The codec of the stored answers; their personal fields are sealed for this purpose. */
 const answerCodec = answerCodecs.of('leyyo.caller.idempotency');

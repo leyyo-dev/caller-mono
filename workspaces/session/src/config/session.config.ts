@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * Sessions of HTTP calls: `CALLER_SESSION=off` turns the middleware off (no session is read or
  * written). The cookie gets the defaults of `@leyyo/caller-cookie` (`Secure`, `HttpOnly`, ...).
  */
-@Config('leyyo.caller.CallerSessionConfig', { prefix: 'CALLER_SESSION', switchable: true })
+@Config(FQN, { prefix: 'CALLER_SESSION', switchable: true })
 export class CallerSessionConfig {
   /**
    * The name of the cookie that holds the session id. While the cookie defaults are `Secure`

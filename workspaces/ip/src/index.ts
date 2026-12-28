@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { CallerIpConfig } from './config/ip.config.ts';
 export { ipResolver, type IpKind, type IpLocation, type IpResolver } from './ip-resolver.ts';

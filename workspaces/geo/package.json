@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/caller-geo",
-  "version": "2.0.25",
+  "version": "2.0.26",
   "description": "Countries, currencies and time zones for the Leyyo platform on Node.js, with validators; wraps i18n-iso-countries, currency-codes, country-to-currency and countries-and-timezones",
   "keywords": [
     "leyyo",
@@ -59,11 +59,11 @@
   },
   "peerDependencies": {
     "@leyyo/caller-types": "^2.0.6",
-    "@leyyo/core": "^2.0.144"
+    "@leyyo/core": "^2.0.317"
   },
   "devDependencies": {
     "@leyyo/caller-types": "*",
-    "@leyyo/core": "^2.0.144"
+    "@leyyo/core": "^2.0.317"
   },
   "dependencies": {
     "i18n-iso-countries": "^7.14.0",

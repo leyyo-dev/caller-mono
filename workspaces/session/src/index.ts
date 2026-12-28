@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { CallerSessionConfig } from './config/session.config.ts';
 export {

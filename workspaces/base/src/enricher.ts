@@ -6,8 +6,9 @@ import {
   type MiddlewareDef,
 } from '@leyyo/core';
 import { callerGatewaySwitch } from './gateway-switch.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.caller.CallerEnricher');
+const log = logger.named(FQN.of('CallerEnricher'));
 
 /** The contexts with a caller's request (`CALL_REQUEST`), where the caller middleware run. */
 export const CALLER_CONTEXTS: readonly string[] = ['http', 'graphql', 'ws', 'grpc'];

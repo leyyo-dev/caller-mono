@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The calling app: `CALLER_APP=off` turns it off. The app sends `App: <name>/<version>`
  * (`App: sales-mobile/2.4.1`).
  */
-@Config('leyyo.caller.CallerAppConfig', { prefix: 'CALLER_APP', switchable: true })
+@Config(FQN, { prefix: 'CALLER_APP', switchable: true })
 export class CallerAppConfig {
   /** The header read. */
   @Field('leyyo.core.PlainText')

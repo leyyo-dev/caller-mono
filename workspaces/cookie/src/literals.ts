@@ -2,5 +2,6 @@
 // lists): their texts are under these FQNs, and they are `literal` stereotypes.
 import { defineLiteral } from '@leyyo/core';
 import { CookieSameSiteItems } from './cookie-same-site.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(CookieSameSiteItems, 'leyyo.caller.CookieSameSite');
+defineLiteral(CookieSameSiteItems, FQN.of('CookieSameSite'));

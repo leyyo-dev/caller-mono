@@ -1,4 +1,5 @@
 import { DeveloperError, logger, MultipleError } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Ends what a package keeps open for a user; answers how many it ended, when it knows. */
 export type UserSignOutHandler = (userId: string) => Promise<number | undefined>;
@@ -46,7 +47,7 @@ interface Entry {
   readonly isLast: boolean;
 }
 
-const log = logger.named('leyyo.caller.UserSignOut');
+const log = logger.named(FQN.of('UserSignOut'));
 
 class UserSignOutImpl implements UserSignOut {
   private readonly _entries = new Map<string, Entry>();

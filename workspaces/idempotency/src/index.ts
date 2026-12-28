@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { CallerIdempotencyConfig } from './config/idempotency.config.ts';
 export { IdempotencyKeyInvalidError } from './errors/idempotency-key-invalid.error.ts';

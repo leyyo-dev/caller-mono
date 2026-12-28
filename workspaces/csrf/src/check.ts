@@ -1,9 +1,10 @@
 import { defineCheck } from '@leyyo/core';
 import { csrfGuard } from './csrf-guard.ts';
 import { CsrfTokenError } from './errors/csrf-token.error.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const def = defineCheck({
-  fqn: 'leyyo.caller.CallerCsrf',
+  fqn: FQN.of('CallerCsrf'),
   contexts: ['http'],
   failure: CsrfTokenError,
 });

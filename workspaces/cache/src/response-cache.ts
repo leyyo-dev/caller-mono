@@ -12,6 +12,7 @@ import {
 import { CallerCacheConfig } from './config/cache.config.ts';
 import { memoryResponseStore, type MemoryResponseStore } from './memory-store.ts';
 import type { ResponseCacheStore } from './store.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Options of `@CacheResponse(...)` on a route or a controller. */
 export interface CacheResponseOptions {
@@ -90,7 +91,7 @@ const ALWAYS_VARY: readonly string[] = ['accept', 'accept-language'];
 /** The prefix of the keys in the store. */
 const KEY_PREFIX = 'caller-cache:answer:';
 
-const log = logger.named('leyyo.caller.ResponseCache');
+const log = logger.named(FQN.of('ResponseCache'));
 
 /** The codec of the kept answers; their personal fields are sealed for this purpose. */
 const answerCodec = answerCodecs.of('leyyo.caller.cache');

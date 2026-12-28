@@ -1,4 +1,5 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The language and the time zone of the caller: `CALLER_LANGUAGE=off` turns it off,
@@ -6,7 +7,7 @@ import { Config, Field } from '@leyyo/core';
  * the header of the time zone. The languages accepted and the default are the language policy's and
  * `callLanguage.setDefault` of leyyo/core.
  */
-@Config('leyyo.caller.CallerLanguageConfig', { prefix: 'CALLER_LANGUAGE', switchable: true })
+@Config(FQN, { prefix: 'CALLER_LANGUAGE', switchable: true })
 export class CallerLanguageConfig {
   /** The header read. */
   @Field('leyyo.core.PlainText')

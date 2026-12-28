@@ -1,6 +1,7 @@
 import { Config, DeveloperError, Field } from '@leyyo/core';
 import proxyAddr from 'proxy-addr';
 import { ipAddress } from '@leyyo/caller';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The forwarded headers the resolver can read, in lower case. */
 const READABLE_HEADERS: readonly string[] = ['x-forwarded-for', 'forwarded'];
@@ -15,7 +16,7 @@ const LISTS = ['trustedProxies', 'known', 'vpn'] as const;
  * (`ConfigLoadError`) and `ipResolver.settings.configure(...)` (`DeveloperError`).
  * @see RFC 7239
  */
-@Config('leyyo.caller.CallerIpConfig', {
+@Config(FQN, {
   prefix: 'CALLER_IP',
   switchable: true,
   // A malformed list fails the load (or configure), never a call: the enricher would only log it

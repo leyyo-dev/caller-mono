@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { CallerOriginConfig } from './config/origin.config.ts';
 export { originClassifier, type OriginClassifier, type OriginInfo } from './origin-classifier.ts';

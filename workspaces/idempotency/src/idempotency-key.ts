@@ -1,7 +1,8 @@
 import { defineValidator } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The FQN of the format, as a type name: `@Field('leyyo.caller.IdempotencyKey')`. */
-export const IDEMPOTENCY_KEY_TYPE = 'leyyo.caller.IdempotencyKey';
+export const IDEMPOTENCY_KEY_TYPE = FQN.of('IdempotencyKey');
 
 /** Printable ASCII: what a key may hold (an sf-string of RFC 8941). */
 export const PRINTABLE = /^[\x20-\x7e]+$/;

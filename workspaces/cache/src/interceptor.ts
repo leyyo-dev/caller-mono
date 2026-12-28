@@ -1,8 +1,9 @@
 import { defineInterceptor } from '@leyyo/core';
 import { responseCache, type CacheResponseOptions } from './response-cache.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const def = defineInterceptor<CacheResponseOptions | undefined>({
-  fqn: 'leyyo.caller.CacheResponse',
+  fqn: FQN.of('CacheResponse'),
   contexts: ['http'],
 });
 

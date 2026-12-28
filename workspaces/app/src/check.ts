@@ -3,9 +3,10 @@ import { CALLER_CONTEXTS, callerHeaders } from '@leyyo/caller';
 import { HTTP_RESPONSE } from '@leyyo/server';
 import { appParser } from './app-parser.ts';
 import { OutdatedAppError } from './errors/outdated-app.error.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const def = defineCheck({
-  fqn: 'leyyo.caller.CallerAppCheck',
+  fqn: FQN.of('CallerAppCheck'),
   contexts: CALLER_CONTEXTS,
   failure: OutdatedAppError,
 });

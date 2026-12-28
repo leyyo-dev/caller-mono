@@ -1,13 +1,14 @@
 import { Config, DeveloperError, Field } from '@leyyo/core';
 import { RateLimitAnonymousItems, type RateLimitAnonymous } from '../rate-limit-anonymous.ts';
 import { RateLimitFieldItems, type RateLimitField } from '../rate-limit-field.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * Rate limiting of calls: how many calls a caller makes in a window. `CALLER_LIMIT=off` turns it
  * off: every call passes. A route gives its own limits with `@RateLimit({ ... })`. An unknown
  * `CALLER_LIMIT_BY` or `CALLER_LIMIT_ANONYMOUS` fails the config load.
  */
-@Config('leyyo.caller.CallerLimitConfig', {
+@Config(FQN, {
   prefix: 'CALLER_LIMIT',
   switchable: true,
   // An unknown `by` or `anonymous` fails the load (or configure), never a call.

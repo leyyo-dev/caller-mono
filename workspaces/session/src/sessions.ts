@@ -25,6 +25,7 @@ import {
   type SessionRecord,
   type SessionStore,
 } from './store.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The name of the store `sessions.get()` answers without a name, the one the middleware uses. */
 export const SESSION_DEFAULT_NAME = 'main';
@@ -100,20 +101,20 @@ export interface Session {
   destroy(): void;
 }
 
-const log = logger.named('leyyo.caller.Sessions');
+const log = logger.named(FQN.of('Sessions'));
 
 /** The session of a call, kept in its handler context by the middleware. */
-export const HTTP_SESSION = token<Session>('leyyo.caller.HttpSession');
+export const HTTP_SESSION = token<Session>(FQN.of('HttpSession'));
 
 /** The id this package wrote into `caller.sessionId` in the call; another value is a token's. */
-const OWN_CALLER_ID = token<string | undefined>('leyyo.caller.SessionCallerId');
+const OWN_CALLER_ID = token<string | undefined>(FQN.of('SessionCallerId'));
 
 /**
  * The record `identify` read for the cookie's id, so `load` in the same call does not read it
  * again; `record` is `undefined` when the store had none.
  */
 const IDENTIFIED = token<{ readonly id: string; readonly record: SessionRecord | undefined }>(
-  'leyyo.caller.SessionIdentified',
+  FQN.of('SessionIdentified'),
 );
 
 /**

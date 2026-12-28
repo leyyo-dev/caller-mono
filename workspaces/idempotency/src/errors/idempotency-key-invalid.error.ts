@@ -1,5 +1,5 @@
 import { BadRequestError, ErrorDef } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The idempotency key is empty, longer than `CALLER_IDEMPOTENCY_MAX_KEY_LENGTH`, or holds

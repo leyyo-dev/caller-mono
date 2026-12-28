@@ -4,7 +4,8 @@ import { defineLiteral } from '@leyyo/core';
 import { RateLimitAnonymousItems } from './rate-limit-anonymous.ts';
 import { RateLimitFieldItems } from './rate-limit-field.ts';
 import { RateLimitRedisLibraryItems } from './rate-limit-redis-library.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(RateLimitFieldItems, 'leyyo.caller.RateLimitField');
-defineLiteral(RateLimitAnonymousItems, 'leyyo.caller.RateLimitAnonymous');
-defineLiteral(RateLimitRedisLibraryItems, 'leyyo.caller.RateLimitRedisLibrary');
+defineLiteral(RateLimitFieldItems, FQN.of('RateLimitField'));
+defineLiteral(RateLimitAnonymousItems, FQN.of('RateLimitAnonymous'));
+defineLiteral(RateLimitRedisLibraryItems, FQN.of('RateLimitRedisLibrary'));

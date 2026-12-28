@@ -1,11 +1,12 @@
 import { defineInterceptor, logger } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
 import { sessions } from './sessions.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.caller.CallerSession');
+const log = logger.named(FQN.of('CallerSession'));
 
 const def = defineInterceptor({
-  fqn: 'leyyo.caller.CallerSession',
+  fqn: FQN.of('CallerSession'),
   contexts: ['http'],
   // Around the whole call (caller-214): the session loads before the checks, so `caller.sessionId`
   // is set when `@CallerCsrf()` binds or checks its token, with or without `@CallerSessionId()`.

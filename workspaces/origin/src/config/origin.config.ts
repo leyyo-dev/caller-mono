@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The host the call comes from: `CALLER_ORIGIN=off` turns it off. Hosts are separated by `;`;
  * `*.leyyo.dev` stands for every subdomain of `leyyo.dev` and for `leyyo.dev` itself.
  */
-@Config('leyyo.caller.CallerOriginConfig', { prefix: 'CALLER_ORIGIN', switchable: true })
+@Config(FQN, { prefix: 'CALLER_ORIGIN', switchable: true })
 export class CallerOriginConfig {
   /** Hosts of our own: `known`. */
   @Field('List<leyyo.core.PlainText>')

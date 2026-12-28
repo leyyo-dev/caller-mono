@@ -20,8 +20,9 @@ import { CallerLimitConfig } from './config/limit.config.ts';
 import type { RateLimitAnonymous } from './rate-limit-anonymous.ts';
 import type { RateLimitField } from './rate-limit-field.ts';
 import type { RateLimitRedisLibrary } from './rate-limit-redis-library.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.caller.RateLimiter');
+const log = logger.named(FQN.of('RateLimiter'));
 
 /** The caller of the calls that cannot be told apart, with `anonymous: 'shared'`. */
 const ANONYMOUS = 'anonymous';

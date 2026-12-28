@@ -4,8 +4,9 @@ import { caller, CallerSettings, ipAddress, OriginKindItems } from '@leyyo/calle
 import { CallerGatewayConfig } from './config/gateway.config.ts';
 import { CARRIED_FIELDS, type CallerGatewayFields } from './carried-fields.ts';
 import { structuredFieldFormat } from './structured-field-format.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.caller.CallerGateway');
+const log = logger.named(FQN.of('CallerGateway'));
 
 /**
  * How the gateway writes the caller fields into its header and the app reads them back; the
