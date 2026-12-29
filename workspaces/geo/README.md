@@ -130,9 +130,9 @@ are (`Europe/Istanbul`). A language is `leyyo.core.LanguageCode` of `@leyyo/core
 
 ## Wide values
 
-A `-wide` field (`money-wide`, `unit-wide`, `date-wide` of `@leyyo/doc-types`) stores what the user
-entered and, in `values`, the same in every shown currency, unit or time zone (`MoneyWide`,
-`UnitWide`, `DateWide` of `@leyyo/caller-types`). `wideFiller` fills `values` on save, so no
+A `-wide` field (`money-wide`, `unit-wide`, `date-wide`, `fiscal-wide` of `@leyyo/doc-types`) stores what the user
+entered and, in `values`, the same in every shown currency, unit, time zone or fiscal year (`MoneyWide`,
+`UnitWide`, `DateWide`, `FiscalWide` of `@leyyo/caller-types`). `wideFiller` fills `values` on save, so no
 service writes that arithmetic itself:
 
 ```ts
@@ -141,6 +141,7 @@ import { ExchangeCurrencyItems, wideFiller, type WideRateSource } from '@leyyo/c
 // The rates are the service's: its own table, its rate service; which day's is its business.
 const rates: WideRateSource = { rates: (from, to) => rateService.of(today(), from, to) };
 const lookup = { find: (unit: string) => lengthUnits.get(unit) }; // { factor: 1000, kind: 'length' }
+const calendar = { find: (country: string) => fiscalYears.get(country) }; // IN: { startMonth: 4 }
 
 order.price = await wideFiller.fillMoney(body.price, { rates, selected: ExchangeCurrencyItems });
 // { amount: 1250.5, currency: 'TRY', values: { TRY: 1250.5, USD: 36.39, EUR: 33.51, INR: 3063.73 } }
@@ -151,6 +152,9 @@ order.dueAt = wideFiller.fillDate(body.dueAt, {
 });
 // { date: '2026-12-10T22:30:00Z', timeZone: 'Europe/Istanbul',
 //   values: { 'Europe/Istanbul': '2026-12-11T01:30:00+03:00', 'America/New_York': '2026-12-10T17:30:00-05:00' } }
+order.invoicedOn = await wideFiller.fillFiscal(body.invoicedOn, { calendar, selected: ['IN'] });
+// { date: '2026-12-11', country: 'TR',
+//   values: { IN: { year: 2027, quarter: 3, period: 9 }, TR: { year: 2026, quarter: 4, period: 12 } } }
 ```
 
 With `@leyyo/entity` it belongs in the hooks that run before a write, e.g. an observer:
@@ -169,22 +173,28 @@ class OrderWideObserver implements RecordHooks<Order> {
 }
 ```
 
-What every method does (caller-t416 to caller-t424):
+What every method does (caller-t416 to caller-t424, caller-t499 to caller-t501):
 
 - **Derived, never trusted.** The value is taken as the client sent it (`unknown`); only the
-  entered parts are read (`amount` and `currency`, `amount` and `unit`, `date` and `timeZone`).
-  `values` and every other key it came with are dropped, and a new, frozen value is answered.
+  entered parts are read (`amount` and `currency`, `amount` and `unit`, `date` and `timeZone`,
+  `date` and `country`). `values` and every other key it came with are dropped, and a new, frozen value is answered.
 - **What is filled.** `selected` (the `selected` option of the field) in its order, then the
   entered one when `selected` lacks it; without `selected`, the entered one alone. The entered
   amount is kept as it is (`values[currency] === amount`).
-- **Nothing built in.** No rates and no network: the service gives a `WideRateSource` and a
-  `WideUnitLookup`. The rates are asked once per value, only for the other currencies.
+- **Nothing built in.** No rates, no fiscal years and no network: the service gives a
+  `WideRateSource`, a `WideUnitLookup` and a `WideFiscalCalendar`. A country has more than one
+  fiscal year (its budget year, its tax year), so which one counts is the service's choice. The rates are asked once per value, only for the other currencies.
 
 | Method      | Arithmetic                                                                                                                                                      | Rounding                                                                                                                                                                             |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `fillMoney` | exact decimals (`BigInt`), no binary floating point: the amount by its shortest decimal form, the rate as a decimal text (`'0.0291'`, preferred) or a number    | once, on the product, half away from zero (`0.125` → `0.13`, `-0.125` → `-0.13`), to the minor unit of the target currency by ISO 4217 (`USD` 2, `JPY` 0, `KWD` 3) or to `precision` |
 | `fillUnit`  | `(amount * factor + offset - targetOffset) / targetFactor`, in floating point like every physical quantity (`offset` for units that do not start at zero, `°C`) | 12 significant digits, so no noise such as `0.30000000000000004` is stored; with `precision`, that many decimals, half away from zero                                                |
 | `fillDate`  | the offset each zone has at that moment (daylight saving time included), from the time zone data of the engine (`Intl`)                                         | none: ISO 8601 local time with seconds, a fraction only when there is one, `+00:00` for UTC; `date` is answered as the instant in UTC (`Z`)                                          |
+
+`fillFiscal` places the day in a fiscal year of twelve monthly periods, three in each quarter, that
+starts at `startMonth` and `startDay` (`1` when left out, at most `28`: 6 April is
+`{ startMonth: 4, startDay: 6 }`). The year is named after the calendar year it ends in; with
+`isNamedAfterStart: true`, after the one it starts in. A calendar of 52 or 53 weeks is not covered.
 
 What is refused:
 
@@ -194,9 +204,11 @@ What is refused:
 | The date is not an ISO 8601 instant with `Z` or an offset (`2026-02-30`, `24:00` and a time without a zone included); the zone is not an IANA name the engine knows (`+03:00` is no zone) | `InvalidWideValueError` (422)                                                  |
 | A converted amount of money too large to keep exactly (above `Number.MAX_SAFE_INTEGER` in its smallest digit)                                                                             | `InvalidWideValueError` (422), `part: 'amount'`                                |
 | The rate source gives no rate, or one that is not above zero, for a shown currency                                                                                                        | `WideRateMissingError` (503), params `from` and `to`                           |
-| `selected` names a currency, unit or zone that cannot be filled                                                                                                                           | `DeveloperError` `leyyo.caller.wide.unknown-selected`                          |
+| `fiscal-wide`: the date is not an existing `YYYY-MM-DD` day; the country is not an upper-case ISO 3166-1 alpha-2 code, or the calendar has no fiscal year for it                          | `InvalidWideValueError` (422), `part: 'date'` or `'country'`                   |
+| `selected` names a currency, unit, zone or country that cannot be filled                                                                                                                  | `DeveloperError` `leyyo.caller.wide.unknown-selected`                          |
 | `precision` is not a whole number from 0 to 12; the lookup gives a factor that is not above zero                                                                                          | `DeveloperError` `leyyo.caller.wide.invalid-precision`, `.invalid-unit-factor` |
+| The calendar gives a month outside 1 to 12 or a day outside 1 to 28                                                                                                                       | `DeveloperError` `leyyo.caller.wide.invalid-fiscal-year`                       |
 
 The error never carries the value itself. A zone name is kept as it was given, so an alias
 (`Asia/Istanbul`) stays the key it was selected by. Money amounts are JavaScript numbers in the
-major unit, as `MoneyWide` defines them; `fiscal-wide` is not filled here.
+major unit, as `MoneyWide` defines them.

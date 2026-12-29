@@ -36,7 +36,7 @@ import {
   type CapturedAnswer,
   type StoredAnswer,
 } from '@leyyo/caller';
-import { LockLostError, locks, type Lease } from '@leyyo/lock';
+import { LockLostError, locks, type Lease, type LockSpace } from '@leyyo/lock';
 import { CallerIdempotencyConfig } from './config/idempotency.config.ts';
 import { IDEMPOTENCY_KEY_TYPE, PRINTABLE } from './idempotency-key.ts';
 import { IdempotencyKeyInvalidError } from './errors/idempotency-key-invalid.error.ts';
@@ -60,7 +60,8 @@ export interface IdempotencyAttachOptions {
   /**
    * Lets a memory store run outside `development` and `test`, with the reason; the pods each keep
    * their own keys and a restart loses them. `CALLER_IDEMPOTENCY_MEMORY_REASON` does the same for
-   * every memory store.
+   * every memory store. The reason of `main` covers the locks of the running calls too, when the
+   * application attached no lock store.
    */
   readonly memory?: { readonly reason: string };
 }
@@ -131,11 +132,12 @@ export interface Idempotency {
   /**
    * Checks the memory stores against the environment, and from now on every memory store when it
    * is made; `IdempotencyHost` calls it in the start when `@Idempotent` is used, making the memory
-   * `main` when none is attached, and the lock store `main` of `@leyyo/lock` (`locks.get()`) the
-   * calls hold their keys with.
+   * `main` when none is attached, and resolves the lock store the calls hold their keys with: the
+   * `main` of `@leyyo/lock`, or, when none is attached and the keys are in memory with a stated
+   * reason, one in memory of their own with the same reason.
    * @throws {DeveloperError} `leyyo.caller.idempotency.memory-refused` for a memory store outside
    * `development` and `test` without a reason;
-   * `leyyo.lock.memory-refused` for the lazy memory lock store so.
+   * `leyyo.lock.memory-refused` for the lazy memory lock store when the keys are in a durable one.
    */
   verify(): void;
   /**
@@ -195,6 +197,8 @@ type Entry = RunningEntry | CompletedEntry;
 
 /** The prefix of the lock keys of running calls. */
 const LOCK_PREFIX = 'caller-idempotency:';
+/** The memory lock store of the running calls alone, made when the reason of the keys covers it. */
+const MEMORY_LOCKS_NAME = 'caller-idempotency';
 
 /** How long the record of a finished call is tried again when the store fails, in milliseconds. */
 const FINISH_WINDOW_MS = 1_000;
@@ -289,8 +293,8 @@ class IdempotencyImpl implements Idempotency {
   }
 
   verify(): void {
-    // Both stores are checked before either refusal stops the start, so a setup missing both
-    // learns both in one start (vs-nestjs, 2026-12-11: two failed starts, one reason each).
+    // The keys and the locks are checked before either refusal stops the start, so one start says
+    // all there is to say (vs-nestjs, 2026-12-11: two failed starts, one reason each).
     const refusals: unknown[] = [];
     const check = (run: () => void): void => {
       try {
@@ -307,11 +311,17 @@ class IdempotencyImpl implements Idempotency {
         }
       }
     });
-    // The lock store the calls hold their keys with: made now when it is the lazy memory `main`,
-    // so a refused one stops the start, not the first call with a key.
-    check(() => {
-      locks.get();
-    });
+    // The lock store the calls hold their keys with: made now when it is one in memory, so a
+    // refused one stops the start, not the first call with a key. When the keys were refused for
+    // the lack of a reason, that reason covers the locks too: one refusal is enough.
+    const main = this._entryOf(IDEMPOTENCY_DEFAULT_NAME);
+    const isReasonMissing =
+      main.isMemory && !this._isLenient && this._memoryReason(main) === undefined;
+    if (!isReasonMissing || locks.isConfigured) {
+      check(() => {
+        this._lockSpace();
+      });
+    }
     if (refusals.length === 1) {
       throw refusals[0];
     }
@@ -360,7 +370,9 @@ class IdempotencyImpl implements Idempotency {
       if (entry !== undefined && entry.fingerprint !== fingerprint) {
         throw new IdempotencyKeyReusedError();
       }
-      const lease = await locks.tryAcquire(LOCK_PREFIX + id, { leaseMs: settings.leaseMs });
+      const lease = await this._lockSpace().tryAcquire(LOCK_PREFIX + id, {
+        leaseMs: settings.leaseMs,
+      });
       if (lease === undefined) {
         throw this._running(settings.retryAfterSeconds);
       }
@@ -886,6 +898,41 @@ class IdempotencyImpl implements Idempotency {
     return entry.opening;
   }
 
+  /**
+   * The locks of the running calls: the store `main` of `@leyyo/lock`. When the application
+   * attached none and keeps the keys in memory with a stated reason, a memory store of their own
+   * with the same reason: with the keys in one process, shared locks would protect nothing more.
+   * It is not `main`, so the reason never covers the other locks of the application.
+   */
+  private _lockSpace(): LockSpace {
+    const entry = this._entryOf(IDEMPOTENCY_DEFAULT_NAME);
+    if (!entry.isMemory) {
+      return locks.get();
+    }
+    const own = locks.find(MEMORY_LOCKS_NAME);
+    if (own !== undefined) {
+      return own;
+    }
+    const reason = this._isLenient || locks.isConfigured ? undefined : this._memoryReason(entry);
+    return reason === undefined
+      ? locks.get()
+      : locks.attachMemory(MEMORY_LOCKS_NAME, { memory: { reason } });
+  }
+
+  /** Whether a memory store runs without a reason: in `development` and `test`. */
+  private get _isLenient(): boolean {
+    const environment = deployment.environment;
+    return environment === 'development' || environment === 'test';
+  }
+
+  /** The stated reason of a memory store: the option first, the variable second. */
+  private _memoryReason(entry: StoreEntry): string | undefined {
+    // An empty text of one never hides the other.
+    return [entry.options.memory?.reason, this.settings.current?.memoryReason].find(
+      (i) => typeof i === 'string' && i.trim() !== '',
+    );
+  }
+
   /** The entry of a name; the memory `main` is made when none is attached. */
   private _entryOf(name: string): StoreEntry {
     const found = this._stores.get(name);
@@ -956,7 +1003,7 @@ class IdempotencyImpl implements Idempotency {
       return;
     }
     const environment = deployment.environment;
-    if (environment === 'development' || environment === 'test') {
+    if (this._isLenient) {
       developerWarnings.warn(
         'leyyo.caller.idempotency.memory',
         `The idempotency store ${entry.name} keeps its keys in memory`,
@@ -974,10 +1021,7 @@ class IdempotencyImpl implements Idempotency {
       // the check waits for the start or for the next call with a key.
       return;
     }
-    // The option first, the variable second; an empty text of one never hides the other.
-    const reason = [entry.options.memory?.reason, this.settings.current?.memoryReason].find(
-      (i) => typeof i === 'string' && i.trim() !== '',
-    );
+    const reason = this._memoryReason(entry);
     if (reason === undefined) {
       throw new DeveloperError(
         'leyyo.caller.idempotency.memory-refused',
@@ -985,8 +1029,8 @@ class IdempotencyImpl implements Idempotency {
         {
           name: entry.name,
           environment,
-          hint: 'A memory store is lost on a restart and not shared by the pods, so it runs outside development and test only with a stated reason.',
-          fix: `For an application that runs one pod, state why memory is fine; one line is enough:\nCALLER_IDEMPOTENCY_MEMORY_REASON='one pod'\n(or idempotency.attachMemory('${entry.name}', { memory: { reason: 'one pod' } })). With several pods, attach a shared store: IdempotencyRecords.create('${entry.name}').configure({ store: 'main' }).attach().`,
+          hint: 'A memory store is lost on a restart and not shared by the pods, so it runs outside development and test only with a stated reason. The reason of main covers the locks of the running calls too, when no lock store is attached.',
+          fix: `For an application that runs one pod, state why memory is fine; one line is enough:\nCALLER_IDEMPOTENCY_MEMORY_REASON='one pod'\n(or idempotency.attachMemory('${entry.name}', { memory: { reason: 'one pod' } })). With several pods, attach shared stores: IdempotencyRecords.create('${entry.name}').configure({ store: 'main' }).attach() for the keys and LockRecords.create().configure({ store: 'main' }).attach() of @leyyo/lock-records for the running calls.`,
         },
       );
     }

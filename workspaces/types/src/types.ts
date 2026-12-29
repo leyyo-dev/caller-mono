@@ -87,7 +87,8 @@ export interface FiscalPeriod {
  * The value of a `fiscal-wide` field: a day as the user entered it, for a country, and where the
  * day falls in the fiscal year of every shown country, filled by the backend on save (`values`).
  * Like `DateWide`, per country's fiscal year instead of per time zone. `values` holds the entered
- * country too, so a report reads one field (`values.TR.quarter`). A client sends
+ * country too, so a report reads one field (`values.TR.quarter`). `wideFiller.fillFiscal` of
+ * `@leyyo/caller-geo` fills it. A client sends
  * `FiscalWideInput`; whatever `values` it sent is dropped and filled again.
  * @see ISO 8601
  * @see ISO 3166-1

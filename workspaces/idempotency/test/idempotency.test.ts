@@ -32,6 +32,7 @@ import { dataProtection, keyRing } from '@leyyo/protect';
 import {
   CallerIdempotencyConfig,
   idempotency,
+  memoryIdempotencyStore,
   IdempotencyHost,
   Idempotent,
   type MemoryIdempotencyStore,
@@ -883,12 +884,7 @@ describe('the start', () => {
   });
 
   test('[caller-t373] a memory store outside development and test fails the start unless a reason is given', async () => {
-    // The locks of the keys need a reason of their own (`@leyyo/lock`).
-    config.load({
-      sources: [
-        testTool.source({ DEPLOY_ENV: 'production', LOCK_MEMORY_REASON: 'a preview deploy' }),
-      ],
-    });
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
     const error = await testTool.rejectionOf(testTool.lifecycle([IdempotencyHost]).start());
     testMatch.error({ code: 'leyyo.caller.idempotency.memory-refused' })(error);
     idempotency.$testReset();
@@ -902,7 +898,6 @@ describe('the start', () => {
       sources: [
         testTool.source({
           DEPLOY_ENV: 'production',
-          LOCK_MEMORY_REASON: 'a preview deploy',
           CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
         }),
       ],
@@ -918,7 +913,6 @@ describe('the start', () => {
       sources: [
         testTool.source({
           DEPLOY_ENV: 'production',
-          LOCK_MEMORY_REASON: 'a preview deploy',
           CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
         }),
       ],
@@ -960,7 +954,7 @@ describe('the start', () => {
       ctx.$leyyo.setInput(input);
       return idempotency.handle(ctx, {}, () => new OrderController().keyed(input));
     };
-    // The lock store and the key store of data protection have reasons of their own.
+    // The attached memory lock store and the key store of data protection have reasons of their own.
     await open({
       DEPLOY_ENV: 'production',
       LOCK_MEMORY_REASON: 'one pod',
@@ -989,18 +983,25 @@ describe('the start', () => {
     assert.match(String(logged()[0]?.['hint']), /taken as given and cannot be checked/);
   });
 
-  test('[caller-t381] the lazy memory lock store is refused at the start, not at the first call with a key, together with the key store', async () => {
+  test('[caller-t381] with the keys in a durable store the lazy memory lock store is refused at the start, not at the first call with a key', async () => {
     onTestFinished(() => {
       locks.$testReset();
     });
-    config.load({
-      sources: [
-        testTool.source({
-          DEPLOY_ENV: 'production',
-          CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
-        }),
-      ],
-    });
+    const durable = memoryIdempotencyStore();
+    // The reason of the keys does not cover the locks here: the keys are shared by the pods.
+    const load = (values: Record<string, string>): void => {
+      config.load({
+        sources: [
+          testTool.source({
+            DEPLOY_ENV: 'production',
+            CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
+            ...values,
+          }),
+        ],
+      });
+      idempotency.attach('main', durable);
+    };
+    load({});
     const error = await testTool.rejectionOf(
       testTool.lifecycle([LockHost, IdempotencyHost]).start(),
     );
@@ -1008,28 +1009,78 @@ describe('the start', () => {
     locks.$testReset();
     idempotency.$testReset();
     config.$testReset();
+    load({ LOCK_MEMORY_REASON: 'a preview deploy' });
+    const run = testTool.lifecycle([LockHost, IdempotencyHost]);
+    await run.start();
+    await run.stop();
+    assert.deepEqual(locks.names, ['main']);
+  });
+
+  test('[caller-t502] one reason covers the keys and the locks of the running calls, not the other locks of the application', async () => {
+    onTestFinished(() => {
+      locks.$testReset();
+    });
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
     config.load({
       sources: [
         testTool.source({
           DEPLOY_ENV: 'production',
-          CALLER_IDEMPOTENCY_MEMORY_REASON: 'a preview deploy',
-          LOCK_MEMORY_REASON: 'a preview deploy',
+          CALLER_IDEMPOTENCY_MEMORY_REASON: 'one pod',
         }),
       ],
     });
     const run = testTool.lifecycle([LockHost, IdempotencyHost]);
     await run.start();
-    await run.stop();
-    assert.equal(locks.find()?.name, 'main');
-    // Neither reason: one start says both refusals.
-    locks.$testReset();
-    idempotency.$testReset();
-    config.$testReset();
-    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
-    const both = JSON.stringify(
-      await testTool.rejectionOf(testTool.lifecycle([LockHost, IdempotencyHost]).start()),
+    assert.deepEqual(locks.names, ['caller-idempotency']);
+    assert.deepEqual(
+      warned.mock.calls.map((c) => [c[0], c[2]?.['reason']]),
+      [
+        ['leyyo.caller.idempotency.memory.exception', 'one pod'],
+        ['leyyo.lock.memory.exception', 'one pod'],
+      ],
     );
-    assert.ok(both.includes('The idempotency store main would keep its keys in memory'), both);
-    assert.ok(both.includes('The locks of main would be held in memory'), both);
+    // A lock of the application itself still needs a store or a reason of its own.
+    testMatch.error({ code: 'leyyo.lock.memory-refused' })(
+      await testTool.rejectionOf(locks.tryAcquire('invoice:42')),
+    );
+    await run.stop();
+  });
+
+  test('[caller-t503] without a reason one refusal is enough: it names the reason that covers both and the two shared stores', async () => {
+    onTestFinished(() => {
+      locks.$testReset();
+    });
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
+    const error = await testTool.rejectionOf(
+      testTool.lifecycle([LockHost, IdempotencyHost]).start(),
+    );
+    testMatch.error({ code: 'leyyo.caller.idempotency.memory-refused' })(error);
+    const text = JSON.stringify(error);
+    assert.ok(!text.includes('would be held in memory'), text);
+    for (const part of ['CALLER_IDEMPOTENCY_MEMORY_REASON=', 'IdempotencyRecords', 'LockRecords']) {
+      assert.ok(text.includes(part), part);
+    }
+  });
+
+  test('[caller-t504] an attached lock store is used also when the keys are in memory with a reason', async () => {
+    onTestFinished(() => {
+      locks.$testReset();
+    });
+    config.load({
+      sources: [
+        testTool.source({
+          DEPLOY_ENV: 'production',
+          CALLER_IDEMPOTENCY_MEMORY_REASON: 'one pod',
+        }),
+      ],
+    });
+    locks.attachMemory('main', { memory: { reason: 'one pod' } });
+    const run = testTool.lifecycle([LockHost, IdempotencyHost]);
+    await run.start();
+    await run.stop();
+    assert.deepEqual(locks.names, ['main']);
   });
 });

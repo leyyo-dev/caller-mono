@@ -243,15 +243,20 @@ and not shared by the pods, so in `development` and `test` it runs with a develo
 with a reason: `attachMemory('main', { memory: { reason } })` or
 `CALLER_IDEMPOTENCY_MEMORY_REASON`; without one it is `leyyo.caller.idempotency.memory-refused`.
 
+One reason is enough for an application that runs one pod: when no lock store is attached, the
+reason of the keys covers the locks of the running calls too (caller-t502). They get a memory store
+of their own, `caller-idempotency`, never the `main` of `@leyyo/lock`, so another lock of the
+application (`locks.withLock(...)`) still needs a store or a reason of its own. An attached `main`
+lock store is always used (caller-t504), and keys in a durable store never cover the locks: with
+locks in memory two pods would run the same key at once.
+
 The start checks the setup (`IdempotencyHost`, an `@OnVerify` hook that joins when the package is
 imported): when `@Idempotent` is used it calls `idempotency.verify()`, which makes the memory
-`main` where none is attached and checks every memory store, and resolves the lock store `main`
-of `@leyyo/lock` the calls hold their keys with (`locks.get()`): a refused memory store of either
-(`leyyo.caller.idempotency.memory-refused`, `leyyo.lock.memory-refused`; give
-`CALLER_IDEMPOTENCY_MEMORY_REASON` and `LOCK_MEMORY_REASON`, or attach durable stores) stops the
-start instead of the first call with a key (caller-t373, caller-t381). Both are checked before
-either stops the start: when both are refused, one `MultipleError` holds the two, so one start
-says both reasons. A process that never runs the start (no lifecycle, `idempotency.handle` called
+`main` where none is attached and checks every memory store, and resolves the lock store the calls
+hold their keys with: a refused memory store stops the start instead of the first call with a key.
+Without a reason that is one error, `leyyo.caller.idempotency.memory-refused`, whose fix names the
+one reason and both shared stores (caller-t373, caller-t503); with durable keys and no lock store
+it is `leyyo.lock.memory-refused` (attach one, or give `LOCK_MEMORY_REASON`, caller-t381). A process that never runs the start (no lifecycle, `idempotency.handle` called
 directly) is checked at its first call with a key instead: a refused memory store fails that call
 and keeps nothing (caller-t430). Either way a store is checked and logged once.
 

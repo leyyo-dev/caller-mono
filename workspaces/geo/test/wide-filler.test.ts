@@ -3,7 +3,10 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import {
   wideFiller,
+  type CountryCode,
   type CurrencyCode,
+  type WideFiscalCalendar,
+  type WideFiscalYear,
   type WideRateSource,
   type WideUnitFactor,
   type WideUnitLookup,
@@ -276,5 +279,85 @@ describe('wideFiller.fillDate', () => {
         params: { selected: 'GMT+3' },
       }),
     );
+  });
+});
+
+describe('wideFiller.fillFiscal', () => {
+  const YEARS: Readonly<Partial<Record<CountryCode, WideFiscalYear>>> = {
+    TR: { startMonth: 1 },
+    IN: { startMonth: 4 },
+    GB: { startMonth: 4, startDay: 6 },
+    ZA: { startMonth: 3, isNamedAfterStart: true },
+  };
+  const calendar: WideFiscalCalendar = { find: (country) => YEARS[country] };
+
+  test('[caller-t499] fills the fiscal year, quarter and period of the day in the selected countries', async () => {
+    const filled = await wideFiller.fillFiscal(
+      { date: '2026-12-11', country: 'TR', values: { TR: { year: 1, quarter: 1, period: 1 } } },
+      { calendar, selected: ['IN', 'ZA'] },
+    );
+    testMatch.same(filled, {
+      date: '2026-12-11',
+      country: 'TR',
+      values: {
+        IN: { year: 2027, quarter: 3, period: 9 },
+        ZA: { year: 2026, quarter: 4, period: 10 },
+        TR: { year: 2026, quarter: 4, period: 12 },
+      },
+    });
+    assert.ok(Object.isFrozen(filled) && Object.isFrozen(filled.values));
+  });
+
+  test('[caller-t500] a fiscal year turns on its own day, also when the lookup is asynchronous', async () => {
+    const later: WideFiscalCalendar = { find: (country) => Promise.resolve(YEARS[country]) };
+    const cases: [string, CountryCode, number, number, number][] = [
+      ['2026-01-01', 'TR', 2026, 1, 1],
+      ['2026-03-31', 'IN', 2026, 4, 12],
+      ['2026-04-01', 'IN', 2027, 1, 1],
+      ['2026-04-05', 'GB', 2026, 4, 12],
+      ['2026-04-06', 'GB', 2027, 1, 1],
+      ['2026-01-05', 'GB', 2026, 3, 9],
+      ['2028-02-29', 'ZA', 2027, 4, 12],
+    ];
+    for (const [date, country, year, quarter, period] of cases) {
+      const filled = await wideFiller.fillFiscal({ date, country }, { calendar: later });
+      testMatch.same(filled.values, { [country]: { year, quarter, period } });
+    }
+  });
+
+  test('[caller-t501] refuses a day that does not exist, a country without a fiscal year and a wrong calendar', async () => {
+    const date = '2026-12-11';
+    await assert.rejects(
+      wideFiller.fillFiscal(null, { calendar }),
+      invalid('fiscal-wide', 'value'),
+    );
+    for (const day of ['2026-02-30', '2026-13-01', '2026-12-11T00:00:00Z', '11.12.2026', 3]) {
+      await assert.rejects(
+        wideFiller.fillFiscal({ date: day, country: 'TR' }, { calendar }),
+        invalid('fiscal-wide', 'date'),
+      );
+    }
+    for (const country of ['tr', 'XX', 'US', undefined]) {
+      await assert.rejects(
+        wideFiller.fillFiscal({ date, country }, { calendar }),
+        invalid('fiscal-wide', 'country'),
+      );
+    }
+    await assert.rejects(
+      wideFiller.fillFiscal({ date, country: 'TR' }, { calendar, selected: ['US'] }),
+      testMatch.error({
+        code: 'leyyo.caller.wide.unknown-selected',
+        params: { widget: 'fiscal-wide', selected: 'US' },
+      }),
+    );
+    for (const year of [{ startMonth: 0 }, { startMonth: 13 }, { startMonth: 4, startDay: 31 }]) {
+      await assert.rejects(
+        wideFiller.fillFiscal({ date, country: 'TR' }, { calendar: { find: () => year } }),
+        testMatch.error({
+          code: 'leyyo.caller.wide.invalid-fiscal-year',
+          params: { country: 'TR' },
+        }),
+      );
+    }
   });
 });

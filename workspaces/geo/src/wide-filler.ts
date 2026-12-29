@@ -1,8 +1,12 @@
 import { DeveloperError } from '@leyyo/core';
 import {
+  CountryCodeItems,
   CurrencyCodeItems,
+  type CountryCode,
   type CurrencyCode,
   type DateWide,
+  type FiscalPeriod,
+  type FiscalWide,
   type MoneyWide,
   type UnitWide,
 } from '@leyyo/caller-types';
@@ -12,9 +16,11 @@ import { geo } from './geo.ts';
 import { TimeZoneItems } from './literals.ts';
 import type {
   DateWideFill,
+  FiscalWideFill,
   MoneyWideFill,
   UnitWideFill,
   WideFiller,
+  WideFiscalYear,
   WideUnitFactor,
 } from './types.ts';
 
@@ -25,16 +31,20 @@ interface Decimal {
 }
 
 /** The widgets whose values are filled. */
-type WideWidget = 'money-wide' | 'unit-wide' | 'date-wide';
+type WideWidget = 'money-wide' | 'unit-wide' | 'date-wide' | 'fiscal-wide';
 
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i;
 const INSTANT = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:\d{2})$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const OFFSET = /^GMT(?:([+-])(\d{2}):(\d{2})(?::(\d{2}))?)?$/;
 const MAX_PRECISION = 12;
 const UNIT_SIGNIFICANT_DIGITS = 12;
 /** Beyond it a number or a rate is no amount of money; keeps the exact arithmetic small. */
 const MAX_SCALE = 400;
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+/** The last day every month has, so a fiscal period starts on the same day of every month. */
+const MAX_START_DAY = 28;
+const COUNTRIES: readonly string[] = CountryCodeItems;
 const CURRENCIES: readonly string[] = CurrencyCodeItems;
 
 class WideFillerImpl implements WideFiller {
@@ -140,6 +150,48 @@ class WideFillerImpl implements WideFiller {
     });
   }
 
+  async fillFiscal(value: unknown, fill: FiscalWideFill): Promise<FiscalWide> {
+    const widget = 'fiscal-wide';
+    const input = this._input(widget, value);
+    const date = input['date'];
+    if (!this._isDay(date)) {
+      throw new InvalidWideValueError({ widget, part: 'date' });
+    }
+    const country = input['country'];
+    if (!this._isCountry(country)) {
+      throw new InvalidWideValueError({ widget, part: 'country' });
+    }
+    const values: Partial<Record<CountryCode, FiscalPeriod>> = {};
+    for (const target of this._shown(widget, country, fill.selected, (c) => this._isCountry(c))) {
+      const year = await fill.calendar.find(target);
+      if (year === undefined) {
+        // An entered country without a calendar is the client's mistake, a selected one the field's.
+        throw target === country
+          ? new InvalidWideValueError({ widget, part: 'country' })
+          : this._unknownSelected(widget, target);
+      }
+      this._checkFiscalYear(target, year);
+      values[target] = this._fiscalPeriod(date, year);
+    }
+    return Object.freeze({ date, country, values: Object.freeze(values) });
+  }
+
+  /** Where a checked day falls in a fiscal year. */
+  private _fiscalPeriod(date: string, fiscal: WideFiscalYear): FiscalPeriod {
+    const [year = 0, month = 0, day = 0] = date.split('-').map(Number);
+    const startDay = fiscal.startDay ?? 1;
+    // Whole periods since the fiscal year that starts in this calendar year; below zero before it.
+    const periods = month - fiscal.startMonth - (day < startDay ? 1 : 0);
+    const index = (periods + 12) % 12;
+    const startYear = periods < 0 ? year - 1 : year;
+    const isCalendarYear = fiscal.startMonth === 1 && startDay === 1;
+    return Object.freeze({
+      year: isCalendarYear || fiscal.isNamedAfterStart === true ? startYear : startYear + 1,
+      quarter: Math.floor(index / 3) + 1,
+      period: index + 1,
+    });
+  }
+
   /**
    * What the client sent, as a record to read the entered parts from.
    * @throws {InvalidWideValueError}.
@@ -193,8 +245,8 @@ class WideFillerImpl implements WideFiller {
       {
         widget,
         selected: String(item),
-        hint: 'selected lists what a -wide field shows: ISO 4217 codes in upper case for money-wide, ids of the unit lookup for unit-wide, IANA time zones of the engine for date-wide.',
-        fix: 'Correct the selected option of the field, or add the unit to the lookup given to wideFiller.fillUnit.',
+        hint: 'selected lists what a -wide field shows: ISO 4217 codes in upper case for money-wide, ids of the unit lookup for unit-wide, IANA time zones of the engine for date-wide, ISO 3166-1 alpha-2 codes the calendar knows for fiscal-wide.',
+        fix: 'Correct the selected option of the field, or add the unit to the lookup given to wideFiller.fillUnit, or the country to the calendar given to wideFiller.fillFiscal.',
       },
     );
   }
@@ -241,6 +293,43 @@ class WideFillerImpl implements WideFiller {
         },
       );
     }
+  }
+
+  /**
+   * Refuses a fiscal year of the calendar that no day can be placed in.
+   * @throws {DeveloperError} `leyyo.caller.wide.invalid-fiscal-year`.
+   */
+  private _checkFiscalYear(country: CountryCode, fiscal: WideFiscalYear): void {
+    const { startMonth, startDay = 1 } = fiscal;
+    const isWithin = (value: number, max: number): boolean =>
+      Number.isInteger(value) && value >= 1 && value <= max;
+    if (!isWithin(startMonth, 12) || !isWithin(startDay, MAX_START_DAY)) {
+      throw new DeveloperError(
+        'leyyo.caller.wide.invalid-fiscal-year',
+        `The fiscal calendar gives ${country} a year that starts on no day of every year`,
+        {
+          country,
+          startMonth,
+          startDay,
+          hint: `A fiscal year starts in a month from 1 to 12, on a day from 1 to ${String(MAX_START_DAY)}, the days every month has; its twelve periods start on that day of each month.`,
+          fix: `Correct what WideFiscalCalendar.find('${country}') answers, e.g. { startMonth: 4 } for a year from 1 April.`,
+        },
+      );
+    }
+  }
+
+  /** Whether `value` is a day that exists, as `YYYY-MM-DD`. */
+  private _isDay(value: unknown): value is string {
+    if (typeof value !== 'string' || !DAY.test(value)) {
+      return false;
+    }
+    const ms = Date.parse(value);
+    // JavaScript rolls 02-30 over into March, so the day is written back and compared.
+    return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(value);
+  }
+
+  private _isCountry(value: unknown): value is CountryCode {
+    return typeof value === 'string' && COUNTRIES.includes(value);
   }
 
   private _isCurrency(value: unknown): value is CurrencyCode {

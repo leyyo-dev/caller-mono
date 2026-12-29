@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.30 (2026-12-29)
+
+caller: fiscal years filled on save; one stated reason covers the keys and locks of idempotency (caller-498)
+
 ## 2.0.29 (2026-12-28)
 
 missing texts; leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)

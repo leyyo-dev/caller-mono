@@ -68,4 +68,5 @@ The literals of the Leyyo caller packages that a front end needs, without Node.j
 - `FiscalWide`, `FiscalPeriod` (caller-t379): the value of the `fiscal-wide` widget. The user
   enters a day (`date`, `YYYY-MM-DD`) and the `country` it is for; the backend fills `values`, the
   `year`, `quarter` and `period` of that day in the fiscal year of every shown country, the entered
-  one included. A client sends `FiscalWideInput`, without `values`.
+  one included (`wideFiller.fillFiscal` of `@leyyo/caller-geo`, caller-t499). A client sends
+  `FiscalWideInput`, without `values`.

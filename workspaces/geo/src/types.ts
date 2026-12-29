@@ -1,8 +1,10 @@
 import type { CountryCodeForm } from './country-code-form.ts';
 import type { CurrencyCodeForm } from './currency-code-form.ts';
 import type {
+  CountryCode,
   CurrencyCode,
   DateWide,
+  FiscalWide,
   MoneyWide,
   TimeZone as TimeZoneName,
   UnitId,
@@ -190,8 +192,40 @@ export interface DateWideFill {
   readonly selected?: readonly TimeZoneName[];
 }
 
+/** The fiscal year of a country: twelve periods of a month, three in each quarter. */
+export interface WideFiscalYear {
+  /** The month the year starts in, `1` to `12`: `4` for a year from 1 April. */
+  readonly startMonth: number;
+  /** The day of that month, `1` to `28` (`6` for a year from 6 April); `1` when left out. */
+  readonly startDay?: number;
+  /**
+   * Names the year after the calendar year it starts in. Left out: after the one it ends in, so
+   * April 2026 to March 2027 is `2027`.
+   */
+  readonly isNamedAfterStart?: boolean;
+}
+
 /**
- * Fills the `values` of the `-wide` widgets (`MoneyWide`, `UnitWide`, `DateWide` of
+ * Where the fiscal years of `fiscal-wide` fields come from: the service gives it, the package
+ * holds none. A country has more than one (its budget year, its tax year) and a company may keep
+ * its own, so which one counts is the service's business.
+ * @see ISO 3166-1
+ */
+export interface WideFiscalCalendar {
+  /** The fiscal year of a country, or `undefined` for a country the service has none for. */
+  find(country: CountryCode): WideFiscalYear | undefined | Promise<WideFiscalYear | undefined>;
+}
+
+/** What `wideFiller.fillFiscal` takes besides the value. */
+export interface FiscalWideFill {
+  /** The fiscal years of the service. */
+  readonly calendar: WideFiscalCalendar;
+  /** The countries to fill, the `selected` option of the field; the entered one is always filled. */
+  readonly selected?: readonly CountryCode[];
+}
+
+/**
+ * Fills the `values` of the `-wide` widgets (`MoneyWide`, `UnitWide`, `DateWide`, `FiscalWide` of
  * `@leyyo/caller-types`) on save. Every method takes the value as the client sent it, reads only
  * what the user entered and never the `values` (or any other key) it came with: they are derived,
  * never trusted. It answers a new, frozen value whose `values` hold the shown items in the order
@@ -238,4 +272,16 @@ export interface WideFiller {
    * @see IANA Time Zone Database
    */
   fillDate(value: unknown, fill?: DateWideFill): DateWide;
+  /**
+   * The fiscal year, quarter and period of the day in every shown country, by the fiscal years of
+   * the service. The day is a calendar day without a zone and is kept as it is.
+   * @throws {InvalidWideValueError} for a value that is not an object, a date that is not an
+   * existing `YYYY-MM-DD` day, or a country that is not an upper-case ISO 3166-1 alpha-2 code or
+   * has no fiscal year in the calendar.
+   * @throws {DeveloperError} `leyyo.caller.wide.unknown-selected`,
+   * `leyyo.caller.wide.invalid-fiscal-year`.
+   * @see ISO 8601
+   * @see ISO 3166-1
+   */
+  fillFiscal(value: unknown, fill: FiscalWideFill): Promise<FiscalWide>;
 }

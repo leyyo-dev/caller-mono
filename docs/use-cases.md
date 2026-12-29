@@ -711,6 +711,42 @@ the part that is wrong, `WideRateMissingError` (503) with the two currencies, an
 
 **caller-u427** caller-t419, caller-t421, caller-t424, caller-t425
 
+## The fiscal period of a day in every country, filled on save (`wideFiller.fillFiscal`, 2026-12-29)
+
+**Situation.** An invoice of 11 December 2026 belongs to the fourth quarter in Türkiye and to the
+third quarter of the year 2027 in India; a report groups by both.
+
+**In NestJS.** Nothing built in; each service writes its own month arithmetic.
+
+**What Leyyo offers.** `wideFiller.fillFiscal(value, { calendar, selected })` of
+`@leyyo/caller-geo`: the service says when the fiscal year of a country starts
+(`{ startMonth: 4, startDay: 6 }`), the helper fills year, quarter and period per country.
+
+**What it brings.**
+
+- A report reads one stored field (`values.IN.quarter`), and a client cannot set it.
+- The service keeps the choice of the calendar: a budget year, a tax year or its own.
+
+**caller-u505** caller-t499, caller-t500, caller-t501
+
+## One pod, one reason: idempotent routes without a database (2026-12-29)
+
+**Situation.** A small service runs one pod and has no database; it wants `@Idempotent` and accepts
+that a restart forgets the keys.
+
+**In NestJS.** `IdempotencyModule` has one switch, `allowInMemoryStorage: true`, which takes no reason.
+
+**What Leyyo offers.** `CALLER_IDEMPOTENCY_MEMORY_REASON='one pod'`: the reason covers the keys and
+the locks of the running calls.
+
+**What it brings.**
+
+- One line, and the reason is logged as a warning at every start.
+- The other locks of the application are not covered: a scheduled job that needs a lock shared by
+  the pods is still refused in memory.
+
+**caller-u506** caller-t502, caller-t503, caller-t504
+
 ## Logging a person out everywhere (`userSignOut`, 2026-12-26)
 
 **Situation.** A phone is stolen, a password was changed or someone left the company: every session

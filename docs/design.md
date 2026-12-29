@@ -384,6 +384,12 @@ proposal; built the same day).
   so the check waits for the start or the next call. An empty option no longer hides the variable
   (before, `memory: { reason: '' }` was refused although the variable was set). A store taken with
   `idempotency.get()` and written by hand is not checked there.
+  2026-12-29 (caller-498): the stated reason of the keys covers the locks of the running calls when
+  no lock store is attached; before, each needed its own (`LOCK_MEMORY_REASON`). With the keys in
+  one process shared locks protect nothing more, so a second reason said nothing new. The locks
+  then live in a memory store of their own, `caller-idempotency`, not in the lazy `main` of
+  `@leyyo/lock`: the reason never lets another lock of the application run in memory. The other
+  way round is still refused: durable keys with locks in memory let two pods run one key at once.
 - **The durable store** (2026-12-02, the user): not SQL and document drivers of this repository but
   a records store on `@leyyo/record` of leyyo/entity-mono, the shared layer of system
   records; its collection is named `idempotency` in the namespace `caller`, which the layer writes
