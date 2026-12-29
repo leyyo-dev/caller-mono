@@ -312,13 +312,15 @@ Decided 2026-12-02 (server-40 of leyyo/common-mono's `todo.md`, the user's decis
 proposal; built the same day).
 
 - **Scope.** The id of a key is SHA-256 of the tenant (`idempotency.useTenant(reader)`; none by
-  default), the caller (`caller.userId`, else `caller.clientId`; never the IP, never the session),
-  the route (the FQN of the controller and its method) and the key. A caller without an identity
+  default), the caller (`caller.userId`, else `caller.clientId`, else `caller.sessionId`; never the IP),
+  the route (the FQN of the controller and its method) and the key. A caller with none of them
   shares the scope of the route. The store sees only the digest.
-- **Fingerprint.** SHA-256 of the body and the route parameters of an HTTP call, object keys sorted
-  (the raw input of the handler on other transports). Another fingerprint with the same key is
-  422 `IdempotencyKeyReusedError`, after the call and while it runs. Uploaded files are not part of
-  it.
+- **Fingerprint.** SHA-256 of the body, the route parameters and the uploaded files of an HTTP
+  call, object keys sorted (the raw input of the handler on other transports). Another fingerprint
+  with the same key is 422 `IdempotencyKeyReusedError`, after the call and while it runs. An
+  uploaded file counts with its name, type, size and a SHA-256 of its bytes, so a keyed upload is
+  read once more, as a stream; a request without files has the fingerprint it had before files
+  counted.
 - **The key.** `Idempotency-Key` (`CALLER_IDEMPOTENCY_HEADER`), read from `CALL_REQUEST` only,
   never from a query stand-in. The draft writes it as an sf-string (`"abc"`); a quoted value is
   unquoted, a bare one taken as it is. 1 to `CALLER_IDEMPOTENCY_MAX_KEY_LENGTH` (255) printable
@@ -391,7 +393,7 @@ expireEveryMs, clockRefreshMs })` of `@leyyo/caller-idempotency-records`
   - **A package of its own**, not a store inside `@leyyo/caller-idempotency`: the store needs
     `@leyyo/entity` and `@leyyo/record` as peers, and an application on another store (or
     a function platform without record stores) should not install entity-mono for idempotency;
-    its server tests also need four entity adapters and their drivers as dev dependencies.
+    its server tests also need six record stores and their drivers as dev dependencies.
   - **The body** is `{ value, expiresAt }`; `expiresAt` is the TTL field (indexed as `ttl`), set
     to the store's `now() + ttlMs` on every write. `open()` is the collection's `start()`,
     `ensure()` is left to the schema step, `insert` is `insertIfAbsent`, `update` and `remove` go
@@ -406,8 +408,8 @@ expireEveryMs, clockRefreshMs })` of `@leyyo/caller-idempotency-records`
     it drains; a platform cron ticks it once (`tick`) when it runs no loop. Every pod expires:
     one `DELETE` on SQL, a sweep by CAS on the document stores, both safe to run at once.
   - **Tests.** The shared suite (caller-t235 to t243) on the memory record store, with a fake
-    clock and the real one, and on PostgreSQL, MySQL, MongoDB and Couchbase when their keys are
-    set (each test on an emptied collection); the store's own tests are caller-t296 to t300.
+    clock and the real one, and on PostgreSQL, MySQL, SQL Server, Oracle, MongoDB and Couchbase
+    when their keys are set (each test on an emptied collection); the store's own tests are caller-t296 to t300.
 - **Transports.** HTTP on every provider and the function platforms, through the call layer of the
   core (`CALL_REQUEST`, the handler interceptor, `HTTP_RESPONSE` only for the status and headers;
   `HTTP_REQUEST` for the body and the route parameters of the fingerprint).
@@ -426,9 +428,9 @@ expireEveryMs, clockRefreshMs })` of `@leyyo/caller-idempotency-records`
   since the format cannot read the config. Named in the package's namespace (`leyyo.caller`), not
   `leyyo.IdempotencyKey` as the first note had it. A key from a field is never echoed as a header
   on a replay.
-- **The `@leyyo/server` peer** stays: `HTTP_RESPONSE` moved to `@leyyo/common-http`, but the
-  fingerprint reads the body and the route parameters from `HTTP_REQUEST`, which only
-  `@leyyo/server` has (2026-12-02).
+- **No `@leyyo/server` peer**: the fingerprint reads the body, the route parameters and the files
+  from `HTTP_REQUEST` and the answer is captured through `HTTP_RESPONSE`, both of
+  `@leyyo/common-http`, so the package depends on the HTTP contract, not on `@leyyo/server`.
 - **Names.** `@Idempotent({ ttlMs, required })`: the draft's `ttl` carries its unit (`nam.2.10`).
 
 ## 9. Sessions on the system records (`@leyyo/caller-session`, `@leyyo/caller-session-records`)
@@ -489,6 +491,6 @@ the system record layer; caller-301 in the same round).
   `::` and `::1`) are counted as their IPv4 address, never in one /64 bucket.
 - **Tests.** The shared session suite (caller-t302 to t310, `sessionStoreSuite` of
   `@leyyo/caller-testing/suite`) on the memory store, on the records store on the memory entity
-  store (a fake clock and the real one) and on PostgreSQL, MySQL, MongoDB and Couchbase when their
-  keys are set; the records store's own tests are caller-t311 and t312, the published id
+  store (a fake clock and the real one) and on PostgreSQL, MySQL, SQL Server, Oracle, MongoDB and
+  Couchbase when their keys are set; the records store's own tests are caller-t311 and t312, the published id
   caller-t313, the IPv4 forms caller-t314, and a bulk request counted by IP caller-t315.

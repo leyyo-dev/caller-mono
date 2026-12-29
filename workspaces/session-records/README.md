@@ -181,7 +181,8 @@ in a collection the application named (often `sessions`), each document
 The shared suite of `@leyyo/caller-testing/suite` (`sessionStoreSuite`) runs on it on the memory
 record store always, with a fake clock and the real one, and on PostgreSQL, MySQL, SQL Server, Oracle, MongoDB and
 Couchbase when their keys are set: the containers `ly-postgres` (PostgreSQL 16), `ly-mysql`
-(MySQL 8.4), `ly-mongo` (MongoDB 8) and `ly-couchbase` (Couchbase Server 8) of leyyo/docker-compose
+(MySQL 8.4), `ly-mssql` (SQL Server 2025), `ly-oracle` (Oracle Database 23ai Free), `ly-mongo`
+(MongoDB 8) and `ly-couchbase` (Couchbase Server 8) of leyyo/docker-compose
 (`test-containers/compose.yaml`; `test-containers/README.md` gives their ports and env values),
 whose keys are: `SQL_POSTGRES_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`;
 `SQL_MYSQL_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`; the same five of `SQL_MSSQL_` and `SQL_ORACLE_` (Oracle with `SQL_ORACLE_USER=system`, which makes a user per run); `DOCUMENT_MONGODB_URL`, `_DATABASE`;
