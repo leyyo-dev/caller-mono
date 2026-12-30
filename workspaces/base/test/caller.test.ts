@@ -204,6 +204,7 @@ describe('caller', () => {
       'osVersion',
       'deviceVendor',
       'deviceModel',
+      'deviceId',
       'engine',
       'cpu',
       'ip',

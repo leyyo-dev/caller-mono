@@ -76,7 +76,7 @@ baggage of the process must fit `PROPAGATION_MAX_BYTES` of `@leyyo/core`): `lang
 service token, or when it trusts the network (`SERVER_IS_BAGGAGE_TRUSTED`), and only as a
 suggestion its own middleware may replace; `language` and `locale` go through the language
 policy first. The device details (`browserVersion`, `osVersion`, `deviceVendor`, `deviceModel`,
-`engine`, `cpu`), `originHost`, `ip`, `isTimeZoneStated` and the token's fields (`userId`,
+`engine`, `cpu`), `originHost`, `ip`, `deviceId`, `isTimeZoneStated` and the token's fields (`userId`,
 `clientId`, `sessionId`, `actorId`, `tenantId`) stay in the service the call enters.
 
 `caller.tenantId` is the organization (tenant) the call belongs to. Only a verified credential

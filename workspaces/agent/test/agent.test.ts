@@ -57,6 +57,18 @@ describe('@CallerAgent', () => {
     testMatch.same((await enrich(CallerAgent, { headers: { 'user-agent': IPHONE } })).fields, {});
   });
 
+  test('[caller-t514] takes a UUID of Device-Id as the device id, in lower case, also without User-Agent; anything else is left out', async () => {
+    const id = '5B0F0F0E-9F3A-4C51-8A52-3F8F3A1F2C77';
+    const idOf = async (value: string): Promise<unknown> =>
+      (await enrich(CallerAgent, { headers: { 'device-id': value } })).fields['deviceId'];
+    assert.equal(await idOf(id), id.toLowerCase());
+    for (const wrong of ['+90 555 000 00 00', `${id}0`, id.replaceAll('-', ''), '']) {
+      assert.equal(await idOf(wrong), undefined);
+    }
+    agentParser.settings.configure({ deviceHeader: '' });
+    assert.equal(await idOf(id), undefined);
+  });
+
   test('[caller-t36] re-exports the parser of the library', () => {
     assert.equal(new UAParser(DESKTOP).getBrowser().name, 'Chrome');
   });

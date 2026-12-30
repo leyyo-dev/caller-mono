@@ -36,6 +36,14 @@ export interface CallerFields {
   deviceVendor: string;
   /** Device model, `iPhone` (`@leyyo/caller-agent`). */
   deviceModel: string;
+  /**
+   * The id the caller's app made for its device and keeps there, a UUID in lower case, from its
+   * `Device-Id` header; personal data (`@leyyo/caller-agent`). It tells a device seen before from a
+   * new one and proves nothing: any client can send any id, so nothing is granted by it.
+   * @see RFC 9562
+   * @see GDPR
+   */
+  deviceId: string;
   /** Rendering engine, `Blink` (`@leyyo/caller-agent`). */
   engine: string;
   /** CPU architecture, `amd64` (`@leyyo/caller-agent`). */
@@ -120,9 +128,9 @@ export type CallerIdentityField = 'userId' | 'clientId' | 'sessionId' | 'actorId
  * process fits `PROPAGATION_MAX_BYTES` (common-1790, the user, 2026-12-11). The device details
  * (`browserVersion`, `osVersion`, `deviceVendor`, `deviceModel`, `engine`, `cpu`) and
  * `originHost` stay in the service the call enters, like the personal data and the token's
- * fields (`ip`, `userId`, `clientId`, `sessionId`, `actorId`, `tenantId`) and `isTimeZoneStated`. The
- * gateway's `Caller` header (`@leyyo/caller-gateway`) carries every field but the personal and
- * the token's ones, over one hop.
+ * fields (`ip`, `deviceId`, `userId`, `clientId`, `sessionId`, `actorId`, `tenantId`) and `isTimeZoneStated`. The
+ * gateway's `Caller` header (`@leyyo/caller-gateway`) carries every field but `ip`, `isTimeZoneStated`
+ * and the token's ones, over one hop.
  *
  * Middleware write a field through `callerWriter`, which leaves out a value longer than the
  * field's `maxLength` instead of failing the call.
@@ -137,6 +145,7 @@ export const caller: AslRuleSet<CallerFields> = defineAslRules<CallerFields>(FQN
   deviceType: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 16 },
   deviceVendor: 'leyyo.core.PlainText',
   deviceModel: 'leyyo.core.PlainText',
+  deviceId: { type: 'leyyo.core.PlainText', pii: true, maxLength: 36 },
   engine: 'leyyo.core.PlainText',
   cpu: 'leyyo.core.PlainText',
   ip: { type: 'leyyo.core.PlainText', pii: true },

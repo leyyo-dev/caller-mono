@@ -231,9 +231,14 @@ Decided 2026-11-15.
 - Gateway side (a leyyo gateway): `callerGateway.header()` builds the value from the current
   `caller`; `callerGateway.write(headers)` removes every header of that name (any case) and writes
   its own, so a `Caller` the client sent never reaches the app.
-- Carried: every field of `caller` except `ip` (personal data) and the token's (`userId`,
+- Carried: every field of `caller` except `ip` (each app reads it from the
+  forwarded headers) and the token's (`userId`,
   `clientId`, `sessionId`, `actorId`, `tenantId`; the app verifies its JWT itself). The fields the address
   gives (`country`, `timeZone`, `isKnownIp`, `isVpn`) are carried.
+- `deviceId` (2026-12-30, the user): a UUID the front end makes, keeps and sends as `Device-Id`;
+  `@leyyo/caller-agent` reads it, next to the other device fields, so no package is added for one
+  header. It is personal data, so it stays out of `baggage`; the gateway's `Caller` carries it as
+  `device-id`, one hop. Only a UUID is taken: free text could be a name or a phone number.
 - No signature: the header is information only, and no security decision in the app rests on it.
   Refusals (an outdated app, a forbidden origin) happen at the gateway; `@CallerAppCheck` and
   `@CallerOriginCheck` keep reading their own headers. So `@CallerFromGateway` is only for apps

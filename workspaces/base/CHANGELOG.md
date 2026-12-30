@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-30)
+
+caller: the device id a front end keeps and sends (Device-Id), also in the Caller header of the gateway
+
 ## 2.0.26 (2026-12-30)
 
 caller: caller.tenantId, the tenant of the verified identity, read by the response cache and the idempotency keys; callerWriter.identify (caller-507)

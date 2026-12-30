@@ -7,6 +7,9 @@ export class CallerAgentConfig {
   /** The header read. */
   @Field('leyyo.core.PlainText')
   header = 'User-Agent';
+  /** The header of the device id the caller's app sends (`caller.deviceId`); empty: none is read. */
+  @Field('leyyo.core.PlainText')
+  deviceHeader = 'Device-Id';
   /**
    * Reads the User-Agent Client Hints too (`Sec-CH-UA`, `Sec-CH-UA-Platform`,
    * `Sec-CH-UA-Mobile`): they win over what a reduced `User-Agent` says.

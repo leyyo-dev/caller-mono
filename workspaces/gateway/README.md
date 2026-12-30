@@ -45,13 +45,13 @@ read that header instead of each header one by one. The same package writes the 
 gateway and reads it in the app, so the format cannot drift between them.
 
 ```http
-Caller: language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-type=mobile, browser=Safari, browser-version="17.5", app-name=sales-mobile, app-version="2.4.1", origin-host="sales.leyyo.dev", origin-kind=known
+Caller: language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-type=mobile, browser=Safari, browser-version="17.5", device-id="5b0f0f0e-9f3a-4c51-8a52-3f8f3a1f2c77", app-name=sales-mobile, app-version="2.4.1", origin-host="sales.leyyo.dev", origin-kind=known
 ```
 
 The default format is an RFC 8941 dictionary (Structured Field Values for HTTP, through the
 `structured-headers` package, re-exported as `structuredHeaders`) with kebab-case
-keys; empty fields are left out. It carries every field of `caller` except the personal data and
-the token's: `ip`, `userId`, `clientId`, `sessionId`, `actorId` and `tenantId` (each app verifies its token
+keys; empty fields are left out. It carries every field of `caller` except the address and the
+token's: `ip`, `userId`, `clientId`, `sessionId`, `actorId` and `tenantId` (each app verifies its token
 itself).
 
 ## Setup

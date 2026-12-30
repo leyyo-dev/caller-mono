@@ -771,3 +771,20 @@ await userSignOut.everywhere(user.id); // { sessions: 3, 'websocket-connections'
 - A part that fails never hides: the others still end, and the call fails so it is tried again.
 
 **caller-u490** caller-t484, caller-t485, caller-t486, caller-t487, caller-t488, caller-t489
+
+## The same device again (2026-12-30)
+
+**Situation.** A shop wants to tell a user "a new device signed in", or count devices per user. The
+user agent does not tell two phones of one model apart, and a session id changes at every sign-in.
+
+**In NestJS.** A `@Headers('device-id')` parameter in each controller that needs it, passed down by
+hand; nobody checks its form, and it lands unmasked in the logs.
+
+**What Leyyo offers.** The front end makes a UUID once and sends it as `Device-Id`; `@CallerAgent`
+checks it and writes `caller.deviceId`, readable anywhere in the call and masked in logs. Behind a
+gateway it comes in the `Caller` header as `device-id`.
+
+**What it brings.** One line in the front end, none in the controllers, on HTTP, GraphQL, WebSocket
+and gRPC alike. It is no proof of anything: a client may send any id.
+
+**caller-u516** caller-t514, caller-t515

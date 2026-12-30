@@ -87,6 +87,13 @@ describe('structuredFieldFormat', () => {
     testMatch.same(structuredFieldFormat.parse(structuredFieldFormat.format(fields)), fields);
   });
 
+  test('[caller-t515] carries the device id as device-id', () => {
+    const deviceId = '5b0f0f0e-9f3a-4c51-8a52-3f8f3a1f2c77';
+    const header = structuredFieldFormat.format({ deviceType: 'mobile', deviceId });
+    assert.equal(header, `device-type=mobile, device-id="${deviceId}"`);
+    testMatch.same(structuredFieldFormat.parse(header), { deviceType: 'mobile', deviceId });
+  });
+
   test('[caller-t96] reads tokens and strings alike, ignores parameters and unknown keys', () => {
     testMatch.same(
       structuredFieldFormat.parse(
