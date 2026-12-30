@@ -1,6 +1,11 @@
 import { describe, onTestFinished, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { MultipleError, ServiceUnavailableError } from '@leyyo/core';
+import {
+  auditSignal,
+  type AuditSignalEvent,
+  MultipleError,
+  ServiceUnavailableError,
+} from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { userSignOut } from '@leyyo/caller';
 
@@ -41,5 +46,25 @@ describe('userSignOut', () => {
       await testTool.rejectionCodeOf(userSignOut.everywhere(' ')),
       'leyyo.caller.sign-out.no-user',
     );
+  });
+
+  test('[caller-t509] an audit trail is told every sign-out everywhere, with the error of one that failed', async () => {
+    const told: AuditSignalEvent[] = [];
+    onTestFinished(auditSignal.listen({ name: 'test', report: (e) => told.push(e) }));
+    let isDown = false;
+    onTestFinished(
+      userSignOut.onSignOut('sessions', () =>
+        isDown ? Promise.reject(new ServiceUnavailableError()) : Promise.resolve(1),
+      ),
+    );
+    await userSignOut.everywhere('defne');
+    isDown = true;
+    const error = await testTool.rejectionOf(userSignOut.everywhere('defne'));
+    const event = {
+      action: 'user.sign-out-everywhere',
+      kind: 'sign-out',
+      records: [{ entity: 'user', id: 'defne' }],
+    };
+    assert.deepEqual(told, [event, { ...event, error }]);
   });
 });

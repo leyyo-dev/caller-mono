@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-30)
+
+caller: sign-ins, sign-outs and userSignOut.everywhere told to auditSignal (security-395)
+
 ## 2.0.24 (2026-12-28)
 
 missing texts; leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)

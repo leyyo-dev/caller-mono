@@ -4,6 +4,8 @@ import { AssertionError, strict as assert } from 'node:assert';
 import type { HandlerContext } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
+  auditSignal,
+  type AuditSignalEvent,
   backgroundWork,
   config,
   Container,
@@ -192,6 +194,33 @@ describe('sessions', () => {
       throw new UnauthorizedError();
     });
     assert.ok(away.error instanceof UnauthorizedError);
+  });
+
+  test('[caller-t508] an audit trail is told a sign-in once its session is stored, and the sign-out of a user, never the session id', async () => {
+    const told: AuditSignalEvent[] = [];
+    onTestFinished(auditSignal.listen({ name: 'test', report: (e) => told.push(e) }));
+    const signedIn = await call(undefined, (ctx) => {
+      sessions.signIn(ctx, { userId: 'u-1' }).set('role', 'rider');
+      assert.equal(told.length, 0);
+    });
+    const cookie = `__Host-sid=${signedIn.set[0]?.value ?? ''}`;
+    testMatch.same(told.splice(0), [{ action: 'user.sign-in', kind: 'sign-in', user: 'u-1' }]);
+    // A call that failed signed nobody in; an anonymous session has nobody to sign out.
+    await call(undefined, (ctx) => {
+      sessions.signIn(ctx, { userId: 'u-2' }).set('role', 'rider');
+      throw new UnauthorizedError();
+    });
+    const anonymous = await call(undefined, (ctx) => {
+      sessions.of(ctx).set('cart', [1]);
+    });
+    await call(`__Host-sid=${anonymous.set[0]?.value ?? ''}`, (ctx) => {
+      sessions.of(ctx).destroy();
+    });
+    testMatch.same(told, []);
+    await call(cookie, (ctx) => {
+      sessions.of(ctx).destroy();
+    });
+    testMatch.same(told, [{ action: 'user.sign-out', kind: 'sign-out', user: 'u-1' }]);
   });
 
   test('[caller-t455] a call that only read moves the end of the session and leaves what another call wrote meanwhile', async () => {

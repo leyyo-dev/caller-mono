@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   asl,
+  auditSignal,
   backgroundWork,
   config,
   deployment,
@@ -140,6 +141,8 @@ export interface SessionSignInOptions {
 }
 
 class SessionImpl implements Session {
+  /** Whether `sessions.signIn` ran in the call: told to `auditSignal` once the session is stored. */
+  isSigningIn = false;
   private _isChanged = false;
   private _isDestroyed = false;
   /**
@@ -424,8 +427,11 @@ class SessionsImpl implements Sessions {
   signIn(ctx: HandlerContext, options: SessionSignInOptions = {}): Session {
     const session = this.of(ctx);
     session.regenerate();
-    if (options.userId !== undefined && session instanceof SessionImpl) {
-      session.assign(options.userId);
+    if (session instanceof SessionImpl) {
+      session.isSigningIn = true;
+      if (options.userId !== undefined) {
+        session.assign(options.userId);
+      }
     }
     return session;
   }
@@ -519,6 +525,7 @@ class SessionsImpl implements Sessions {
     if (session.isDestroyed) {
       if (loadedId !== undefined) {
         await store.destroy(loadedId);
+        this._tell('sign-out', stored?.userId ?? session.userId);
       }
       this._clearCookie(ctx, settings.cookieName);
       return;
@@ -570,6 +577,18 @@ class SessionsImpl implements Sessions {
       await store.set(session.id, record);
     }
     this._setCookie(ctx, settings.cookieName, session.id, expiresAt - now);
+    if (session.isSigningIn) {
+      this._tell('sign-in', session.userId);
+    }
+  }
+
+  /** Tells an audit trail who signed in or out; the session id is a credential and stays out. */
+  private _tell(kind: 'sign-in' | 'sign-out', user: string | undefined): void {
+    if (kind === 'sign-out' && user === undefined) {
+      // An anonymous session that ended.
+      return;
+    }
+    auditSignal.report({ action: `user.${kind}`, kind, ...(user === undefined ? {} : { user }) });
   }
 
   async saveFailed(ctx: HandlerContext, state: SessionState): Promise<void> {

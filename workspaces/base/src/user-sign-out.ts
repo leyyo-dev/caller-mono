@@ -1,4 +1,4 @@
-import { DeveloperError, logger, MultipleError } from '@leyyo/core';
+import { auditSignal, DeveloperError, logger, MultipleError } from '@leyyo/core';
 import { FQN } from './leyyo/namespace.ts';
 
 /** Ends what a package keeps open for a user; answers how many it ended, when it knows. */
@@ -90,9 +90,17 @@ class UserSignOutImpl implements UserSignOut {
         errors.push(e);
       }
     }
+    const event = {
+      action: 'user.sign-out-everywhere',
+      kind: 'sign-out',
+      records: [{ entity: 'user', id: userId }],
+    } as const;
     if (errors.length > 0) {
-      throw MultipleError.of(errors);
+      const error = MultipleError.of(errors);
+      auditSignal.report({ ...event, error });
+      throw error;
     }
+    auditSignal.report(event);
     log.info('a user was signed out everywhere', { ended });
     return ended;
   }
