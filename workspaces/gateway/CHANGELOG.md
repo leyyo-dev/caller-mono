@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.21 (2026-12-30)
+
+caller: caller.tenantId, the tenant of the verified identity, read by the response cache and the idempotency keys; callerWriter.identify (caller-507)
+
 ## 2.0.20 (2026-12-28)
 
 missing texts; leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)

@@ -141,8 +141,9 @@ export interface Idempotency {
    */
   verify(): void;
   /**
-   * Sets how the tenant of a call is read, so the keys of two tenants never meet:
-   * `idempotency.useTenant(() => tenantContext.id)`. Without it the scope has no tenant.
+   * Sets how the tenant of a call is read instead of `caller.tenantId`, the one of the verified
+   * identity: `idempotency.useTenant(() => tenantContext.id)`. The keys of two tenants never meet; a
+   * call without a tenant shares the scope of the other calls without one.
    */
   useTenant(reader: IdempotencyTenantReader): void;
   /**
@@ -251,7 +252,7 @@ class IdempotencyImpl implements Idempotency {
   private readonly _stores = new Map<string, StoreEntry>();
   /** Set by `verify`: a memory store made since is checked when it is made. */
   private _isVerified = false;
-  private _tenant: IdempotencyTenantReader | undefined;
+  private _tenant: IdempotencyTenantReader = () => caller.tenantId;
   /** The fields of the input type of each handler whose input is a plain object, by method. */
   private readonly _inputFields = new WeakMap<AnyClass, Map<string, readonly FieldSpec[]>>();
 
@@ -439,7 +440,7 @@ class IdempotencyImpl implements Idempotency {
   $testReset(): void {
     this._stores.clear();
     this._isVerified = false;
-    this._tenant = undefined;
+    this._tenant = () => caller.tenantId;
   }
 
   /**
@@ -786,7 +787,7 @@ class IdempotencyImpl implements Idempotency {
    * shares the scope of the route with every other such caller.
    */
   private _scopeOf(ctx: HandlerContext, key: string): string {
-    const tenant = this._tenant?.(ctx);
+    const tenant = this._tenant(ctx);
     const who =
       caller.userId !== undefined
         ? `user:${caller.userId}`

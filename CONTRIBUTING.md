@@ -94,7 +94,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
 ## Notes from the todo (2026-11-09)
 
 - The JWT check (`@leyyo/caller-auth`) moved to leyyo/security-mono as `@leyyo/security-jwt`
-  (2026-11-11); it still fills `caller.userId`, `clientId`, `sessionId` and `actorId`.
+  (2026-11-11); it still fills `caller.userId`, `clientId`, `sessionId`, `actorId` and `tenantId`.
 - Getting a token of our own for outgoing calls (the `CLIENT_ID` / `CLIENT_SECRET` of the old
   `hdr-auth`) is the `tokenProvider` of `HttpClient` in leyyo/http-mono, not a middleware here.
 

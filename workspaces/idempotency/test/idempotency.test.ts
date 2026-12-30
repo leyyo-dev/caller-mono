@@ -22,7 +22,7 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { Post, type HttpFile } from '@leyyo/common-http';
 import { Controller, HTTP_RESPONSE, httpServer, MemoryHttpProvider } from '@leyyo/server';
 import { inCall, ServerControl } from '../../../test/support.ts';
-import { caller, defineCallerEnricher } from '@leyyo/caller';
+import { caller, callerWriter, defineCallerEnricher } from '@leyyo/caller';
 import { LockHost, LockLostError, locks } from '@leyyo/lock';
 import { answerCodecs } from '@leyyo/caller';
 
@@ -48,6 +48,7 @@ const userDef = defineCallerEnricher('test.TestUser', (ctx) => {
   if (session !== undefined) {
     caller.set('sessionId', session);
   }
+  callerWriter.identify({ tenantId: ctx.find(CALL_REQUEST)?.headers['verified-tenant'] });
 });
 const TestUser = userDef.factory(() => userDef.decorate());
 
@@ -653,6 +654,17 @@ describe('keys', () => {
     await post('k-10', undefined, { user: 'u1', tenant: 't2' });
     await post('k-10', undefined, { tenant: 't1' });
     assert.equal(handler.runs, 4);
+  });
+
+  test('[caller-t512] without any wiring the tenant is caller.tenantId', async () => {
+    await open();
+    await post('k-11', undefined, { user: 'u1', 'verified-tenant': 't1' });
+    await post('k-11', undefined, { user: 'u1', 'verified-tenant': 't2' });
+    await post('k-11', undefined, { user: 'u1' });
+    assert.equal(handler.runs, 3);
+    const again = await post('k-11', undefined, { user: 'u1', 'verified-tenant': 't2' });
+    assert.equal(again.headers['Idempotent-Replayed'], 'true');
+    assert.equal(handler.runs, 3);
   });
 });
 

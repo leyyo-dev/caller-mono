@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.30 (2026-12-30)
+
+caller: caller.tenantId, the tenant of the verified identity, read by the response cache and the idempotency keys; callerWriter.identify (caller-507)
+
 ## 0.1.29 (2026-12-29)
 
 caller: fiscal years filled on save; one stated reason covers the keys and locks of idempotency (caller-498)

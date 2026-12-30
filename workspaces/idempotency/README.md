@@ -53,7 +53,6 @@ import { IdempotencyRecords } from '@leyyo/caller-idempotency-records';
 
 IdempotencyRecords.create().configure({ store: 'main' }).attach(); // where the answers are kept (see "Stores")
 LockRecords.create().configure({ store: 'main' }).attach(); // the running calls are held with leases of @leyyo/lock
-idempotency.useTenant(() => tenantContext.id); // optional: keys never meet across tenants
 
 @Post('/payments')
 @Idempotent({ required: true }) // or @Idempotent({ ttlMs: 3_600_000 })
@@ -106,7 +105,8 @@ key is still held, so a short outage does not make the repeat run the work again
 **Behaviour change (2026-12-24):** before, the answer was written once, and a repeat of a call that
 ended without one always ran the handler again, with `keepServerErrors` too.
 
-- **Scope.** A key belongs to the tenant (when `useTenant` is set), the caller (`caller.userId`,
+- **Scope.** A key belongs to the tenant (`caller.tenantId`, or what
+  `idempotency.useTenant(() => tenantContext.id)` reads instead; caller-t512), the caller (`caller.userId`,
   else `caller.clientId`, else `caller.sessionId`, of `@leyyo/caller`; never the IP) and the route
   (caller-t255, caller-t348, caller-t404). A caller with none of them shares the keys of the route
   with every other such caller. The store keeps only a SHA-256 of

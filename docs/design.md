@@ -232,7 +232,7 @@ Decided 2026-11-15.
   `caller`; `callerGateway.write(headers)` removes every header of that name (any case) and writes
   its own, so a `Caller` the client sent never reaches the app.
 - Carried: every field of `caller` except `ip` (personal data) and the token's (`userId`,
-  `clientId`, `sessionId`, `actorId`; the app verifies its JWT itself). The fields the address
+  `clientId`, `sessionId`, `actorId`, `tenantId`; the app verifies its JWT itself). The fields the address
   gives (`country`, `timeZone`, `isKnownIp`, `isVpn`) are carried.
 - No signature: the header is information only, and no security decision in the app rests on it.
   Refusals (an outdated app, a forbidden origin) happen at the gateway; `@CallerAppCheck` and
@@ -311,8 +311,8 @@ Decided 2026-11-24 (caller-5, caller-6, caller-10).
 Decided 2026-12-02 (server-40 of leyyo/common-mono's `todo.md`, the user's decisions on Claude's
 proposal; built the same day).
 
-- **Scope.** The id of a key is SHA-256 of the tenant (`idempotency.useTenant(reader)`; none by
-  default), the caller (`caller.userId`, else `caller.clientId`, else `caller.sessionId`; never the IP),
+- **Scope.** The id of a key is SHA-256 of the tenant (`caller.tenantId`, or
+  `idempotency.useTenant(reader)`; caller-507, 2026-12-30), the caller (`caller.userId`, else `caller.clientId`, else `caller.sessionId`; never the IP),
   the route (the FQN of the controller and its method) and the key. A caller with none of them
   shares the scope of the route. The store sees only the digest.
 - **Fingerprint.** SHA-256 of the body, the route parameters and the uploaded files of an HTTP

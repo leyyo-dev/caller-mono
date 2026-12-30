@@ -213,12 +213,23 @@ describe('caller', () => {
       'clientId',
       'sessionId',
       'actorId',
+      'tenantId',
     ]);
     const unbounded = caller.fields
       .filter((f) => f.rule.propagate === true && f.rule.type !== 'boolean')
       .filter((f) => f.rule.maxLength === undefined)
       .map((f) => f.name);
     testMatch.same(unbounded, []);
+  });
+
+  test('[caller-t510] identify writes the fields it names, clears those without a value and leaves the others', async () => {
+    const seen = await asl.run('ws', () => {
+      callerWriter.identify({ userId: 'u1', sessionId: 's1', actorId: 'a1', tenantId: 't1' });
+      callerWriter.identify({ userId: 'u2', actorId: undefined, tenantId: '' });
+      const { userId, sessionId, actorId, tenantId, clientId } = caller;
+      return Promise.resolve([userId, sessionId, actorId, tenantId, clientId]);
+    });
+    testMatch.same(seen, ['u2', 's1', undefined, undefined, undefined]);
   });
 
   test('[caller-t64] the language and locale from baggage go through the language policy', () => {

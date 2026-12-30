@@ -25,6 +25,7 @@ export interface CacheResponseOptions {
   readonly maxAgeSeconds?: number;
   /**
    * The answer is the same for every caller: one entry for all of them, `Cache-Control: public`.
+   * A call of a tenant shares it within its tenant only, and its answer is `private`.
    * Off by default: each caller (its user, else its client, else its session) has entries of its
    * own and the answer is `private`; a call without any of them is not cached, since nothing says
    * that two such callers may see the same answer.
@@ -59,8 +60,9 @@ export interface ResponseCache {
    */
   use(store: ResponseCacheStore | undefined): void;
   /**
-   * Sets how the tenant of a call is read, so the answers of two tenants never meet:
-   * `responseCache.useTenant(() => tenantContext.id)`. Without it the scope has no tenant.
+   * Sets how the tenant of a call is read instead of `caller.tenantId`, the one of the verified
+   * identity: `responseCache.useTenant(() => tenantContext.id)`. The answers of two tenants never meet; a
+   * call without a tenant shares the scope of the other calls without one.
    */
   useTenant(reader: ResponseCacheTenantReader): void;
   /**
@@ -107,7 +109,7 @@ class ResponseCacheImpl implements ResponseCache {
   readonly settings = new CallerSettings(CallerCacheConfig);
   private _store: ResponseCacheStore | undefined;
   private _memory: MemoryResponseStore | undefined;
-  private _tenant: ResponseCacheTenantReader | undefined;
+  private _tenant: ResponseCacheTenantReader = () => caller.tenantId;
   /** The calls running for a key in this process: a second call of the key waits for the first. */
   private readonly _inFlight = new Map<string, Promise<CacheEntry | undefined>>();
 
@@ -161,10 +163,15 @@ class ResponseCacheImpl implements ResponseCache {
       return call();
     }
     const vary = this._varyOf(options);
-    const key = this._keyOf(ctx, [who, route], vary, request);
+    const tenant = this._tenant(ctx) ?? '';
+    const key = this._keyOf([tenant, who, route], vary, request);
     const ttlMs = options.ttlMs ?? settings.ttlMs;
     const marks = {
-      'Cache-Control': this._cacheControlOf(options, settings),
+      'Cache-Control': this._cacheControlOf(
+        options.isShared === true && tenant === '',
+        options,
+        settings,
+      ),
       Vary: vary.map((n) => this._headerName(n)).join(', '),
     };
     const store = this._storeOf(settings);
@@ -231,7 +238,7 @@ class ResponseCacheImpl implements ResponseCache {
   $testReset(): void {
     this._store = undefined;
     this._memory = undefined;
-    this._tenant = undefined;
+    this._tenant = () => caller.tenantId;
     this._inFlight.clear();
   }
 
@@ -377,16 +384,18 @@ class ResponseCacheImpl implements ResponseCache {
   }
 
   /**
-   * `Cache-Control` of a kept answer: `private` unless it is shared, with its `max-age`; 0 adds
+   * `Cache-Control` of a kept answer: `private` unless it is shared by every caller of every tenant
+   * (a proxy knows no tenant, so it never keeps an answer of one), with its `max-age`; 0 adds
    * `no-cache`, so the client asks again with the ETag every time.
    * @see RFC 9111 5.2.2
    */
   private _cacheControlOf(
+    isPublic: boolean,
     options: CacheResponseOptions,
     settings: Readonly<CallerCacheConfig>,
   ): string {
     const maxAge = options.maxAgeSeconds ?? settings.maxAgeSeconds;
-    const scope = options.isShared === true ? 'public' : 'private';
+    const scope = isPublic ? 'public' : 'private';
     return maxAge > 0 ? `${scope}, max-age=${String(maxAge)}` : `${scope}, no-cache`;
   }
 
@@ -430,8 +439,7 @@ class ResponseCacheImpl implements ResponseCache {
    * and the values of the headers it varies by. A HEAD shares the entry of its GET.
    */
   private _keyOf(
-    ctx: HandlerContext,
-    [who, route]: readonly [who: string, route: string],
+    [tenant, who, route]: readonly [tenant: string, who: string, route: string],
     vary: readonly string[],
     request: {
       readonly params: Readonly<Record<string, string>>;
@@ -439,7 +447,6 @@ class ResponseCacheImpl implements ResponseCache {
       readonly headers: Readonly<Record<string, string>>;
     },
   ): string {
-    const tenant = this._tenant?.(ctx) ?? '';
     const sorted = (record: Readonly<Record<string, unknown>>): unknown[] =>
       Object.keys(record)
         .sort()

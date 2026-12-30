@@ -1,4 +1,11 @@
-import { aslInboundFilter, defineAslRules, languagePolicy, type AslRuleSet } from '@leyyo/core';
+import {
+  asl,
+  aslInboundFilter,
+  defineAslRules,
+  languagePolicy,
+  type AslRuleSet,
+  type Token,
+} from '@leyyo/core';
 import type { OriginKind } from './origin-kind.ts';
 import { FQN } from './leyyo/namespace.ts';
 
@@ -90,7 +97,17 @@ export interface CallerFields {
    * @see RFC 8693
    */
   actorId: string;
+  /**
+   * The organization (tenant) the call belongs to, of the verified identity: the claim named by
+   * `SECURITY_JWT_TENANT_CLAIM` (`@leyyo/security-jwt`), or `tenantId` of what the verifier of an
+   * API key or a password answers. Never a header of the caller. `@leyyo/caller-cache` and
+   * `@leyyo/caller-idempotency` keep the answers and keys of two tenants apart by it.
+   */
+  tenantId: string;
 }
+
+/** The fields of `caller` a verified credential says, in `callerWriter.identify`. */
+export type CallerIdentityField = 'userId' | 'clientId' | 'sessionId' | 'actorId' | 'tenantId';
 
 /**
  * The caller of the running call, read anywhere below the handler: `caller.language`,
@@ -103,7 +120,7 @@ export interface CallerFields {
  * process fits `PROPAGATION_MAX_BYTES` (common-1790, the user, 2026-12-11). The device details
  * (`browserVersion`, `osVersion`, `deviceVendor`, `deviceModel`, `engine`, `cpu`) and
  * `originHost` stay in the service the call enters, like the personal data and the token's
- * fields (`ip`, `userId`, `clientId`, `sessionId`, `actorId`) and `isTimeZoneStated`. The
+ * fields (`ip`, `userId`, `clientId`, `sessionId`, `actorId`, `tenantId`) and `isTimeZoneStated`. The
  * gateway's `Caller` header (`@leyyo/caller-gateway`) carries every field but the personal and
  * the token's ones, over one hop.
  *
@@ -138,6 +155,7 @@ export const caller: AslRuleSet<CallerFields> = defineAslRules<CallerFields>(FQN
   clientId: 'leyyo.core.PlainText',
   sessionId: 'leyyo.core.PlainText',
   actorId: { type: 'leyyo.core.PlainText', pii: true },
+  tenantId: 'leyyo.core.PlainText',
 });
 
 /** The tag the language policy accepts for a value from baggage; `undefined` drops it. */
@@ -162,9 +180,30 @@ export interface CallerWriter {
    * @returns Whether the field was set.
    */
   set<K extends keyof CallerFields>(field: K, value: CallerFields[K]): boolean;
+  /**
+   * Writes the identity of a verified credential: every field named is set, or cleared when it is
+   * `undefined` or empty, so a credential that replaces another in the same context (a second
+   * `auth` of a WebSocket connection) never keeps a user, an actor or a tenant of the one before.
+   * Name every field the credential could say; a field left out stays as it is.
+   * ```ts
+   * callerWriter.identify({ userId, clientId, actorId: undefined, tenantId });
+   * ```
+   */
+  identify(fields: Readonly<Partial<Record<CallerIdentityField, string | undefined>>>): void;
 }
 
 class CallerWriterImpl implements CallerWriter {
+  /** The identity fields with their tokens. */
+  private readonly _identity: ReadonlyMap<CallerIdentityField, Token<unknown>> = new Map<
+    CallerIdentityField,
+    Token<unknown>
+  >([
+    ['userId', caller.tokens.userId],
+    ['clientId', caller.tokens.clientId],
+    ['sessionId', caller.tokens.sessionId],
+    ['actorId', caller.tokens.actorId],
+    ['tenantId', caller.tokens.tenantId],
+  ]);
   private readonly _limits: ReadonlyMap<string, number> = new Map(
     caller.fields.flatMap((i) =>
       i.rule.maxLength === undefined ? [] : [[i.name, i.rule.maxLength]],
@@ -178,6 +217,21 @@ class CallerWriterImpl implements CallerWriter {
     }
     caller.set(field, value);
     return true;
+  }
+
+  identify(fields: Readonly<Partial<Record<CallerIdentityField, string | undefined>>>): void {
+    for (const [name, token] of this._identity) {
+      if (!Object.hasOwn(fields, name)) {
+        continue;
+      }
+      const value = fields[name];
+      if (value !== undefined && value !== '') {
+        caller.set(name, value);
+      } else if (asl.find(token) !== undefined) {
+        // The rule set takes no `undefined`; the value of the credential before is cleared.
+        asl.set(token, undefined);
+      }
+    }
   }
 }
 

@@ -47,7 +47,6 @@ import { cache } from '@leyyo/cache';
 // Every pod shares the answers through a connection of @leyyo/cache; without it each pod keeps
 // its own in memory.
 responseCache.use(cache.get('main'));
-responseCache.useTenant(() => tenantContext.id);
 
 @Controller({ path: '/products' })
 export class ProductController {
@@ -65,9 +64,12 @@ export class ProductController {
 
 An answer is kept under SHA-256 of:
 
-- the tenant (`responseCache.useTenant`), so two tenants never share one;
+- the tenant, so two tenants never share one: `caller.tenantId`, which the verified token or key
+  says (`SECURITY_JWT_TENANT_CLAIM` of `@leyyo/security-jwt`), or what
+  `responseCache.useTenant(() => tenantContext.id)` reads instead (caller-t511);
 - the caller: its user, else its client, else its session, unless the route is `isShared` (then
-  one entry serves every caller and the answer says `public`). A call with none of them on a route
+  one entry serves every caller and the answer says `public`; a call of a tenant shares it within
+  its tenant only and its answer says `private`, since a proxy knows no tenant). A call with none of them on a route
   that is not `isShared` runs and is not cached (caller-t439);
 - the route (its class and method), its parameters and its query (keys sorted, so their order
   never counts);
@@ -112,13 +114,13 @@ Concurrent calls of one scope run the handler once per pod: the others wait for 
 
 ## The headers of an answer
 
-| Header          | Value                                                                                  |
-| --------------- | -------------------------------------------------------------------------------------- |
-| `ETag`          | a weak tag of the kept answer: `W/"..."`                                               |
-| `Cache-Control` | `private, no-cache` by default; `public` when shared; `max-age=N` with `maxAgeSeconds` |
-| `Vary`          | `Accept, Accept-Language` and the headers of `vary`                                    |
-| `Cache-Status`  | `leyyo; hit` from the store, `leyyo; fwd=miss; stored` when it was kept (RFC 9211)     |
-| `Age`           | the seconds since the answer was kept, on a hit                                        |
+| Header          | Value                                                                                                             |
+| --------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `ETag`          | a weak tag of the kept answer: `W/"..."`                                                                          |
+| `Cache-Control` | `private, no-cache` by default; `public` when shared by a call without a tenant; `max-age=N` with `maxAgeSeconds` |
+| `Vary`          | `Accept, Accept-Language` and the headers of `vary`                                                               |
+| `Cache-Status`  | `leyyo; hit` from the store, `leyyo; fwd=miss; stored` when it was kept (RFC 9211)                                |
+| `Age`           | the seconds since the answer was kept, on a hit                                                                   |
 
 `max-age` is 0 by default: the client asks every time, with the ETag, and gets a 304 while the
 answer did not change. A request with `Cache-Control: no-cache` runs the handler and keeps its

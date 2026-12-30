@@ -18,7 +18,7 @@ import {
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { Get, HTTP_REQUEST } from '@leyyo/common-http';
 import { Controller, HTTP_RESPONSE, httpServer, MemoryHttpProvider } from '@leyyo/server';
-import { caller, defineCallerEnricher } from '@leyyo/caller';
+import { callerWriter, defineCallerEnricher } from '@leyyo/caller';
 import { dataProtection, keyRing } from '@leyyo/protect';
 import {
   CacheResponse,
@@ -28,12 +28,10 @@ import {
 } from '@leyyo/caller-cache';
 import { inCall, ServerControl } from '../../../test/support.ts';
 
-/** Writes `caller.userId` from the `user` header, as an authentication check would. */
+/** Writes `caller.userId` and `tenantId` from two headers, as an authentication check would. */
 const userDef = defineCallerEnricher('test.CacheUser', (ctx) => {
-  const user = ctx.find(CALL_REQUEST)?.headers['user'];
-  if (user !== undefined) {
-    caller.set('userId', user);
-  }
+  const headers = ctx.find(CALL_REQUEST)?.headers;
+  callerWriter.identify({ userId: headers?.['user'], tenantId: headers?.['tenant'] });
 });
 const TestUser = userDef.factory(() => userDef.decorate());
 
@@ -230,6 +228,31 @@ describe('@CacheResponse', () => {
     assert.equal(runs.count, 1);
     assert.deepEqual(bob.body, ada.body);
     assert.equal(bob.headers['Cache-Control'], 'public, max-age=30');
+  });
+
+  test('[caller-t511] two tenants never share an answer, without any wiring; a shared one stays in its tenant and is private', async () => {
+    await open();
+    // One account that works in two organizations.
+    await get('/profiles/7', { user: 'ada', tenant: 't1' });
+    await get('/profiles/7', { user: 'ada', tenant: 't2' });
+    assert.equal(runs.count, 2);
+    await get('/profiles/7', { user: 'ada', tenant: 't1' });
+    assert.equal(runs.count, 2);
+    runs.count = 0;
+    const path = '/profiles/shared/news';
+    const first = await get(path, { user: 'ada', tenant: 't1' });
+    await get(path, { user: 'bob', tenant: 't1' });
+    assert.equal(runs.count, 1);
+    await get(path, { user: 'bob', tenant: 't2' });
+    assert.equal(runs.count, 2);
+    // A proxy in between knows no tenant.
+    assert.equal(first.headers['Cache-Control'], 'private, max-age=30');
+    // A reader of the application wins over the field.
+    responseCache.useTenant(() => 'one');
+    runs.count = 0;
+    await get(path, { user: 'ada', tenant: 't1' });
+    await get(path, { user: 'ada', tenant: 't2' });
+    assert.equal(runs.count, 1);
   });
 
   test('[caller-t439] without a user, client or session nothing is kept: one caller never gets the answer of another', async () => {

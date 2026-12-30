@@ -51,7 +51,7 @@ Caller: language=tr, country=TR, time-zone="Europe/Istanbul", is-vpn=?0, device-
 The default format is an RFC 8941 dictionary (Structured Field Values for HTTP, through the
 `structured-headers` package, re-exported as `structuredHeaders`) with kebab-case
 keys; empty fields are left out. It carries every field of `caller` except the personal data and
-the token's: `ip`, `userId`, `clientId`, `sessionId` and `actorId` (each app verifies its token
+the token's: `ip`, `userId`, `clientId`, `sessionId`, `actorId` and `tenantId` (each app verifies its token
 itself).
 
 ## Setup

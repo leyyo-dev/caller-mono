@@ -2,13 +2,13 @@ import type { CallerFields } from '@leyyo/caller';
 
 /**
  * The caller fields the gateway's header carries: every field of `caller` but the personal data,
- * the token's (`ip`, `userId`, `clientId`, `sessionId`, `actorId`) and `isTimeZoneStated` (the
+ * the token's (`ip`, `userId`, `clientId`, `sessionId`, `actorId`, `tenantId`) and `isTimeZoneStated` (the
  * gateway's `timeZone` is already the stated one when the caller sent it). The header goes one hop,
  * so it carries the device details and `originHost` too, which `caller` keeps out of `baggage`.
  */
 export type CallerGatewayFields = Omit<
   CallerFields,
-  'ip' | 'userId' | 'clientId' | 'sessionId' | 'actorId' | 'isTimeZoneStated'
+  'ip' | 'userId' | 'clientId' | 'sessionId' | 'actorId' | 'tenantId' | 'isTimeZoneStated'
 >;
 
 /** A carried field's name. */

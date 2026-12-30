@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.26 (2026-12-30)
+
+caller: caller.tenantId, the tenant of the verified identity, read by the response cache and the idempotency keys; callerWriter.identify (caller-507)
+
 ## 2.0.25 (2026-12-30)
 
 caller: sign-ins, sign-outs and userSignOut.everywhere told to auditSignal (security-395)

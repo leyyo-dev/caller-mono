@@ -77,7 +77,14 @@ service token, or when it trusts the network (`SERVER_IS_BAGGAGE_TRUSTED`), and 
 suggestion its own middleware may replace; `language` and `locale` go through the language
 policy first. The device details (`browserVersion`, `osVersion`, `deviceVendor`, `deviceModel`,
 `engine`, `cpu`), `originHost`, `ip`, `isTimeZoneStated` and the token's fields (`userId`,
-`clientId`, `sessionId`, `actorId`) stay in the service the call enters.
+`clientId`, `sessionId`, `actorId`, `tenantId`) stay in the service the call enters.
+
+`caller.tenantId` is the organization (tenant) the call belongs to. Only a verified credential
+writes it: the claim named by `SECURITY_JWT_TENANT_CLAIM` (`@leyyo/security-jwt`), or `tenantId` of
+the verifier of an API key or a password. The response cache and the idempotency keys are kept
+apart by it without any wiring. A scheme of your own writes the identity it verified with
+`callerWriter.identify({ userId, clientId, actorId, tenantId })`: a field given as `undefined` is
+cleared, so nothing of a credential before it stays in the context (caller-t510).
 
 The enrichers write through `callerWriter.set(field, value)`, which leaves out a value longer than
 the field's `maxLength` (a caller's header never fails the call); `caller.set` refuses it with
